@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { BookmarkPlus, ChevronDown, Pencil, Plus, ScanText, Search, StickyNote, Trash, X } from "lucide-react";
 import { toast } from "sonner";
 import { api, errorMessage } from "@/services/api";
@@ -14,6 +14,8 @@ import { useLibrary } from "@/stores/library";
 import { useDebouncedValue } from "@/hooks";
 import { cn, formatBytes, formatDate, FORMAT_LABEL, relativeTime, snippetParts, STATUS_LABEL } from "@/utils";
 import type { ContentHit, HighlightColor, Note } from "@/types";
+
+const PptxThumbnails = lazy(() => import("./engines/pptx/PptxThumbnails"));
 
 // ---------------------------------------------------------------------------
 // Resizable side panel
@@ -290,9 +292,9 @@ export function LeftPanel({ tab, setTab }: { tab: LeftTab; setTab: (t: LeftTab) 
   const bookmarks = useReader((s) => s.bookmarks);
   const location = useReader((s) => s.location);
   const engine = useReader((s) => s.engine);
-  const hasPages = doc.format === "pdf" || doc.format === "cbz";
+  const hasPages = doc.format === "pdf" || doc.format === "cbz" || doc.format === "pptx";
   const tabs: { value: LeftTab; label: string; count?: number }[] = [
-    ...(doc.format !== "cbz" ? [{ value: "contents" as const, label: "Contents" }] : []),
+    ...(doc.format !== "cbz" && doc.format !== "pptx" ? [{ value: "contents" as const, label: "Contents" }] : []),
     ...(hasPages ? [{ value: "pages" as const, label: "Pages" }] : []),
     { value: "bookmarks", label: "Bookmarks", count: bookmarks.length },
     { value: "search", label: "Search" },
@@ -311,6 +313,13 @@ export function LeftPanel({ tab, setTab }: { tab: LeftTab; setTab: (t: LeftTab) 
         ))}
       {current === "pages" && doc.format === "pdf" && <div className="min-h-0 flex-1"><PdfThumbnails current={location?.page ?? 1} onPick={(p) => engine?.goTo(String(p))} /></div>}
       {current === "pages" && doc.format === "cbz" && <div className="min-h-0 flex-1"><ComicThumbnails doc={doc} current={location?.page ?? 1} onPick={(p) => engine?.goTo(String(p))} /></div>}
+      {current === "pages" && doc.format === "pptx" && (
+        <div className="min-h-0 flex-1">
+          <Suspense fallback={<div className="flex justify-center p-4"><Spinner /></div>}>
+            <PptxThumbnails />
+          </Suspense>
+        </div>
+      )}
       {current === "bookmarks" && <BookmarksTab />}
       {current === "search" && <SearchTab />}
     </>
@@ -327,7 +336,9 @@ function HighlightsTab() {
   const doc = useReader((s) => s.doc)!;
   const [filter, setFilter] = useState<HighlightColor | "all">("all");
   const shown = filter === "all" ? highlights : highlights.filter((h) => h.color === filter);
-  if (doc.format === "cbz") return <EmptyState icon={StickyNote} title="No text to highlight" description="Comics are image-only. Use bookmarks and notes instead." className="py-10" />;
+  if (doc.format === "cbz" || doc.format === "pptx") {
+    return <EmptyState icon={StickyNote} title={doc.format === "pptx" ? "Slide highlights unavailable" : "No text to highlight"} description={doc.format === "pptx" ? "You can bookmark slides and add notes." : "Comics are image-only. Use bookmarks and notes instead."} className="py-10" />;
+  }
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex items-center gap-1.5 px-3 py-2.5">

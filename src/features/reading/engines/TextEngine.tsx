@@ -5,51 +5,10 @@ import { api } from "@/services/api";
 import { useReader, locateQuote, quoteFrom } from "../store";
 import { EngineError, EngineLoading, FONT_STACKS, readingPalette, useTypography } from "./common";
 import type { Document } from "@/types";
+import { markFindMatches, offsetOf, pointFromOffset, wrapRange } from "./domText";
 
 function escapeHtml(s: string) {
   return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
-}
-
-function textNodes(root: Node): Text[] {
-  const out: Text[] = [];
-  const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-  while (w.nextNode()) out.push(w.currentNode as Text);
-  return out;
-}
-
-/** Wrap [start,end) (offsets into root.textContent) in <mark> elements. */
-function wrapRange(root: HTMLElement, start: number, end: number, make: () => HTMLElement) {
-  let pos = 0;
-  for (const node of textNodes(root)) {
-    const len = node.data.length;
-    const s = Math.max(start, pos), e = Math.min(end, pos + len);
-    if (s < e) {
-      let target = node;
-      if (s > pos) target = target.splitText(s - pos);
-      if (e < pos + len) target.splitText(e - s);
-      const mark = make();
-      target.parentNode!.insertBefore(mark, target);
-      mark.appendChild(target);
-    }
-    pos += len;
-    if (pos >= end) break;
-  }
-}
-
-function offsetOf(root: HTMLElement, node: Node, offset: number) {
-  const r = document.createRange();
-  r.setStart(root, 0);
-  r.setEnd(node, offset);
-  return r.toString().length;
-}
-
-function pointFromOffset(root: HTMLElement, target: number): { node: Text; offset: number } | null {
-  let pos = 0;
-  for (const node of textNodes(root)) {
-    if (pos + node.data.length >= target) return { node, offset: Math.max(0, target - pos) };
-    pos += node.data.length;
-  }
-  return null;
 }
 
 export function TextEngine({ doc, initial }: { doc: Document; initial: string | null }) {
@@ -124,13 +83,7 @@ export function TextEngine({ doc, initial }: { doc: Document; initial: string | 
         return m;
       });
     }
-    const q = findQuery.trim().toLowerCase();
-    if (q.length >= 2) {
-      const lower = (root.textContent ?? "").toLowerCase();
-      const hits: number[] = [];
-      for (let i = lower.indexOf(q); i !== -1 && hits.length < 500; i = lower.indexOf(q, i + q.length)) hits.push(i);
-      for (const i of hits.reverse()) wrapRange(root, i, i + q.length, () => Object.assign(document.createElement("mark"), { className: "bs-search" }));
-    }
+    markFindMatches(root, findQuery);
     if (scrollRef.current) scrollRef.current.scrollTop = scrollTop;
   }, [html, highlights, findQuery, active?.id, source]);
 

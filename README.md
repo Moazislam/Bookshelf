@@ -1,6 +1,6 @@
 # BookShelf
 
-A local-first desktop library for your PDFs, EPUBs, comics (CBZ), text and Markdown files. You can import, organise, read, highlight, bookmark and take notes, with no account and no cloud.
+A local-first desktop library for your PDFs, EPUBs, comics (CBZ), Word documents, PowerPoint presentations, text and Markdown files. You can import, organise, read, highlight, bookmark and take notes, with no account and no cloud.
 
 **[Download the latest release](https://github.com/Moazislam/Bookshelf/releases/latest)** for Windows, macOS, Linux or Android.
 
@@ -26,9 +26,11 @@ A local-first desktop library for your PDFs, EPUBs, comics (CBZ), text and Markd
   - **EPUB:** epub.js with themes (light/sepia/dark), font, size, spacing, margins, alignment, and paginated or scrolled flow.
   - **TXT/MD:** a typographic reader.
   - **CBZ:** single page or spread, with fit modes.
+  - **Word (.docx)** fits pages to the reader width and supports heading navigation, full-text search and highlights.
+  - **PowerPoint (.pptx)** supports single-slide and scrolling layouts, with thumbnails, searchable speaker notes and full-screen presentation.
   - Every format remembers its exact position.
 - **Annotations:** highlights in 5 colours with comments.
-  - Anchoring per format: PDF uses normalised page rects plus a text quote, EPUB uses a CFI, text uses offsets plus a quote.
+  - PDF highlights use normalised page rects plus a text quote, EPUB highlights use a CFI, and Word and text highlights use offsets plus a quote.
   - Bookmarks, and a Markdown notes workspace with autosave, tags, highlight-linked notes and Markdown export.
 - **Search:** SQLite FTS5 across titles, authors, tags, collections, notes, highlights and the full text of every document. Ctrl+K opens it.
 - **OCR:** scanned PDFs and comics whose pages are only images become searchable and highlightable. Recognition runs fully on your device. English is built in; other languages download once (from jsDelivr) on first use and then work offline.
@@ -41,7 +43,7 @@ Original files are never modified. On desktop, removing a document only deletes 
 
 ## Development
 
-Prerequisites: Node 20+, pnpm, Rust (stable, MSVC on Windows), and WebView2 (preinstalled on Windows 11).
+Development requires Node 22.12+, pnpm, Rust (stable, MSVC on Windows), and WebView2 (preinstalled on Windows 11).
 
 ```bash
 pnpm install

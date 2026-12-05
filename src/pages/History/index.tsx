@@ -64,7 +64,7 @@ export function HistoryPage() {
                             <span className="block truncate text-[14px] font-medium">{e.documentTitle}</span>
                             <span className="text-[12px] text-muted">
                               {FORMAT_LABEL[e.format]} · {formatDuration(e.activeSeconds)}
-                              {e.pagesRead > 0 && ` · ${e.pagesRead} ${e.format === "epub" || e.format === "txt" || e.format === "md" ? "screens" : "pages"}`}
+                              {e.pagesRead > 0 && ` · ${e.pagesRead} ${e.format === "pptx" ? "slides" : e.format === "epub" || e.format === "txt" || e.format === "md" || e.format === "docx" ? "screens" : "pages"}`}
                             </span>
                           </span>
                         </Link>

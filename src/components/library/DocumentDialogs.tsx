@@ -88,7 +88,7 @@ function EditDocumentDialog() {
             <dl className="mt-2 space-y-1.5 text-[12px] text-muted">
               <div><dt className="text-subtle">Format</dt><dd>{FORMAT_LABEL[doc.format]}</dd></div>
               <div><dt className="text-subtle">Size</dt><dd>{formatBytes(doc.fileSize)}</dd></div>
-              {doc.pageCount != null && <div><dt className="text-subtle">{doc.format === "epub" ? "Sections" : "Pages"}</dt><dd>{doc.pageCount}</dd></div>}
+              {doc.pageCount != null && <div><dt className="text-subtle">{doc.format === "pptx" ? "Slides" : doc.format === "epub" || doc.format === "docx" ? "Sections" : "Pages"}</dt><dd>{doc.pageCount}</dd></div>}
               <div><dt className="text-subtle">Added</dt><dd>{formatDate(doc.addedAt)}</dd></div>
               <div><dt className="text-subtle">File</dt><dd className="break-all selectable">{doc.path}</dd></div>
             </dl>

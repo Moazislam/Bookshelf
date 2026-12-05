@@ -46,6 +46,7 @@ export interface Settings {
   "reading.epubFlow": "paginated" | "scrolled";
   "reading.comicFit": "width" | "height" | "both";
   "reading.comicSpread": boolean;
+  "reading.pptxLayout": "single" | "scroll";
   "library.folder": string | null;
   "library.copyOnImport": boolean;
   "library.extractText": boolean;
@@ -98,6 +99,7 @@ export const DEFAULT_SETTINGS: Settings = {
   "reading.epubFlow": "paginated",
   "reading.comicFit": "height",
   "reading.comicSpread": false,
+  "reading.pptxLayout": "single",
   "library.folder": null,
   "library.copyOnImport": false,
   "library.extractText": true,

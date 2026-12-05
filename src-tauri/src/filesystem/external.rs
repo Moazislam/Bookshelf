@@ -66,6 +66,14 @@ pub fn sniff_format(path: &Path) -> Option<&'static str> {
     }
     if head.starts_with(b"PK\x03\x04") {
         let mut zip = zip::ZipArchive::new(std::fs::File::open(path).ok()?).ok()?;
+        if zip.index_for_name("[Content_Types].xml").is_some() {
+            if zip.index_for_name("word/document.xml").is_some() {
+                return Some("docx");
+            }
+            if zip.index_for_name("ppt/presentation.xml").is_some() {
+                return Some("pptx");
+            }
+        }
         return Some(if zip.by_name("META-INF/container.xml").is_ok() { "epub" } else { "cbz" });
     }
     let valid = match std::str::from_utf8(head) {

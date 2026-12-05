@@ -3,7 +3,9 @@ pub mod cover;
 pub mod epub;
 pub mod hash;
 pub mod html;
+mod ooxml;
 pub mod text;
+mod zip_util;
 
 use crate::error::AppResult;
 use std::path::Path;
@@ -15,6 +17,8 @@ pub enum Format {
     Txt,
     Md,
     Cbz,
+    Docx,
+    Pptx,
 }
 
 impl Format {
@@ -26,6 +30,8 @@ impl Format {
             "txt" | "text" => Some(Format::Txt),
             "md" | "markdown" => Some(Format::Md),
             "cbz" => Some(Format::Cbz),
+            "docx" => Some(Format::Docx),
+            "pptx" => Some(Format::Pptx),
             _ => None,
         }
     }
@@ -36,6 +42,8 @@ impl Format {
             Format::Txt => "txt",
             Format::Md => "md",
             Format::Cbz => "cbz",
+            Format::Docx => "docx",
+            Format::Pptx => "pptx",
         }
     }
     pub fn mime(&self) -> &'static str {
@@ -45,6 +53,8 @@ impl Format {
             Format::Txt => "text/plain; charset=utf-8",
             Format::Md => "text/markdown; charset=utf-8",
             Format::Cbz => "application/vnd.comicbook+zip",
+            Format::Docx => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            Format::Pptx => "application/vnd.openxmlformats-officedocument.presentationml.presentation",
         }
     }
 }
@@ -74,6 +84,8 @@ pub fn extract(path: &Path, format: Format) -> AppResult<Extracted> {
     match format {
         Format::Epub => epub::extract(path),
         Format::Cbz => cbz::extract(path),
+        Format::Docx => ooxml::extract_docx(path),
+        Format::Pptx => ooxml::extract_pptx(path),
         Format::Txt | Format::Md => text::extract(path, format),
         // PDF metadata, cover and text are extracted by pdf.js in the frontend.
         Format::Pdf => Ok(Extracted::default()),

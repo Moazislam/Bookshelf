@@ -7,7 +7,7 @@ import { refreshLibrary } from "@/stores/library";
 import { useUI } from "@/stores/ui";
 import type { ImportProgress, ImportReport } from "@/types";
 
-export const SUPPORTED_EXTENSIONS = ["pdf", "epub", "txt", "md", "markdown", "cbz"];
+export const SUPPORTED_EXTENSIONS = ["pdf", "epub", "txt", "md", "markdown", "cbz", "docx", "pptx"];
 
 let listening = false;
 const jobLabels = new Map<string, number>();
@@ -68,7 +68,7 @@ export async function importPaths(paths: string[], collectionId?: string | null)
   try {
     const job = await api.importPaths(paths, collectionId);
     if (job.total === 0) {
-      toast.message("No supported files found", { description: "BookShelf can import PDF, EPUB, CBZ, TXT and Markdown files." });
+      toast.message("No supported files found", { description: "BookShelf can import PDF, EPUB, CBZ, Word (.docx), PowerPoint (.pptx), TXT and Markdown files." });
       return;
     }
     jobLabels.set(job.jobId, job.total);
@@ -88,6 +88,7 @@ export async function pickAndImportFiles(collectionId?: string | null) {
       { name: "PDF", extensions: ["pdf"] },
       { name: "EPUB", extensions: ["epub"] },
       { name: "Comics", extensions: ["cbz"] },
+      { name: "Office", extensions: ["docx", "pptx"] },
       { name: "Text", extensions: ["txt", "md", "markdown"] },
     ],
   });

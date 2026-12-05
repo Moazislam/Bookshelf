@@ -1,4 +1,4 @@
-export type DocFormat = "pdf" | "epub" | "txt" | "md" | "cbz";
+export type DocFormat = "pdf" | "epub" | "txt" | "md" | "cbz" | "docx" | "pptx";
 export type ReadingStatus = "unread" | "reading" | "completed" | "on_hold" | "abandoned";
 export type HighlightColor = "yellow" | "green" | "blue" | "purple" | "red";
 

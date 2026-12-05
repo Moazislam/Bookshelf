@@ -6,7 +6,9 @@ use crate::commands::documents::{ImportOptions, ImportOutcome, get_doc, import_o
 use crate::models::TextChunk;
 use crate::commands::search::search_inner;
 use crate::database::Db;
+use crate::document_processing::{Format, extract};
 use crate::error::now_ms;
+use crate::filesystem::external::sniff_format;
 use rusqlite::params;
 use std::io::Write;
 
@@ -29,6 +31,105 @@ fn migrations_apply_and_are_idempotent() {
     crate::database::migrations::run(&mut conn).unwrap();
     let fk: i64 = conn.query_row("PRAGMA foreign_keys", [], |r| r.get(0)).unwrap();
     assert_eq!(fk, 1);
+}
+
+fn version_two_db() -> rusqlite::Connection {
+    let conn = rusqlite::Connection::open_in_memory().unwrap();
+    conn.execute_batch("PRAGMA foreign_keys = ON;").unwrap();
+    conn.execute_batch(include_str!("../migrations/001_init.sql")).unwrap();
+    conn.execute_batch(include_str!("../migrations/002_text_source.sql")).unwrap();
+    conn.pragma_update(None, "user_version", 2).unwrap();
+    conn
+}
+
+#[test]
+fn office_migration_preserves_document_references_and_search() {
+    let mut conn = version_two_db();
+    seed_doc(&conn, "d1");
+    conn.execute_batch(
+        "UPDATE documents SET title='Original', text_indexed=1, text_source='ocr', page_count=17 WHERE id='d1';
+         INSERT INTO highlights (id, document_id, locator, anchor, text, created_at, updated_at) VALUES ('h1','d1','1','{}','quote',0,0);
+         INSERT INTO notes (id, document_id, highlight_id, title, body, created_at, updated_at) VALUES ('n1','d1','h1','t','body',0,0);
+         INSERT INTO bookmarks (id, document_id, locator, label, created_at) VALUES ('b1','d1','1','p1',0);
+         INSERT INTO tags (id, name) VALUES ('t1','tag');
+         INSERT INTO collections (id, name, created_at) VALUES ('c1','collection',0);
+         INSERT INTO document_tags VALUES ('d1','t1');
+         INSERT INTO document_collections VALUES ('d1','c1',0);
+         INSERT INTO note_tags VALUES ('n1','t1');
+         INSERT INTO reading_positions VALUES ('d1','1',0.5,0);
+         INSERT INTO reading_sessions (document_id, started_at, ended_at) VALUES ('d1',0,1);
+         INSERT INTO document_cache VALUES ('d1','toc','[]');
+         INSERT INTO doc_text VALUES ('d1','1','Page 1','Searchable text');",
+    ).unwrap();
+
+    crate::database::migrations::run(&mut conn).unwrap();
+    let document = get_doc(&conn, "d1").unwrap();
+    assert_eq!(document.text_source.as_deref(), Some("ocr"));
+    assert_eq!(document.page_count, Some(17));
+    for query in [
+        "SELECT count(*) FROM highlights WHERE id='h1' AND document_id='d1'",
+        "SELECT count(*) FROM notes WHERE id='n1' AND document_id='d1' AND highlight_id='h1'",
+        "SELECT count(*) FROM bookmarks WHERE id='b1' AND document_id='d1'",
+        "SELECT count(*) FROM document_tags WHERE document_id='d1' AND tag_id='t1'",
+        "SELECT count(*) FROM document_collections WHERE document_id='d1' AND collection_id='c1'",
+        "SELECT count(*) FROM note_tags WHERE note_id='n1' AND tag_id='t1'",
+        "SELECT count(*) FROM reading_positions WHERE document_id='d1'",
+        "SELECT count(*) FROM reading_sessions WHERE document_id='d1'",
+        "SELECT count(*) FROM document_cache WHERE document_id='d1'",
+        "SELECT count(*) FROM doc_text WHERE document_id='d1' AND doc_text MATCH 'searchable'",
+        "SELECT count(*) FROM documents_fts WHERE id='d1' AND documents_fts MATCH 'original'",
+    ] {
+        assert_eq!(conn.query_row(query, [], |r| r.get::<_, i64>(0)).unwrap(), 1, "{query}");
+    }
+    for (kind, names) in [
+        ("index", &["idx_documents_added", "idx_documents_opened", "idx_documents_title", "idx_documents_author", "idx_documents_status", "idx_documents_path"][..]),
+        ("trigger", &["documents_ai", "documents_au", "documents_ad"][..]),
+    ] {
+        for name in names {
+            let count: i64 = conn.query_row(
+                "SELECT count(*) FROM sqlite_master WHERE tbl_name='documents' AND type=?1 AND name=?2",
+                params![kind, name], |r| r.get(0),
+            ).unwrap();
+            assert_eq!(count, 1, "{name}");
+        }
+    }
+    let insert = "INSERT INTO documents (id, path, hash, format, file_name, title, added_at, updated_at)
+                  VALUES (?1, 'C:/x', ?1, ?1, 'x', 'New office file', 0, 0)";
+    conn.execute(insert, ["docx"]).unwrap();
+    conn.execute(insert, ["pptx"]).unwrap();
+    assert!(conn.execute(insert, ["xyz"]).is_err());
+    conn.execute("UPDATE documents SET title='Renamed' WHERE id='d1'", []).unwrap();
+    let title: String = conn.query_row("SELECT title FROM documents_fts WHERE id='d1'", [], |r| r.get(0)).unwrap();
+    assert_eq!(title, "Renamed");
+    conn.execute("DELETE FROM documents WHERE id='d1'", []).unwrap();
+    for query in [
+        "SELECT count(*) FROM doc_text WHERE document_id='d1'",
+        "SELECT count(*) FROM documents_fts WHERE id='d1'",
+        "SELECT count(*) FROM highlights WHERE document_id='d1'",
+    ] {
+        assert_eq!(conn.query_row(query, [], |r| r.get::<_, i64>(0)).unwrap(), 0, "{query}");
+    }
+    let count: i64 = conn.query_row("SELECT count(*) FROM documents_fts WHERE documents_fts MATCH 'office'", [], |r| r.get(0)).unwrap();
+    assert_eq!(count, 2);
+}
+
+#[test]
+fn office_migration_rolls_back_and_restores_foreign_keys_on_violation() {
+    let mut conn = version_two_db();
+    conn.execute_batch(
+        "PRAGMA foreign_keys=OFF;
+         INSERT INTO bookmarks (id, document_id, locator, label, created_at) VALUES ('b1','missing','1','p1',0);
+         PRAGMA foreign_keys=ON;",
+    ).unwrap();
+    let err = crate::database::migrations::run(&mut conn).unwrap_err();
+    assert!(err.to_string().contains("bookmarks to documents"));
+    let version: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0)).unwrap();
+    let foreign_keys: bool = conn.pragma_query_value(None, "foreign_keys", |r| r.get(0)).unwrap();
+    assert_eq!(version, 2);
+    assert!(foreign_keys);
+    assert!(conn.execute("UPDATE bookmarks SET document_id='still-missing' WHERE id='b1'", []).is_err());
+    conn.execute("DELETE FROM bookmarks WHERE id='b1'", []).unwrap();
+    crate::database::migrations::run(&mut conn).unwrap();
 }
 
 #[test]
@@ -259,4 +360,150 @@ fn corrupt_cover_is_reported_as_a_warning_not_swallowed() {
     assert!(!doc.has_cover, "no cover file should be stored for a corrupt image");
     let w = warning.expect("a corrupt cover must surface as a warning");
     assert!(w.contains("Cover image"), "unexpected warning: {w}");
+}
+
+fn write_zip(path: &std::path::Path, parts: &[(&str, &[u8])]) {
+    let mut zip = zip::ZipWriter::new(std::fs::File::create(path).unwrap());
+    for &(name, data) in parts {
+        zip.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
+        zip.write_all(data).unwrap();
+    }
+    zip.finish().unwrap();
+}
+
+const OFFICE_CONTENT_TYPES: &[u8] = br#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>"#;
+const OFFICE_CORE: &[u8] = br#"
+  <cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties"
+                     xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/">
+    <dc:title>  Office   &amp; Books </dc:title><dc:creator> Ada  Reader </dc:creator>
+    <dc:description><![CDATA[ Notes about books ]]></dc:description>
+    <dcterms:created>2026-02-03T00:00:00Z</dcterms:created><dc:language>en-GB</dc:language>
+  </cp:coreProperties>"#;
+
+#[test]
+fn docx_indexes_word_paragraphs_and_metadata() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("reader.DOCX");
+    let document = format!(r#"
+      <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+                  xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">
+        <w:body>
+          <w:p><w:r><w:t>Prelude</w:t><w:tab/><w:t>tab</w:t><w:br/><w:t>break</w:t><w:cr/><w:t>return</w:t></w:r></w:p>
+          <w:p/>
+          <w:tbl><w:tr><w:tc><w:p><w:r><w:t>Inbox {}</w:t></w:r></w:p></w:tc></w:tr></w:tbl>
+          <w:p><w:pPr><w:pStyle w:val="TITLE"/></w:pPr><w:r><w:t>Terms &amp; Limits</w:t></w:r></w:p>
+          <w:p><w:r><w:t>Outer paragraph</w:t><w:drawing><mc:AlternateContent>
+            <mc:Choice Requires="w"><w:txbxContent><w:p><w:r><w:t>Box text</w:t></w:r></w:p></w:txbxContent></mc:Choice>
+            <mc:Fallback><w:txbxContent><w:p><w:r><w:t>Duplicate fallback</w:t></w:r></w:p></w:txbxContent></mc:Fallback>
+          </mc:AlternateContent></w:drawing></w:r></w:p>
+          <w:p><w:pPr><w:pStyle w:val="heading 2"/></w:pPr><w:r><w:t>Next chapter</w:t></w:r></w:p>
+        </w:body>
+      </w:document>"#, "a".repeat(2995));
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::new_rgb8(1, 1).write_to(&mut png, image::ImageFormat::Png).unwrap();
+    write_zip(&path, &[
+        ("[Content_Types].xml", OFFICE_CONTENT_TYPES),
+        ("docProps/core.xml", OFFICE_CORE),
+        ("docProps/thumbnail.jpeg", b"Corrupt image"),
+        ("docProps/thumbnail.png", png.get_ref()),
+        ("word/document.xml", document.as_bytes()),
+    ]);
+    assert_eq!(Format::from_path(&path), Some(Format::Docx));
+    assert_eq!(sniff_format(&path), Some("docx"));
+    let extracted = extract(&path, Format::Docx).unwrap();
+    assert_eq!(extracted.title.as_deref(), Some("Office & Books"));
+    assert_eq!(extracted.author.as_deref(), Some("Ada Reader"));
+    assert_eq!(extracted.description.as_deref(), Some("Notes about books"));
+    assert_eq!(extracted.published.as_deref(), Some("2026-02-03T00:00:00Z"));
+    assert_eq!(extracted.language.as_deref(), Some("en-GB"));
+    assert_eq!(extracted.cover.as_deref(), Some(png.get_ref().as_slice()));
+    assert_eq!(extracted.page_count, Some(4));
+    let chunks = extracted.chunks;
+    assert_eq!(chunks[0].locator, "p0");
+    assert_eq!(chunks[0].text, "Prelude\ttab\nbreak\nreturn");
+    assert_eq!(chunks[1].locator, "p2");
+    assert_eq!(chunks[1].label.as_deref(), Some("Section 2"));
+    assert_eq!(chunks[2].locator, "p3");
+    assert_eq!(chunks[2].label.as_deref(), Some("Terms & Limits"));
+    assert_eq!(chunks[2].text, "Terms & Limits\n\nOuter paragraph\n\nBox text");
+    assert_eq!(chunks[3].locator, "p6");
+    assert_eq!(chunks[3].label.as_deref(), Some("Next chapter"));
+
+    let db = Db::open_in_memory().unwrap();
+    let mut conn = db.conn();
+    let ImportOutcome::Imported { id, pdf_pending, warning } = import_one(&mut conn, dir.path(), &path, &no_copy()).unwrap() else { panic!() };
+    assert!(!pdf_pending);
+    assert!(warning.is_none());
+    let doc = get_doc(&conn, &id).unwrap();
+    assert_eq!(doc.format, "docx");
+    assert!(doc.has_cover);
+    let hits = search_inner(&conn, "inbox", 10).unwrap().content;
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].locator, "p2");
+}
+
+#[test]
+fn pptx_indexes_relationship_order_and_speaker_notes() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("deck.pptx");
+    let presentation = br#"
+      <p:presentation xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"
+                      xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+        <p:sldIdLst><p:sldId id="257" r:id="rId9"/><p:sldId id="256" r:id="rId2"/></p:sldIdLst>
+      </p:presentation>"#;
+    let relationships = br#"
+      <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+        <Relationship Id="rId2" Target="/ppt/slides/slide1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide"/>
+        <Relationship Id="rId9" Target="slides/slide2.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide"/>
+      </Relationships>"#;
+    let slide_rels = br#"
+      <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+        <Relationship Id="rId3" Target="../notesSlides/notesSlide7.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesSlide"/>
+      </Relationships>"#;
+    let slide = |text: &str| format!(r#"
+      <p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"
+             xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+        <p:cSld><p:spTree><p:sp><p:txBody>{text}</p:txBody></p:sp></p:spTree></p:cSld>
+      </p:sld>"#);
+    let slide_one = slide("<a:p><a:r><a:t>Second in the deck</a:t></a:r></a:p>");
+    let slide_two = slide("<a:p><a:r><a:t>First</a:t></a:r><a:r><a:t> in the deck</a:t></a:r></a:p><a:p><a:r><a:t>Another paragraph</a:t></a:r></a:p>");
+    let notes = br#"
+      <p:notes xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"
+               xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+        <p:cSld><p:spTree>
+          <p:sp><p:nvSpPr><p:nvPr><p:ph type="sldNum"/></p:nvPr></p:nvSpPr>
+            <p:txBody><a:p><a:fld><a:t>9</a:t></a:fld></a:p></p:txBody></p:sp>
+          <p:sp><p:nvSpPr><p:nvPr><p:ph type="body"/></p:nvPr></p:nvSpPr>
+            <p:txBody><a:p><a:r><a:t>Remember &amp; explain the chart.</a:t></a:r></a:p></p:txBody></p:sp>
+        </p:spTree></p:cSld>
+      </p:notes>"#;
+    write_zip(&path, &[
+        ("[Content_Types].xml", OFFICE_CONTENT_TYPES),
+        ("docProps/core.xml", OFFICE_CORE),
+        ("docProps/thumbnail.wmf", b"Ignored metafile"),
+        ("ppt/presentation.xml", presentation),
+        ("ppt/_rels/presentation.xml.rels", relationships),
+        ("ppt/slides/slide1.xml", slide_one.as_bytes()),
+        ("ppt/slides/slide2.xml", slide_two.as_bytes()),
+        ("ppt/slides/_rels/slide2.xml.rels", slide_rels),
+        ("ppt/notesSlides/notesSlide7.xml", notes),
+    ]);
+    assert_eq!(Format::from_path(&path), Some(Format::Pptx));
+    let extensionless = dir.path().join("picker-copy");
+    std::fs::copy(&path, &extensionless).unwrap();
+    assert_eq!(sniff_format(&extensionless), Some("pptx"));
+    let comic = dir.path().join("comic");
+    write_zip(&comic, &[("001.png", b"comic page")]);
+    assert_eq!(sniff_format(&comic), Some("cbz"));
+
+    let extracted = extract(&path, Format::Pptx).unwrap();
+    assert_eq!(extracted.title.as_deref(), Some("Office & Books"));
+    assert!(extracted.cover.is_none());
+    assert_eq!(extracted.page_count, Some(2));
+    assert_eq!(extracted.chunks[0].locator, "1");
+    assert_eq!(extracted.chunks[0].label.as_deref(), Some("Slide 1"));
+    assert_eq!(extracted.chunks[0].text, "First in the deck\nAnother paragraph\n\nNotes:\nRemember & explain the chart.");
+    assert_eq!(extracted.chunks[1].locator, "2");
+    assert_eq!(extracted.chunks[1].label.as_deref(), Some("Slide 2"));
+    assert_eq!(extracted.chunks[1].text, "Second in the deck");
 }
