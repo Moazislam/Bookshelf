@@ -19,6 +19,7 @@ import { useSettings } from "@/stores/settings";
 import { initImportListeners } from "@/features/documents/importer";
 import { resumePendingPdfWork } from "@/services/pdfProcessing";
 import { isOcrRunning, resumeInterruptedOcr } from "@/services/ocr";
+import { startUpdateChecker } from "@/services/updates";
 import { OcrDialog } from "@/features/ocr/OcrDialog";
 import { api, isMobile, isTauri } from "@/services/api";
 
@@ -49,6 +50,7 @@ export default function App() {
     if (!isTauri()) return;
     (async () => {
       await useSettings.getState().load();
+      startUpdateChecker();
       await useLibrary.getState().loadAll();
       await initImportListeners();
       // Resume work that an earlier shutdown interrupted, and flag moved files.
