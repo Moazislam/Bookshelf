@@ -56,6 +56,7 @@ export interface Settings {
   "dashboard.sections": Record<"continue" | "recent" | "collections" | "activity" | "stats", boolean>;
   "shortcuts": Record<string, string>;
   "profile.name": string;
+  "app.checkUpdates": boolean;
 }
 
 export const DEFAULT_SHORTCUTS: Record<string, string> = {
@@ -107,6 +108,7 @@ export const DEFAULT_SETTINGS: Settings = {
   "dashboard.sections": { continue: true, recent: true, collections: true, activity: true, stats: true },
   shortcuts: DEFAULT_SHORTCUTS,
   "profile.name": "",
+  "app.checkUpdates": true,
 };
 
 interface SettingsState {

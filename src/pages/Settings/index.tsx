@@ -2,9 +2,11 @@ import { useEffect, useState } from "react";
 import { open, save, ask } from "@tauri-apps/plugin-dialog";
 import { Archive, BookOpen, Check, Database, FolderOpen, Keyboard, Library, Palette, RefreshCw, RotateCcw, Upload, Download, Wrench } from "lucide-react";
 import { toast } from "sonner";
-import { api, errorMessage, isMobile } from "@/services/api";
+import { api, errorMessage, isMobile, isTauri } from "@/services/api";
+import { checkForUpdates, openReleasePage } from "@/services/updates";
 import { useBreadcrumbs, useAsync, formatShortcut } from "@/hooks";
 import { useSettings, DEFAULT_SHORTCUTS, DARK_PALETTES, LIGHT_PALETTES, type Accent, type Settings } from "@/stores/settings";
+import { useUpdates } from "@/stores/updates";
 import { EyeComfortControls } from "@/components/layout/EyeComfort";
 import { refreshLibrary, useLibrary } from "@/stores/library";
 import { enqueuePdfProcessing } from "@/services/pdfProcessing";
@@ -19,6 +21,7 @@ const SECTIONS = [
   { id: "library", label: "Library", icon: Library },
   { id: "data", label: "Data & backup", icon: Database },
   { id: "shortcuts", label: "Keyboard shortcuts", icon: Keyboard },
+  { id: "updates", label: "Updates", icon: RefreshCw },
 ] as const;
 
 function Row({ label, description, children }: { label: string; description?: string; children: React.ReactNode }) {
@@ -396,6 +399,36 @@ function Shortcuts() {
   );
 }
 
+function Updates() {
+  const checkUpdates = useSettings((s) => s.values["app.checkUpdates"]);
+  const set = useSettings((s) => s.set);
+  const release = useUpdates((s) => s.available ? s.latest : null);
+  const currentVersion = useUpdates((s) => s.currentVersion);
+  const checkedAt = useUpdates((s) => s.checkedAt);
+  const checking = useUpdates((s) => s.checking);
+
+  return (
+    <Group title="Updates">
+      <Row label="Automatically check for updates">
+        <Switch checked={checkUpdates} onChange={(value) => set("app.checkUpdates", value)} label="Automatically check for updates" />
+      </Row>
+      <Row label="Current version">
+        <span className="text-[13px] text-muted">{currentVersion ?? "Unavailable"}</span>
+      </Row>
+      {release && (
+        <Row label={"Update available — " + release.version}>
+          <Button size="sm" onClick={() => void openReleasePage(release.url)}>What's new</Button>
+        </Row>
+      )}
+      <Row label="Last checked" description={checkedAt === null ? "Never" : new Date(checkedAt).toLocaleString()}>
+        <Button size="sm" disabled={checking || !isTauri()} onClick={() => void checkForUpdates({ manual: true })}>
+          {checking ? <Spinner className="size-3.5" /> : <RefreshCw />} Check now
+        </Button>
+      </Row>
+    </Group>
+  );
+}
+
 export function SettingsPage() {
   useBreadcrumbs([{ label: "Settings" }]);
   const [section, setSection] = useState<(typeof SECTIONS)[number]["id"]>("appearance");
@@ -429,6 +462,7 @@ export function SettingsPage() {
         {section === "library" && <LibrarySettings />}
         {section === "data" && <Data />}
         {section === "shortcuts" && <Shortcuts />}
+        {section === "updates" && <Updates />}
       </div>
     </div>
   );

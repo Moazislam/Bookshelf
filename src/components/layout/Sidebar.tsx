@@ -21,6 +21,7 @@ import { useMemo, useState } from "react";
 import { useLibrary } from "@/stores/library";
 import { useUI } from "@/stores/ui";
 import { useSetting } from "@/stores/settings";
+import { useUpdates } from "@/stores/updates";
 import { cn, formatBytes, swatch } from "@/utils";
 import { isMobile } from "@/services/api";
 import { Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, Tooltip } from "@/components/ui";
@@ -39,22 +40,25 @@ const NAV = [
   { to: "/stats", label: "Statistics", icon: ChartColumn },
 ];
 
-function NavItem({ to, label, icon: Icon, end, collapsed, count }: { to: string; label: string; icon: React.ComponentType<{ className?: string }>; end?: boolean; collapsed: boolean; count?: number }) {
+function NavItem({ to, label, icon: Icon, end, collapsed, count, badge }: { to: string; label: string; icon: React.ComponentType<{ className?: string }>; end?: boolean; collapsed: boolean; count?: number; badge?: boolean }) {
   const link = (
     <NavLink
       to={to}
       end={end}
+      aria-label={badge ? label : undefined}
       className={({ isActive }) =>
         cn(
           "group flex h-8 items-center gap-2.5 rounded-md px-2.5 text-[13px] font-medium transition-colors",
           isActive ? "relative bg-surface text-fg shadow-sm ring-1 ring-border before:absolute before:inset-y-1.5 before:left-0 before:w-0.5 before:rounded-full before:bg-accent" : "text-muted hover:bg-bg-subtle hover:text-fg",
           collapsed && "justify-center px-0",
+          badge && "relative",
         )
       }
     >
       {({ isActive }) => (
         <>
           <Icon className={cn("size-4 shrink-0", isActive ? "text-accent" : "text-subtle group-hover:text-muted")} />
+          {badge && <span aria-hidden="true" className="absolute left-1/2 top-1 ml-1.5 size-1.5 rounded-full bg-accent" />}
           {!collapsed && <span className="truncate">{label}</span>}
           {!collapsed && count !== undefined && count > 0 && <span className="ml-auto text-[11px] tabular-nums text-subtle">{count}</span>}
         </>
@@ -121,6 +125,8 @@ export function Sidebar({ drawer = false }: { drawer?: boolean }) {
   const documents = useLibrary((s) => s.documents);
   const collections = useLibrary((s) => s.collections);
   const profileName = useSetting("profile.name");
+  const updateAvailable = useUpdates((s) => s.available);
+  const settingsLabel = updateAvailable ? "Settings (update available)" : "Settings";
   const navigate = useNavigate();
   const [newCollection, setNewCollection] = useState(false);
 
@@ -216,14 +222,15 @@ export function Sidebar({ drawer = false }: { drawer?: boolean }) {
                 {counts.total} docs · {formatBytes(counts.size)}
               </div>
             </div>
-            <Tooltip content="Settings" side="top">
-              <Button variant="ghost" size="icon-sm" onClick={() => navigate("/settings")} aria-label="Settings">
+            <Tooltip content={settingsLabel} side="top">
+              <Button variant="ghost" size="icon-sm" className="relative" onClick={() => navigate("/settings")} aria-label={settingsLabel}>
                 <Settings />
+                {updateAvailable && <span aria-hidden="true" className="absolute right-1 top-1 size-1.5 rounded-full bg-accent" />}
               </Button>
             </Tooltip>
           </div>
         ) : (
-          <NavItem to="/settings" label="Settings" icon={Settings} collapsed />
+          <NavItem to="/settings" label={settingsLabel} icon={Settings} collapsed badge={updateAvailable} />
         )}
       </div>
       <CollectionDialog open={newCollection} onOpenChange={setNewCollection} />
