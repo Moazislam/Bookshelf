@@ -205,7 +205,7 @@ export function LibraryView({ preset = {}, emptyTitle, emptyDescription }: { pre
               <div>
                 <div className="mb-2 text-[12px] font-medium text-subtle">Format</div>
                 <div className="flex flex-wrap gap-1.5">
-                  {(["pdf", "epub", "cbz", "txt", "md"] as DocFormat[]).map((f) => (
+                  {(["pdf", "epub", "cbz", "docx", "pptx", "txt", "md"] as DocFormat[]).map((f) => (
                     <Chip key={f} on={filters.formats.includes(f)} onClick={() => toggle("formats", f)}>{FORMAT_LABEL[f]}</Chip>
                   ))}
                 </div>

@@ -92,7 +92,7 @@ export function AppShell() {
               <Upload className="size-5" />
             </div>
             <p className="font-serif text-lg font-medium">Drop to add to your library</p>
-            <p className="text-[13px] text-muted">PDF, EPUB, CBZ, TXT and Markdown — files or whole folders</p>
+            <p className="text-[13px] text-muted">PDF, EPUB, CBZ, Word, PowerPoint, TXT and Markdown. Drop files or whole folders.</p>
           </div>
         </div>
       )}

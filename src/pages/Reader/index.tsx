@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
@@ -41,6 +41,9 @@ import { useShortcut } from "@/hooks";
 import { cn, debounce, isTypingTarget } from "@/utils";
 import type { Document } from "@/types";
 
+const DocxEngine = lazy(() => import("@/features/reading/engines/DocxEngine").then((m) => ({ default: m.DocxEngine })));
+const PptxEngine = lazy(() => import("@/features/reading/engines/PptxEngine"));
+
 function TypographyPopover({ format }: { format: Document["format"] }) {
   const v = useSettings((s) => s.values);
   const set = useSettings((s) => s.set);
@@ -76,6 +79,21 @@ function TypographyPopover({ format }: { format: Document["format"] }) {
           Two-page spread
           <Switch checked={v["reading.comicSpread"]} onChange={(x) => set("reading.comicSpread", x)} label="Two-page spread" />
         </label>
+      </div>
+    );
+  }
+  if (format === "pptx") {
+    return (
+      <div className="w-64 text-[13px]">
+        <div className="mb-2 text-[12px] font-medium text-subtle">Layout</div>
+        <SegmentedControl
+          value={v["reading.pptxLayout"]}
+          onChange={(x) => set("reading.pptxLayout", x)}
+          options={[
+            { value: "single", label: "Single slide" },
+            { value: "scroll", label: "Vertical scroll" },
+          ]}
+        />
       </div>
     );
   }
@@ -297,7 +315,7 @@ export function ReaderPage() {
       if (isTypingTarget(e)) return;
       const eng = useReader.getState().engine;
       if (!eng) return;
-      if (["ArrowRight", "PageDown"].includes(e.key) || (e.key === " " && !e.shiftKey && doc?.format !== "pdf" && doc?.format !== "txt" && doc?.format !== "md")) {
+      if (["ArrowRight", "PageDown"].includes(e.key) || (e.key === " " && !e.shiftKey && (doc?.format === "epub" || doc?.format === "cbz" || doc?.format === "pptx"))) {
         if (doc?.format === "pdf" && e.key === "ArrowRight" && useSettings.getState().values["reading.pdfLayout"] === "continuous") return;
         e.preventDefault();
         eng.next();
@@ -367,7 +385,7 @@ export function ReaderPage() {
     );
   }
 
-  const Engine = { pdf: PdfEngine, epub: EpubEngine, txt: TextEngine, md: TextEngine, cbz: ComicEngine }[doc.format];
+  const Engine = { pdf: PdfEngine, epub: EpubEngine, txt: TextEngine, md: TextEngine, cbz: ComicEngine, docx: DocxEngine, pptx: PptxEngine }[doc.format];
   const progress = location?.progress ?? doc.progress;
 
   return (
@@ -411,7 +429,9 @@ export function ReaderPage() {
           <LeftPanel tab={leftTab} setTab={setLeftTab} />
         </SidePanel>
         <main className="relative min-w-0 flex-1">
-          <Engine key={doc.id} doc={doc} initial={initial ?? null} />
+          <Suspense fallback={<EngineLoading />}>
+            <Engine key={doc.id} doc={doc} initial={initial ?? null} />
+          </Suspense>
           {(doc.format === "epub" || doc.format === "cbz") && (
             // Phones: tap the outer edges to turn pages. Narrow strips, so text in the middle stays selectable.
             <>

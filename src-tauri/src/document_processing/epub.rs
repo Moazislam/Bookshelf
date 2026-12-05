@@ -1,10 +1,10 @@
 use super::{Chunk, Extracted, clean_meta, cover::is_image_name, html};
+use super::zip_util::{attr, read_entry_bytes, resolve};
 use crate::error::{AppError, AppResult};
 use quick_xml::Reader;
 use quick_xml::events::{BytesStart, Event};
 use std::collections::HashMap;
 use std::fs::File;
-use std::io::Read;
 use std::path::Path;
 use zip::ZipArchive;
 
@@ -76,42 +76,6 @@ pub fn extract(path: &Path) -> AppResult<Extracted> {
 fn read_entry_string(zip: &mut Zip, name: &str) -> AppResult<String> {
     let bytes = read_entry_bytes(zip, name)?;
     Ok(super::text::decode(&bytes))
-}
-
-fn read_entry_bytes(zip: &mut Zip, name: &str) -> AppResult<Vec<u8>> {
-    let decoded = percent_encoding::percent_decode_str(name).decode_utf8_lossy().into_owned();
-    let entry_name = if zip.index_for_name(&decoded).is_some() { decoded } else { name.to_string() };
-    let mut file = zip.by_name(&entry_name)?;
-    // Guard against zip bombs: chapters and covers are never this large.
-    if file.size() > 64 * 1024 * 1024 {
-        return Err(AppError::Invalid(format!("Entry {name} is too large")));
-    }
-    let mut buf = Vec::with_capacity(file.size() as usize);
-    file.read_to_end(&mut buf)?;
-    Ok(buf)
-}
-
-fn resolve(base_dir: &str, href: &str) -> String {
-    let href = href.split('#').next().unwrap_or(href);
-    let mut parts: Vec<&str> = base_dir.split('/').filter(|s| !s.is_empty()).collect();
-    for seg in href.split('/') {
-        match seg {
-            "" | "." => {}
-            ".." => {
-                parts.pop();
-            }
-            s => parts.push(s),
-        }
-    }
-    parts.join("/")
-}
-
-fn attr(e: &BytesStart, key: &str) -> Option<String> {
-    e.attributes().flatten().find_map(|a| {
-        (a.key.local_name().as_ref() == key.as_bytes())
-            .then(|| a.unescape_value().ok().map(|v| v.into_owned()))
-            .flatten()
-    })
 }
 
 fn rootfile_path(container: &str) -> Option<String> {

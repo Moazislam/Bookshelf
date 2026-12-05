@@ -4,7 +4,7 @@ import { api, errorMessage, isMobile } from "@/services/api";
 import { refreshLibrary, useLibrary } from "@/stores/library";
 import { enqueuePdfProcessing } from "@/services/pdfProcessing";
 import type { Document, DocumentPatch, ReadingStatus } from "@/types";
-import { STATUS_LABEL } from "@/utils";
+import { FORMAT_LABEL, STATUS_LABEL } from "@/utils";
 
 async function guard<T>(p: Promise<T>, failMsg: string): Promise<T | undefined> {
   try {
@@ -95,7 +95,7 @@ export async function revealDocument(doc: Document) {
 }
 
 export async function relinkDocument(doc: Document) {
-  const path = await open({ title: `Locate “${doc.fileName}”`, filters: [{ name: doc.format.toUpperCase(), extensions: doc.format === "md" ? ["md", "markdown"] : [doc.format] }] });
+  const path = await open({ title: `Locate “${doc.fileName}”`, filters: [{ name: FORMAT_LABEL[doc.format], extensions: doc.format === "md" ? ["md", "markdown"] : [doc.format] }] });
   if (!path || Array.isArray(path)) return;
   let r = await guard(api.relinkDocument(doc.id, path, false), "Could not relink");
   if (!r) return;

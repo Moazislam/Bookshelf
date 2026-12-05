@@ -70,7 +70,7 @@ export function SelectionPopover() {
 
   return (
     <div ref={ref} style={style} className="fixed z-50 flex items-center gap-1 rounded-xl border border-border bg-surface p-1.5 shadow-lg animate-scale-in" onMouseDown={(e) => e.preventDefault()}>
-      {doc.format === "cbz" ? null : <ColorDots onPick={(c) => create(c)} />}
+      {doc.format === "cbz" || doc.format === "pptx" ? null : <ColorDots onPick={(c) => create(c)} />}
       <span className="mx-1 h-5 w-px bg-border" />
       <Tooltip content="Highlight & comment" side="top">
         <Button variant="ghost" size="icon-sm" onClick={() => create(lastColor, true)} aria-label="Highlight and add comment">

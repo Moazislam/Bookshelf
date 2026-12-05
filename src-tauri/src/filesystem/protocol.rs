@@ -51,15 +51,16 @@ fn lookup(state: &AppState, id: &str) -> Result<(PathBuf, Format), (StatusCode, 
     if !path.is_file() {
         return Err((StatusCode::GONE, "The file has been moved or deleted".to_string()));
     }
-    let format = Format::from_path(&path)
-        .or(match format.as_str() {
-            "pdf" => Some(Format::Pdf),
-            "epub" => Some(Format::Epub),
-            "cbz" => Some(Format::Cbz),
-            "md" => Some(Format::Md),
-            _ => Some(Format::Txt),
-        })
-        .unwrap();
+    let format = match format.as_str() {
+        "pdf" => Format::Pdf,
+        "epub" => Format::Epub,
+        "txt" => Format::Txt,
+        "md" => Format::Md,
+        "cbz" => Format::Cbz,
+        "docx" => Format::Docx,
+        "pptx" => Format::Pptx,
+        _ => Format::Txt,
+    };
     Ok((path, format))
 }
 

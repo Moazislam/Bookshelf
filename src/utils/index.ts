@@ -46,6 +46,8 @@ export const FORMAT_LABEL: Record<DocFormat, string> = {
   txt: "Text",
   md: "Markdown",
   cbz: "Comic",
+  docx: "Word",
+  pptx: "PowerPoint",
 };
 
 export const STATUS_LABEL: Record<ReadingStatus, string> = {
