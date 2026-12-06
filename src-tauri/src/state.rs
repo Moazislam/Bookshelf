@@ -23,7 +23,7 @@ impl AppState {
 
 #[cfg(all(
     feature = "native-ocr",
-    desktop,
+    any(desktop, target_os = "android"),
     not(all(target_os = "macos", target_arch = "x86_64"))
 ))]
 mod native_ocr {
@@ -34,6 +34,10 @@ mod native_ocr {
     use std::sync::{Arc, Mutex, MutexGuard};
     use std::time::{Duration, Instant};
 
+    // Phones have less memory to spare, so idle ONNX sessions are freed sooner there.
+    #[cfg(target_os = "android")]
+    const ENGINE_IDLE: Duration = Duration::from_secs(60);
+    #[cfg(not(target_os = "android"))]
     const ENGINE_IDLE: Duration = Duration::from_secs(120);
 
     pub(crate) struct OcrState {
@@ -102,7 +106,7 @@ mod native_ocr {
 
 #[cfg(all(
     feature = "native-ocr",
-    desktop,
+    any(desktop, target_os = "android"),
     not(all(target_os = "macos", target_arch = "x86_64"))
 ))]
 pub(crate) use native_ocr::OcrState;

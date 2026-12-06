@@ -6,6 +6,9 @@ use tauri::{AppHandle, ipc::Request};
 #[serde(rename_all = "camelCase")]
 pub struct OcrStatus {
     supported: bool,
+    /// Why `supported` is false, for the log. The app falls back to Tesseract either way.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reason: Option<String>,
     installed_packs: Vec<&'static str>,
     packs: Vec<PackStatus>,
 }
@@ -36,13 +39,13 @@ pub struct OcrLine {
 
 #[cfg(all(
     feature = "native-ocr",
-    desktop,
+    any(desktop, target_os = "android"),
     not(all(target_os = "macos", target_arch = "x86_64"))
 ))]
 use native::{delete, download, recognise_cbz, recognise_image, status};
 #[cfg(not(all(
     feature = "native-ocr",
-    desktop,
+    any(desktop, target_os = "android"),
     not(all(target_os = "macos", target_arch = "x86_64"))
 )))]
 use unsupported::{delete, download, recognise_cbz, recognise_image, status};
@@ -79,7 +82,7 @@ pub async fn ocr_recognise_cbz(
 
 #[cfg(all(
     feature = "native-ocr",
-    desktop,
+    any(desktop, target_os = "android"),
     not(all(target_os = "macos", target_arch = "x86_64"))
 ))]
 mod native {
@@ -87,7 +90,7 @@ mod native {
     use crate::commands::documents::get_doc;
     use crate::document_processing::cbz;
     use crate::ocr::download::{delete_pack, download_pack, installed};
-    use crate::ocr::engine::{cpu_supported, recognition_packs};
+    use crate::ocr::engine::{recognition_packs, unsupported_reason};
     use crate::ocr::models::{ModelPack, PACKS};
     use crate::state::{AppState, OcrState};
     use std::io::Cursor;
@@ -123,14 +126,16 @@ mod native {
     }
 
     pub(super) async fn status(app: AppHandle) -> AppResult<OcrStatus> {
-        if !cpu_supported() {
-            return Ok(OcrStatus {
-                supported: false,
-                installed_packs: Vec::new(),
-                packs: Vec::new(),
-            });
-        }
         blocking(move || {
+            // On Android this opens libonnxruntime.so, so it runs off the async runtime too.
+            if let Some(reason) = unsupported_reason() {
+                return Ok(OcrStatus {
+                    supported: false,
+                    reason: Some(reason),
+                    installed_packs: Vec::new(),
+                    packs: Vec::new(),
+                });
+            }
             let dir = models_dir(&app);
             let packs: Vec<_> = PACKS
                 .iter()
@@ -147,6 +152,7 @@ mod native {
                 .collect();
             Ok(OcrStatus {
                 supported: true,
+                reason: None,
                 installed_packs,
                 packs,
             })
@@ -248,7 +254,7 @@ mod native {
 
 #[cfg(not(all(
     feature = "native-ocr",
-    desktop,
+    any(desktop, target_os = "android"),
     not(all(target_os = "macos", target_arch = "x86_64"))
 )))]
 mod unsupported {
@@ -261,6 +267,7 @@ mod unsupported {
     pub(super) async fn status(_: AppHandle) -> AppResult<OcrStatus> {
         Ok(OcrStatus {
             supported: false,
+            reason: Some("This build does not include enhanced text recognition".into()),
             installed_packs: Vec::new(),
             packs: Vec::new(),
         })

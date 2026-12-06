@@ -33,7 +33,9 @@ A local-first desktop library for your PDFs, EPUBs, comics (CBZ), Word documents
   - PDF highlights use normalised page rects plus a text quote, EPUB highlights use a CFI, and Word and text highlights use offsets plus a quote.
   - Bookmarks, and a Markdown notes workspace with autosave, tags, highlight-linked notes and Markdown export.
 - **Search:** SQLite FTS5 across titles, authors, tags, collections, notes, highlights and the full text of every document. Ctrl+K opens it.
-- **OCR:** scanned PDFs and comics whose pages are only images become searchable and highlightable. Recognition runs fully on your device. English is built in; other languages download once (from jsDelivr) on first use and then work offline.
+- **OCR:** scanned PDFs and comics whose pages are only images become searchable and highlightable. Recognition runs fully on your device.
+  - **Enhanced (PaddleOCR):** on Windows, Linux, Apple-silicon Macs and Android phones (64-bit ARM), BookShelf can download PaddleOCR models once (21 MB for English and Chinese, about 8 MB more per extra script) for faster, more accurate recognition. On a phone, the download size is shown first and Wi-Fi is recommended.
+  - **Standard (Tesseract):** used everywhere else, and whenever enhanced models are missing or can't load. English is built in; other languages download once (from jsDelivr) on first use and then work offline.
 - **Insights:** a dashboard, reading history and statistics, all computed from measured reading sessions (active, visible time only).
 - **Themes:** four light themes (Paper, Snow, Sepia, Sage) and four dark ones (Charcoal, Midnight, True black, Mocha), plus five accent colours. Light, Dark or System mode picks which theme is active, and book pages follow the theme when the reading theme is set to Auto.
 - **Eye comfort:** a warm blue-light filter with adjustable warmth and screen dimming that covers the whole window, including book pages. Turn it on from the eye icon or with Ctrl+Shift+E, or schedule it (e.g. 21:00–07:00).
