@@ -234,13 +234,15 @@ export function DialogContent({ className, children, title, description, wide, .
 }
 
 export function DialogFooter({ children, className }: { children: React.ReactNode; className?: string }) {
-  return <div className={cn("mt-5 flex justify-end gap-2", className)}>{children}</div>;
+  return <div className={cn("mt-5 flex flex-wrap justify-end gap-2", className)}>{children}</div>;
 }
 
 // Menus -------------------------------------------------------------------------
 
 const menuContent = cn(
-  "z-50 min-w-[180px] overflow-hidden rounded-lg border border-border bg-surface p-1 text-[13px] shadow-lg",
+  "z-50 min-w-[180px] overflow-y-auto overscroll-contain rounded-lg border border-border bg-surface p-1 text-[13px] shadow-lg",
+  // Short windows (landscape phones, split screen, open keyboard): never taller than the room Radix found.
+  "max-h-[min(var(--radix-dropdown-menu-content-available-height,100dvh),var(--radix-context-menu-content-available-height,100dvh))]",
   "origin-[var(--radix-dropdown-menu-content-transform-origin,var(--radix-context-menu-content-transform-origin,center))]",
   surfaceMotion,
 );
@@ -340,10 +342,11 @@ export function ContextMenuCheckboxItem({ className, children, ...props }: React
 export const Popover = PopoverPrimitive.Root;
 export const PopoverTrigger = PopoverPrimitive.Trigger;
 export const PopoverAnchor = PopoverPrimitive.Anchor;
-export function PopoverContent({ className, align = "center", sideOffset = 6, ...props }: React.ComponentPropsWithoutRef<typeof PopoverPrimitive.Content>) {
+/** `container` portals into an open dialog, which a modal dialog needs so its scroll lock doesn't swallow wheel/touch scrolling in the popover. */
+export function PopoverContent({ className, align = "center", sideOffset = 6, container, ...props }: React.ComponentPropsWithoutRef<typeof PopoverPrimitive.Content> & { container?: HTMLElement | null }) {
   return (
-    <PopoverPrimitive.Portal>
-      <PopoverPrimitive.Content align={align} sideOffset={sideOffset} className={cn("z-50 origin-(--radix-popover-content-transform-origin) rounded-lg border border-border bg-surface p-3 shadow-lg focus:outline-none", surfaceMotion, className)} {...props} />
+    <PopoverPrimitive.Portal container={container ?? undefined}>
+      <PopoverPrimitive.Content align={align} sideOffset={sideOffset} className={cn("z-50 max-h-(--radix-popover-content-available-height) origin-(--radix-popover-content-transform-origin) overflow-y-auto overscroll-contain rounded-lg border border-border bg-surface p-3 shadow-lg focus:outline-none", surfaceMotion, className)} {...props} />
     </PopoverPrimitive.Portal>
   );
 }

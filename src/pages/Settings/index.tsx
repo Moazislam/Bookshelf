@@ -35,7 +35,8 @@ function Row({ label, description, children }: { label: string; description?: st
         <div className="text-[14px] font-medium">{label}</div>
         {description && <div className="mt-0.5 text-[13px] text-muted">{description}</div>}
       </div>
-      <div className="max-w-full shrink-0 overflow-x-auto">{children}</div>
+      {/* p-1/-m-1: 4px of room so focus outlines and rings aren't clipped by the scroller. */}
+      <div className="-m-1 max-w-full shrink-0 overflow-x-auto p-1">{children}</div>
     </div>
   );
 }
@@ -590,7 +591,7 @@ export function SettingsPage() {
       <nav className="h-fit shrink-0 md:sticky md:top-7 md:w-48">
         <h1 className="mb-5 font-serif text-[28px] font-medium">Settings</h1>
         {/* Phones: the section list becomes a horizontally scrolling tab strip. */}
-        <ul className="flex gap-1 overflow-x-auto [scrollbar-width:none] md:block md:space-y-0.5 [&_button]:max-md:whitespace-nowrap">
+        <ul className="-m-1 flex gap-1 overflow-x-auto p-1 [scrollbar-width:none] md:block md:space-y-0.5 [&_button]:max-md:whitespace-nowrap">
           {SECTIONS.map((s) => (
             <li key={s.id}>
               <button onClick={() => setSection(s.id)} className={cn("flex h-8 w-full items-center gap-2.5 rounded-md px-2.5 text-[13px] font-medium", section === s.id ? "bg-surface text-fg shadow-sm ring-1 ring-border" : "text-muted hover:bg-bg-subtle hover:text-fg")}>

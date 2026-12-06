@@ -120,16 +120,16 @@ export function SearchPalette() {
           <DialogPrimitive.Description className="sr-only">Search your library, notes and highlights</DialogPrimitive.Description>
           <Command shouldFilter={!q} defaultValue={restored?.selected} loop className="flex max-h-[min(70vh,560px)] flex-col">
             <div className="flex items-center gap-2.5 border-b border-border px-4">
-              <Search className="size-4 text-subtle" />
+              <Search className="size-4 shrink-0 text-subtle" />
               <Command.Input
                 value={query}
                 onValueChange={setQuery}
                 placeholder="Search titles, authors, tags, full text, highlights and notes…"
-                className="h-12 flex-1 bg-transparent text-[14px] outline-none placeholder:text-subtle"
+                className="h-12 min-w-0 flex-1 bg-transparent text-[14px] outline-none placeholder:text-subtle"
                 autoFocus
               />
-              {loading && <Spinner className="size-3.5 text-subtle" />}
-              <Kbd>Esc</Kbd>
+              {loading && <Spinner className="size-3.5 shrink-0 text-subtle" />}
+              <span className="shrink-0 max-md:hidden"><Kbd>Esc</Kbd></span>
             </div>
             <Command.List ref={setList} className="min-h-0 flex-1 overflow-y-auto p-1.5">
               {!q && (

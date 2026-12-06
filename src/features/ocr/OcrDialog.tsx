@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useExitValue } from "@/components/library/useExitValue";
 import { Check, Download, Languages, Loader2, ScanText, Trash } from "lucide-react";
 import { toast } from "sonner";
 import { Button, Dialog, DialogContent, DialogFooter, Progress } from "@/components/ui";
@@ -17,8 +18,12 @@ const shownRerunOffers = new Set<string>();
 export function OcrDialog() {
   const id = useOcr((s) => s.dialogId);
   const close = useOcr((s) => s.closeDialog);
-  const doc = useLibrary((s) => (id ? s.byId[id] : undefined));
-  const job = useOcr((s) => (id ? s.jobs[id] : undefined));
+  const liveDoc = useLibrary((s) => (id ? s.byId[id] : undefined));
+  const liveJob = useOcr((s) => (id ? s.jobs[id] : undefined));
+  // Keep the last content mounted while the dialog fades out.
+  const view = useExitValue(liveDoc ? { doc: liveDoc, job: liveJob } : null);
+  const doc = view?.doc;
+  const job = view?.job;
   const legacyOcrId = useLegacyOcrOffer();
   // Close once the job ends (finished, stopped or failed); a toast reports the outcome.
   const hadJob = useRef(false);
@@ -26,14 +31,14 @@ export function OcrDialog() {
     hadJob.current = false;
   }, [id]);
   useEffect(() => {
-    if (job) hadJob.current = true;
+    if (liveJob) hadJob.current = true;
     else if (hadJob.current) {
       hadJob.current = false;
       close();
     }
-  }, [job, close]);
+  }, [liveJob, close]);
   return (
-    <Dialog open={!!id && !!doc} onOpenChange={(o) => !o && close()}>
+    <Dialog open={!!id && !!liveDoc} onOpenChange={(o) => !o && close()}>
       {doc && (
         <DialogContent
           title={job ? "Recognising text" : "Recognise text (OCR)"}

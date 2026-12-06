@@ -1,7 +1,9 @@
 import { useEffect, useLayoutEffect, useState } from "react";
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
+import * as Dialog from "@radix-ui/react-dialog";
 import { Upload } from "lucide-react";
+import { overlayMotion } from "@/components/ui/motion";
 import { Sidebar } from "./Sidebar";
 import { TopBar } from "./TopBar";
 import { AddBooksButton, BottomNav } from "./BottomNav";
@@ -14,6 +16,7 @@ import { useUI } from "@/stores/ui";
 import { useSettings } from "@/stores/settings";
 import { importPaths, pickAndImportFiles } from "@/features/documents/importer";
 import { isMobile, isTauri } from "@/services/api";
+import { cn } from "@/utils";
 
 /** Window-level drag & drop. Tauri gives us real filesystem paths. */
 function useFileDrop() {
@@ -57,6 +60,7 @@ export function AppShell() {
   const location = useLocation();
   const returnedBook = useBookReturn();
   const phone = usePhoneLayout();
+  const fab = phone && (location.pathname === "/" || location.pathname === "/library");
   const navOpen = useUI((s) => s.mobileNavOpen);
   const setNavOpen = useUI((s) => s.setMobileNavOpen);
   useBackHandler(phone && navOpen, () => setNavOpen(false), BackPriority.drawer);
@@ -78,21 +82,28 @@ export function AppShell() {
       <div className="hidden h-full md:flex">
         <Sidebar />
       </div>
-      {navOpen && (
-        <div className="fixed inset-0 z-50 md:hidden">
-          <div className="absolute inset-0 bg-black/40 motion-safe:animate-[fade-in_var(--motion-normal)_var(--motion-ease)]" onClick={() => setNavOpen(false)} />
-          <div className="absolute inset-y-0 left-0 shadow-lg motion-safe:animate-[slide-in-left_var(--motion-normal)_var(--motion-ease)]">
+      {/* Modal so focus stays inside and returns to "More"; Radix keeps it mounted for the exit animation. */}
+      <Dialog.Root open={phone && navOpen} onOpenChange={setNavOpen}>
+        <Dialog.Portal>
+          <Dialog.Overlay className={cn("fixed inset-0 z-50 bg-black/40 md:hidden", overlayMotion)} />
+          <Dialog.Content
+            data-back-managed=""
+            aria-describedby={undefined}
+            className="fixed inset-y-0 left-0 z-50 shadow-lg focus:outline-none data-[state=closed]:pointer-events-none data-[state=open]:animate-[slide-in-left_var(--motion-normal)_var(--motion-ease)] data-[state=closed]:animate-[slide-out-left_var(--motion-fast)_var(--motion-ease)_forwards] md:hidden"
+          >
+            <Dialog.Title className="sr-only">Menu</Dialog.Title>
             <Sidebar drawer />
-          </div>
-        </div>
-      )}
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
       <div className="flex min-w-0 flex-1 flex-col">
         <TopBar />
-        <main className="min-h-0 flex-1 overflow-y-auto" id="main-scroll">
+        {/* Phone Home/Library: the floating Add books button sits over the end of the list, so reserve its height. */}
+        <main className={cn("min-h-0 flex-1 overflow-y-auto", fab && "max-md:pb-16")} id="main-scroll">
           <Outlet />
         </main>
         <BottomNav />
-        {phone && (location.pathname === "/" || location.pathname === "/library") && (
+        {fab && (
           <AddBooksButton key={location.pathname} />
         )}
       </div>

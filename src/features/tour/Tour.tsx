@@ -11,11 +11,14 @@ import { findTarget, readerTourDue, tourContext, useTour, type TourRun } from ".
 const PAD = 6;
 const GLIDE = "duration-250 ease-out motion-reduce:transition-none";
 
-const subscribeHash = (cb: () => void) => {
-  window.addEventListener("hashchange", cb);
-  return () => window.removeEventListener("hashchange", cb);
+// Keep the coach above the shell, but yield to menus and dialogs opened from it.
+const actionSurface = '[data-state]:is([role="dialog"],[role="menu"])';
+const hasActionSurface = () => document.querySelector(actionSurface) !== null;
+const subscribeActionSurface = (onChange: () => void) => {
+  const observer = new MutationObserver(onChange);
+  observer.observe(document.body, { childList: true, subtree: true });
+  return () => observer.disconnect();
 };
-const useHash = () => useSyncExternalStore(subscribeHash, () => window.location.hash, () => "");
 
 /** Small, non-blocking first-run card: bottom-right on desktop, above the tab bar on phones. */
 function Welcome() {
@@ -58,8 +61,9 @@ function Coach({ run }: { run: TourRun }) {
   const [target, setTarget] = useState<Rect | null>(null);
   const [view, setView] = useState({ w: window.innerWidth, h: window.innerHeight });
   const [size, setSize] = useState({ w: 320, h: 180 });
+  const paused = useSyncExternalStore(subscribeActionSurface, hasActionSurface);
 
-  useBackHandler(true, () => act("back"), BackPriority.overlay);
+  useBackHandler(!paused, () => act("back"), BackPriority.overlay);
 
   // Follow the target through scrolling, resizing and layout changes.
   useLayoutEffect(() => {
@@ -102,13 +106,17 @@ function Coach({ run }: { run: TourRun }) {
     const previous = document.activeElement as HTMLElement | null;
     return () => previous?.focus?.({ preventScroll: true });
   }, []);
-  useEffect(() => { cardRef.current?.focus({ preventScroll: true }); }, [step]);
+  useEffect(() => {
+    if (!paused) cardRef.current?.focus({ preventScroll: true });
+  }, [step, paused]);
 
   // Capture phase so the reader's own arrow-key page turning doesn't fire underneath.
   useEffect(() => {
+    if (paused) return;
     const onKey = (e: KeyboardEvent) => {
-      const onButton = e.target instanceof HTMLButtonElement;
-      const action = e.key === "ArrowRight" || (e.key === "Enter" && !onButton) ? "next" : e.key === "ArrowLeft" ? "back" : e.key === "Escape" ? "skip" : null;
+      if (hasActionSurface()) return;
+      const onControl = e.target instanceof Element && e.target.closest("button, a[href]");
+      const action = e.key === "ArrowRight" || (e.key === "Enter" && !onControl) ? "next" : e.key === "ArrowLeft" ? "back" : e.key === "Escape" ? "skip" : null;
       if (!action) return;
       e.preventDefault();
       e.stopPropagation();
@@ -116,7 +124,7 @@ function Coach({ run }: { run: TourRun }) {
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [act]);
+  }, [act, paused]);
 
   // A missing target (layout changed mid-tour) falls back to a centred card.
   const hole = target ?? { x: view.w / 2, y: view.h / 2, w: 0, h: 0 };
@@ -124,17 +132,17 @@ function Coach({ run }: { run: TourRun }) {
   const box = (r: Rect, style?: React.CSSProperties): React.CSSProperties => ({ left: r.x, top: r.y, width: r.w, height: r.h, ...style });
 
   return (
-    <div className="fixed inset-0 z-[90]">
+    <div className={cn("pointer-events-none fixed inset-0 z-[90]", paused && "invisible")} inert={paused}>
       {/* Four blockers leave the spotlight clickable while the dimmed area swallows clicks. */}
       {target ? (
         <>
-          <div className="absolute" style={{ left: 0, top: 0, right: 0, height: Math.max(0, hole.y) }} />
-          <div className="absolute" style={{ left: 0, top: hole.y + hole.h, right: 0, bottom: 0 }} />
-          <div className="absolute" style={{ left: 0, top: hole.y, width: Math.max(0, hole.x), height: hole.h }} />
-          <div className="absolute" style={{ left: hole.x + hole.w, top: hole.y, right: 0, height: hole.h }} />
+          <div className="pointer-events-auto absolute" style={{ left: 0, top: 0, right: 0, height: Math.max(0, hole.y) }} />
+          <div className="pointer-events-auto absolute" style={{ left: 0, top: hole.y + hole.h, right: 0, bottom: 0 }} />
+          <div className="pointer-events-auto absolute" style={{ left: 0, top: hole.y, width: Math.max(0, hole.x), height: hole.h }} />
+          <div className="pointer-events-auto absolute" style={{ left: hole.x + hole.w, top: hole.y, right: 0, height: hole.h }} />
         </>
       ) : (
-        <div className="absolute inset-0" />
+        <div className="pointer-events-auto absolute inset-0" />
       )}
       <div
         aria-hidden="true"
@@ -147,7 +155,7 @@ function Coach({ run }: { run: TourRun }) {
         aria-labelledby={titleId}
         aria-describedby={bodyId}
         tabIndex={-1}
-        className={cn("absolute left-0 top-0 w-[min(320px,calc(100vw-24px))] rounded-2xl border border-border bg-surface p-4 shadow-lg outline-none transition-transform", GLIDE)}
+        className={cn("pointer-events-auto absolute left-0 top-0 w-[min(320px,calc(100vw-24px))] rounded-2xl border border-border bg-surface p-4 shadow-lg outline-none transition-transform", GLIDE)}
         style={{ transform: `translate(${x}px, ${y}px)` }}
       >
         <h2 id={titleId} className="font-serif text-[17px] font-medium">{step.title}</h2>
@@ -172,15 +180,14 @@ function Coach({ run }: { run: TourRun }) {
   );
 }
 
-export function Tour() {
+export function Tour({ pathname }: { pathname: string }) {
   const settingsLoaded = useSettings((s) => s.loaded);
   const tourState = useSettings((s) => s.values["app.tourState"]);
   const readerSeen = useSettings((s) => s.values["app.readerTourSeen"]);
   const libraryLoaded = useLibrary((s) => s.loaded);
   const run = useTour((s) => s.run);
   const welcome = useTour((s) => s.welcome);
-  const hash = useHash();
-  const onReader = hash.startsWith("#/read/");
+  const onReader = pathname.startsWith("/read/");
 
   useEffect(() => {
     // A failed load leaves an empty list; don't mistake an existing user for a new one.
@@ -195,7 +202,7 @@ export function Tour() {
   // First book opened after an accepted library tour: wait for the reader chrome, then start.
   useEffect(() => {
     if (!onReader || run || !settingsLoaded || !readerTourDue(tourState, readerSeen)) return;
-    const id = hash.slice("#/read/".length).split(/[?#]/)[0];
+    const id = pathname.slice("/read/".length);
     let tries = 0;
     const timer = setInterval(() => {
       if (findTarget(["reader-surface"])) {
@@ -204,8 +211,8 @@ export function Tour() {
       } else if (++tries > 20) clearInterval(timer);
     }, 300);
     return () => clearInterval(timer);
-  }, [onReader, hash, run, settingsLoaded, tourState, readerSeen]);
+  }, [onReader, pathname, run, settingsLoaded, tourState, readerSeen]);
 
-  if (run) return <Coach run={run} />;
+  if (run && (run.kind === "reader") === onReader) return <Coach run={run} />;
   return welcome && !onReader ? <Welcome /> : null;
 }

@@ -79,7 +79,7 @@ function NotesWorkspace() {
             </Tooltip>
           </div>
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
+        <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3 pt-1">
           {loading && !notes ? (
             Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} className="m-1 h-16" />)
           ) : filtered.length === 0 ? (

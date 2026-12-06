@@ -17,7 +17,7 @@ import {
   Skeleton,
 } from "@/components/ui";
 import { usePhoneLayout } from "@/components/ui/Sheet";
-import { DocumentCard, DocumentRow } from "./DocumentCard";
+import { DocumentCard, DocumentRow, documentListColumns } from "./DocumentCard";
 import { useBookReturn } from "./DocumentCover";
 import { useDocDialogs } from "./DocumentDialogs";
 import { collectionOptions } from "./CollectionDialog";
@@ -229,8 +229,11 @@ export function LibraryView({ preset = {}, emptyTitle, emptyDescription, showFir
 
   return (
     <div className="flex flex-col">
+      {/* Toolbar and bulk actions stick together on tablets/desktop so a wrapped toolbar is never covered.
+          On phones the wrapper disappears: the toolbar sticks alone and the bulk bar scrolls. */}
+      <div className="md:sticky md:top-0 md:z-10 max-md:contents">
       {/* Toolbar */}
-      <div className="sticky top-0 z-10 flex flex-wrap items-center gap-2 border-b border-border/60 bg-bg/90 px-4 md:px-8 py-3 backdrop-blur">
+      <div className="flex flex-wrap items-center gap-2 border-b border-border/60 bg-bg/90 px-4 md:px-8 py-3 backdrop-blur max-md:sticky max-md:top-0 max-md:z-10">
         <div className="relative w-full md:w-64">
           <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-subtle" />
           <Input value={text} onChange={(e) => setText(e.target.value)} placeholder="Filter by title, author, tag…" className="h-11 pl-8 md:h-8" />
@@ -363,7 +366,7 @@ export function LibraryView({ preset = {}, emptyTitle, emptyDescription, showFir
 
       {/* Bulk actions */}
       {selected.size > 0 && (
-        <div className="sticky top-[57px] z-10 mx-4 md:mx-8 mt-3 flex items-center gap-1.5 rounded-lg border border-accent/30 bg-accent-soft px-3 py-1.5 shadow-sm animate-slide-up max-md:static max-md:flex-wrap max-md:[&_button]:min-h-11 max-md:motion-reduce:animate-none">
+        <div className="mx-4 md:mx-8 mt-3 flex items-center gap-1.5 rounded-lg border border-accent/30 bg-accent-soft px-3 py-1.5 shadow-sm animate-slide-up max-md:flex-wrap max-md:[&_button]:min-h-11 max-md:motion-reduce:animate-none">
           <span className="mr-2 text-[13px] font-medium">{selected.size} selected</span>
           <DropdownMenu>
             <DropdownMenuTrigger asChild><Button variant="ghost" size="sm"><CircleDot /> Status</Button></DropdownMenuTrigger>
@@ -395,6 +398,7 @@ export function LibraryView({ preset = {}, emptyTitle, emptyDescription, showFir
           <Button variant="ghost" size="icon-sm" className="ml-auto" onClick={() => setSelected(new Set())} aria-label="Clear selection"><X /></Button>
         </div>
       )}
+      </div>
 
       {/* Content */}
       {filtered.length === 0 ? (
@@ -490,12 +494,16 @@ function VirtualGrid({ docs, selected, onSelect }: { docs: Document[]; selected:
 function VirtualList({ docs, selected, onSelect, tagName }: { docs: Document[]; selected: Set<string>; onSelect: (id: string, e: React.MouseEvent) => void; tagName: Record<string, string> }) {
   const returnPosition = useBookReturn()?.scrollTop ?? 0;
   const ref = useRef<HTMLDivElement>(null);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const wrapWidth = useContainerWidth(wrapRef);
   const getScroll = useScrollParent();
   const virtualizer = useVirtualizer({ count: docs.length, getScrollElement: getScroll, estimateSize: () => 56, initialOffset: returnPosition, overscan: 10, scrollMargin: ref.current?.offsetTop ?? 0 });
   const selecting = selected.size > 0;
+  // Below ~46rem the optional columns no longer fit next to a readable title.
+  const compact = wrapWidth > 0 && wrapWidth < 736;
   return (
-    <div className="mx-4 md:mx-8 my-4 overflow-hidden rounded-lg border border-border bg-surface/50">
-      <div className="grid h-9 grid-cols-[28px_minmax(0,3fr)_minmax(0,1.6fr)_80px_110px_110px_80px_32px] max-md:grid-cols-[44px_minmax(0,1fr)_44px] max-md:[&>*:nth-child(n+3):nth-child(-n+7)]:hidden items-center gap-3 border-b border-border bg-bg-subtle/60 px-3 text-[12px] font-medium text-subtle">
+    <div ref={wrapRef} className="mx-4 md:mx-8 my-4 overflow-hidden rounded-lg border border-border bg-surface/50">
+      <div className={cn("grid h-9 items-center gap-3 border-b border-border bg-bg-subtle/60 px-3 text-[12px] font-medium text-subtle", documentListColumns(compact))}>
         <span />
         <span>Title</span>
         <span>Author</span>
@@ -516,6 +524,7 @@ function VirtualList({ docs, selected, onSelect, tagName }: { docs: Document[]; 
               selecting={selecting}
               onSelect={onSelect}
               tagNames={d.tagIds.map((t) => tagName[t]).filter(Boolean).join(" · ")}
+              compact={compact}
               style={{ position: "absolute", top: item.start - virtualizer.options.scrollMargin, left: 0, right: 0 }}
             />
           );

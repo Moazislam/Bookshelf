@@ -50,21 +50,18 @@ const router = createHashRouter([
   { path: "*", element: <Navigate to="/" replace /> },
 ]);
 
-const onHashChange = (cb: () => void) => {
-  window.addEventListener("hashchange", cb);
-  return () => window.removeEventListener("hashchange", cb);
-};
-
-/** On phones, keep toasts above the bottom tab bar (the reader has no tab bar). */
-function useToastOffset() {
-  const phone = usePhoneLayout();
-  const reading = useSyncExternalStore(onHashChange, () => window.location.hash.startsWith("#/read/"), () => false);
-  if (!phone || reading) return undefined;
-  return { bottom: "calc(4.75rem + env(safe-area-inset-bottom, 0px))" };
-}
+const subscribePath = (cb: () => void) => router.subscribe(cb);
+const getPath = () => router.state.location.pathname;
 
 export default function App() {
-  const toastOffset = useToastOffset();
+  const pathname = useSyncExternalStore(subscribePath, getPath);
+  const phone = usePhoneLayout();
+  const toastAtTop = phone && (pathname === "/" || pathname === "/library");
+  const toastOffset = toastAtTop
+    ? { top: "calc(1rem + env(safe-area-inset-top, 0px))" }
+    : phone && !pathname.startsWith("/read/")
+      ? { bottom: "calc(4.75rem + env(safe-area-inset-bottom, 0px))" }
+      : undefined;
   useEffect(() => {
     if (!isTauri()) return;
     (async () => {
@@ -147,9 +144,9 @@ export default function App() {
       <DocumentDialogs />
       <OcrDialog />
       <EyeComfortOverlay />
-      <Tour />
+      <Tour pathname={pathname} />
       <Toaster
-        position="bottom-right"
+        position={toastAtTop ? "top-right" : "bottom-right"}
         offset={toastOffset}
         mobileOffset={toastOffset}
         toastOptions={{
