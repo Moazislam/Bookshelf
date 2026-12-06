@@ -153,7 +153,7 @@ export function Sidebar({ drawer = false }: { drawer?: boolean }) {
             : "motion-safe:animate-[sidebar-expand_var(--motion-normal)_var(--motion-ease)]",
       )}
     >
-      <div className={cn("flex h-13 items-center gap-2.5 px-4", collapsed && "justify-center px-0")}>
+      <div data-tauri-drag-region className={cn("flex h-13 items-center gap-2.5 px-4", collapsed && "justify-center px-0")}>
         <div className="grid size-7 place-items-center rounded-lg bg-accent text-accent-fg shadow-sm">
           <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
             <path d="M5 4h4v16H5zM11 4h3v16h-3zM16.5 5.2l2.8-.7 3 14.6-2.8.7z" />

@@ -18,6 +18,7 @@ import { pickAndImportFiles, pickAndImportFolder } from "@/features/documents/im
 import { cn, relativeTime } from "@/utils";
 import { isMobile } from "@/services/api";
 import { EyeComfortToggle } from "./EyeComfort";
+import { WindowControls, ownTitleBar } from "./WindowControls";
 
 function TaskIndicator() {
   const tasks = Object.values(useUI((s) => s.tasks)).sort((a, b) => b.updatedAt - a.updatedAt);
@@ -100,8 +101,8 @@ export function TopBar() {
   // Below the md breakpoint the sidebar is a drawer rather than a column.
   const onToggle = () => (phone ? setNavOpen(true) : toggleSidebar());
   return (
-    <header className="shrink-0 border-b border-border bg-bg/80 pt-safe-t backdrop-blur">
-     <div className="flex h-13 items-center gap-2 px-3">
+    <header data-tauri-drag-region className="shrink-0 border-b border-border bg-bg/80 pt-safe-t backdrop-blur">
+     <div data-tauri-drag-region className={cn("flex h-13 items-center gap-2 px-3", ownTitleBar() && "pr-0")}>
       <IconButton label="Toggle sidebar" shortcut="Ctrl+B" onClick={onToggle}>
         <PanelLeft />
       </IconButton>
@@ -162,6 +163,7 @@ export function TopBar() {
           <ThemeToggle />
         </span>
       </div>
+      <WindowControls className="ml-1" />
      </div>
     </header>
   );

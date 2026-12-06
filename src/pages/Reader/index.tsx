@@ -47,6 +47,7 @@ import { BackPriority, useBackHandler } from "@/hooks/useBackHandler";
 import { useReducedMotion } from "@/hooks/useReducedMotion";
 import { cn, debounce, isTypingTarget } from "@/utils";
 import type { Document as BookDocument } from "@/types";
+import { WindowControls, ownTitleBar } from "@/components/layout/WindowControls";
 
 const DocxEngine = lazy(() => import("@/features/reading/engines/DocxEngine").then((m) => ({ default: m.DocxEngine })));
 const PptxEngine = lazy(() => import("@/features/reading/engines/PptxEngine"));
@@ -805,13 +806,13 @@ function ReaderContent() {
 
   return (
     <div className={cn("flex h-full flex-col bg-bg", phoneChrome)} style={readingStyle} onMouseMove={(e) => fullscreen && setChromeHidden(e.clientY > 70 && !(e.target instanceof Element && e.target.closest("header, [role='search']")))}>
-      <header ref={headerRef} className={cn("z-20 flex min-h-12 shrink-0 items-center gap-1 border-b border-border bg-bg px-2 pt-safe-t transition-[transform,translate,opacity] duration-(--motion-fast) ease-(--motion-ease) max-md:min-h-10 max-md:[&_button]:size-10 max-md:[&_button_svg]:size-4", phoneChrome, (immersive || presenting) && "hidden", fullscreen && "absolute inset-x-0 top-0 shadow-md", fullscreen && chromeHidden && "pointer-events-none -translate-y-full opacity-0", idleChromeHidden && "pointer-events-none opacity-0 has-[:focus-visible]:pointer-events-auto has-[:focus-visible]:opacity-100")}>
+      <header ref={headerRef} data-tauri-drag-region className={cn("z-20 flex min-h-12 shrink-0 items-center gap-1 border-b border-border bg-bg px-2 pt-safe-t transition-[transform,translate,opacity] duration-(--motion-fast) ease-(--motion-ease) max-md:min-h-10 max-md:[&_button]:size-10 max-md:[&_button_svg]:size-4", phoneChrome, (immersive || presenting) && "hidden", fullscreen && "absolute inset-x-0 top-0 shadow-md", ownTitleBar() && !fullscreen && "pr-0", fullscreen && chromeHidden && "pointer-events-none -translate-y-full opacity-0", idleChromeHidden && "pointer-events-none opacity-0 has-[:focus-visible]:pointer-events-auto has-[:focus-visible]:opacity-100")}>
         <IconButton label="Back" onClick={back}><ArrowLeft /></IconButton>
         {doc.format === "pdf" && <PdfHistoryControls history={engine?.history} />}
         {!phone && <IconButton data-tour="reader-contents" label="Contents & bookmarks" shortcut="Ctrl+[" active={leftOpen} onClick={() => showLeft(!shownLeft)}><PanelLeft /></IconButton>}
-        <div className="mx-2 min-w-0 flex-1">
-          <div className="truncate text-[13px] font-semibold leading-tight">{doc.title}</div>
-          <div className="truncate text-[12px] text-muted max-md:text-[10px] max-md:text-(color:--reading-fg) max-md:opacity-70">{(phone ? [location?.label] : [doc.author, location?.label]).filter(Boolean).join(" · ")}</div>
+        <div data-tauri-drag-region className="mx-2 min-w-0 flex-1">
+          <div data-tauri-drag-region className="truncate text-[13px] font-semibold leading-tight">{doc.title}</div>
+          <div data-tauri-drag-region className="truncate text-[12px] text-muted max-md:text-[10px] max-md:text-(color:--reading-fg) max-md:opacity-70">{(phone ? [location?.label] : [doc.author, location?.label]).filter(Boolean).join(" · ")}</div>
         </div>
         {!phone && (
           <>
@@ -871,6 +872,7 @@ function ReaderContent() {
             <IconButton label="Highlights, notes & info" shortcut="Ctrl+]" active={rightOpen} onClick={() => showRight(!shownRight)}><PanelRight /></IconButton>
           </>
         )}
+        {!fullscreen && <WindowControls className="ml-1" />}
       </header>
 
       <div ref={panelWidths.rowRef} className="relative flex min-h-0 flex-1">

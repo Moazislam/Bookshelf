@@ -33,7 +33,13 @@ pub fn run() {
         .plugin(tauri_plugin_fs::init());
     #[cfg(desktop)]
     let builder = builder
-        .plugin(tauri_plugin_window_state::Builder::default().build())
+        .plugin(
+            // Leave decorations to the config: on Windows the app draws its own title bar, and a
+            // state saved by an older version would otherwise bring the native one back.
+            tauri_plugin_window_state::Builder::default()
+                .with_state_flags(tauri_plugin_window_state::StateFlags::all() & !tauri_plugin_window_state::StateFlags::DECORATIONS)
+                .build(),
+        )
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init());
     #[cfg(target_os = "android")]
