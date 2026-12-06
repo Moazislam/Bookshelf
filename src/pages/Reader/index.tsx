@@ -63,8 +63,21 @@ function TypographyPopover({ format }: { format: Document["format"] }) {
         </div>
         <label className="flex items-center justify-between gap-3">
           <span className="flex items-center gap-2"><Moon className="size-3.5 text-muted" /> Dark pages in dark mode</span>
-          <Switch checked={v["reading.pdfDarkInvert"]} onChange={(x) => set("reading.pdfDarkInvert", x)} label="Invert pages in dark mode" />
+          <Switch checked={v["reading.pdfDarkInvert"]} onChange={(x) => set("reading.pdfDarkInvert", x)} label="Dark pages in dark mode" />
         </label>
+        {v["reading.pdfDarkInvert"] && (
+          <label className="flex items-center justify-between gap-3">
+            <span>Dark page style</span>
+            <Select
+              className="h-8 w-28"
+              value={v["reading.pdfDarkMode"]}
+              onChange={(e) => set("reading.pdfDarkMode", e.target.value === "smart" ? "smart" : "invert")}
+            >
+              <option value="invert">Invert</option>
+              <option value="smart">Smart</option>
+            </Select>
+          </label>
+        )}
       </div>
     );
   }
@@ -152,16 +165,18 @@ function PdfZoomControls() {
   const engine = useReader((s) => s.engine);
   const [state, setState] = useState<{ zoom: ZoomMode; percent: number }>({ zoom: "fit-width", percent: 100 });
   useEffect(() => {
-    const on = (e: Event) => setState((e as CustomEvent).detail);
+    const on = (e: Event) => setState((e as CustomEvent<typeof state>).detail);
     window.addEventListener("bookshelf:pdf-zoom", on);
     return () => window.removeEventListener("bookshelf:pdf-zoom", on);
   }, []);
   const setZoom = (z: ZoomMode) => window.dispatchEvent(new CustomEvent("bookshelf:set-pdf-zoom", { detail: z }));
+  const presets = [0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4, 8, 16];
+  const custom = typeof state.zoom === "number" && !presets.includes(state.zoom);
   return (
     <div className="flex items-center gap-0.5">
       <IconButton label="Zoom out" shortcut="Ctrl+-" onClick={() => engine?.zoom?.(-1)}><ZoomOut /></IconButton>
       <Select
-        value={typeof state.zoom === "number" ? "custom" : state.zoom}
+        value={custom ? "custom" : state.zoom}
         onChange={(e) => {
           const v = e.target.value;
           setZoom(v === "fit-width" || v === "fit-page" ? v : Number(v));
@@ -171,8 +186,8 @@ function PdfZoomControls() {
       >
         <option value="fit-width">Fit width</option>
         <option value="fit-page">Fit page</option>
-        {typeof state.zoom === "number" && <option value="custom">{state.percent}%</option>}
-        {[0.5, 0.75, 1, 1.25, 1.5, 2, 3].map((z) => <option key={z} value={z}>{z * 100}%</option>)}
+        {custom && <option value="custom">{state.percent}%</option>}
+        {presets.map((z) => <option key={z} value={z}>{z * 100}%</option>)}
       </Select>
       <IconButton label="Zoom in" shortcut="Ctrl+=" onClick={() => engine?.zoom?.(1)}><ZoomIn /></IconButton>
     </div>
@@ -339,6 +354,17 @@ export function ReaderPage() {
   useShortcut("readerFullscreen", () => void toggleFullscreen(), { allowInInputs: true });
   useShortcut("zoomIn", () => engine?.zoom?.(1), { allowInInputs: true });
   useShortcut("zoomOut", () => engine?.zoom?.(-1), { allowInInputs: true });
+  useEffect(() => {
+    if (doc?.format !== "pdf" || !engine) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || (e.key !== "0" && e.key !== "1")) return;
+      e.preventDefault();
+      const zoom: ZoomMode = e.key === "0" ? "fit-width" : 1;
+      window.dispatchEvent(new CustomEvent("bookshelf:set-pdf-zoom", { detail: zoom }));
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [doc?.format, engine]);
   useShortcut(
     "readerFind",
     () => {

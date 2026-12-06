@@ -10,6 +10,7 @@
     "prebuild": "node scripts/copy-pdfjs-assets.mjs",
     "build": "tsc && vite build",
     "typecheck": "tsc --noEmit",
+    "test": "vitest run",
     "preview": "vite preview",
     "tauri": "tauri",
     "android:dev": "tauri android dev",
@@ -70,7 +71,8 @@
     "@vitejs/plugin-react": "^6.0.2",
     "tailwindcss": "^4.3.5",
     "typescript": "~6.0.3",
-    "vite": "^8.0.16"
+    "vite": "^8.0.16",
+    "vitest": "^5.1.2"
   },
   "license": "MIT"
 }
