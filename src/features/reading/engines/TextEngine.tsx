@@ -7,6 +7,7 @@ import { useTouchSelection } from "../useTouchSelection";
 import { EngineError, EngineLoading, FONT_STACKS, readingPalette, useTypography } from "./common";
 import type { Document } from "@/types";
 import { markFindMatches, offsetOf, pointFromOffset, wrapRange } from "./domText";
+import { readFlowAloud, useReadAloudHighlight } from "./readAloudSource";
 
 function escapeHtml(s: string) {
   return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
@@ -24,6 +25,7 @@ export function TextEngine({ doc, initial }: { doc: Document; initial: string | 
   const contentRef = useRef<HTMLDivElement>(null);
   const restored = useRef(false);
   const lastOffset = useRef(0);
+  const readAloudHighlight = useReadAloudHighlight();
   const [, setDarkTick] = useState(0);
 
   useEffect(() => {
@@ -152,9 +154,11 @@ export function TextEngine({ doc, initial }: { doc: Document; initial: string | 
   }, [source, initial, scrollToOffset, resolve, report]);
 
   useEffect(() => {
-    if (source === null) return;
+    const viewport = scrollRef.current;
+    if (source === null || !viewport) return;
     set({
       engine: {
+        readAloud: { ...readFlowAloud(() => contentRef.current, viewport, doc.language), ...readAloudHighlight },
         goTo: (loc) => {
           scrollToOffset(resolve(loc));
           // If a find query is active, jump to the nearest match after the target.
@@ -185,7 +189,7 @@ export function TextEngine({ doc, initial }: { doc: Document; initial: string | 
         },
       },
     });
-  }, [source, set, scrollToOffset, resolve]);
+  }, [source, set, scrollToOffset, resolve, doc.language, readAloudHighlight]);
 
   const captureSelection = useCallback((sel: Selection, root: HTMLElement) => {
     const range = sel.getRangeAt(0);
@@ -201,6 +205,7 @@ export function TextEngine({ doc, initial }: { doc: Document; initial: string | 
       activeHighlight: null,
       selection: {
         text: raw.trim(),
+        range: range.cloneRange(),
         anchor: { kind: "text", start, end, quote: quoteFrom(full, start, end) },
         locator: `c${start}`,
         label: heading,

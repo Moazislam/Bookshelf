@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import ePub, { type Book, type Rendition, type Contents } from "epubjs";
 import { api, fileUrl } from "@/services/api";
-import { useReader, swatchOf, type TocItem } from "../store";
+import { useReader, swatchOf, type ReaderReadAloud, type TocItem } from "../store";
 import { useSettings } from "@/stores/settings";
 import { EngineError, EngineLoading, FONT_STACKS, readingPalette, useTypography } from "./common";
 import type { Document } from "@/types";
+import { createDomReadAloudPage, readAloudRangeIsVisible, readAloudSelection, useReadAloudHighlight, waitForReadAloudElement } from "./readAloudSource";
 
 interface NavItem {
   href: string;
@@ -38,6 +39,18 @@ function flattenToc(items: NavItem[]): TocItem[] {
   return items.map((i) => ({ label: i.label.trim(), locator: i.href, children: flattenToc(i.subitems ?? []) }));
 }
 
+function renditionContents(rendition: Rendition) {
+  // epub.js returns the displayed views' contents as an array.
+  return rendition.getContents() as unknown as Contents[];
+}
+
+function revealEpubRange(rendition: Rendition, contents: Contents, viewport: HTMLElement, range: Range) {
+  if (readAloudRangeIsVisible(range, viewport)) return;
+  const start = range.cloneRange();
+  start.collapse(true);
+  void rendition.display(contents.cfiFromRange(start)).catch(() => {});
+}
+
 export function EpubEngine({ doc, initial }: { doc: Document; initial: string | null }) {
   const set = useReader((s) => s.set);
   const highlights = useReader((s) => s.highlights);
@@ -52,6 +65,85 @@ export function EpubEngine({ doc, initial }: { doc: Document; initial: string | 
   const [darkTick, setDarkTick] = useState(0);
   const tocRef = useRef<NavItem[]>([]);
   const lastCfi = useRef<string | null>(initial);
+  const readAloudHighlight = useReadAloudHighlight();
+  const readAloud = useMemo<ReaderReadAloud>(() => {
+    let readingSection: number | undefined;
+    const load = async (direction: -1 | 1, current: boolean, signal: AbortSignal) => {
+      const rendition = rendRef.current;
+      const book = bookRef.current;
+      const viewport = hostRef.current;
+      if (!rendition || !book || !viewport) return null;
+
+      const cfi = current ? lastCfi.current : null;
+      const here = book.spine.get(current ? cfi ?? undefined : readingSection);
+      const neighbor = direction === 1 ? here?.next() : here?.prev();
+      let section = current ? here ?? book.spine.first() : neighbor ? book.spine.get(neighbor.index) : null;
+      while (section && !signal.aborted && rendition === rendRef.current) {
+        const index = section.index;
+        const find = () => {
+          const rendered = rendRef.current;
+          return rendered ? renditionContents(rendered).find((contents) => contents.sectionIndex === index) ?? null : null;
+        };
+        const fromViewport = current && index === here?.index;
+        let contents = find();
+        if (!fromViewport || !contents) {
+          const displayed = rendition.display(index);
+          contents = await waitForReadAloudElement(viewport, find, signal, displayed);
+        }
+        if (signal.aborted || rendition !== rendRef.current) return null;
+
+        const range = fromViewport && cfi?.startsWith("epubcfi(") ? contents?.range(cfi) : undefined;
+        const page = contents && createDomReadAloudPage({
+          roots: () => {
+            const rendered = find();
+            return rendered ? [rendered.content] : [];
+          },
+          viewport,
+          language: doc.language ?? contents.document.documentElement.getAttribute("lang") ?? contents.document.documentElement.getAttribute("xml:lang"),
+          startAt: range,
+          startVisible: fromViewport && !range,
+          reveal: (sentence) => {
+            const activeRendition = rendRef.current;
+            const rendered = find();
+            if (activeRendition && rendered) revealEpubRange(activeRendition, rendered, viewport, sentence);
+          },
+        });
+        if (page) {
+          readingSection = index;
+          return page;
+        }
+        const next = direction === 1 ? section.next() : section.prev();
+        section = next ? book.spine.get(next.index) : null;
+      }
+      return null;
+    };
+    return {
+      ...readAloudHighlight,
+      getCurrentPage: (signal) => load(1, true, signal),
+      loadNextPage: (signal) => load(1, false, signal),
+      loadPreviousPage: (signal) => load(-1, false, signal),
+      getSelection: (selection) => {
+        const rendition = rendRef.current;
+        const viewport = hostRef.current;
+        const frame = selection.range?.startContainer.ownerDocument;
+        const contents = rendition && renditionContents(rendition).find((item) => item.document === frame);
+        if (!rendition || !viewport || !contents) return { text: selection.text, language: doc.language };
+        const find = () => renditionContents(rendition).find((item) => item.sectionIndex === contents.sectionIndex);
+        return readAloudSelection(selection, {
+          roots: () => {
+            const rendered = find();
+            return rendered ? [rendered.content] : [];
+          },
+          viewport,
+          language: doc.language ?? frame?.documentElement.getAttribute("lang") ?? frame?.documentElement.getAttribute("xml:lang"),
+          reveal: (range) => {
+            const rendered = find();
+            if (rendered) revealEpubRange(rendition, rendered, viewport, range);
+          },
+        });
+      },
+    };
+  }, [doc.language, readAloudHighlight]);
 
   useEffect(() => {
     const mo = new MutationObserver(() => setDarkTick((t) => t + 1));
@@ -157,6 +249,7 @@ export function EpubEngine({ doc, initial }: { doc: Document; initial: string | 
           activeHighlight: null,
           selection: {
             text,
+            range: range.cloneRange(),
             anchor: {
               kind: "epub",
               cfi: cfiRange,
@@ -262,6 +355,7 @@ export function EpubEngine({ doc, initial }: { doc: Document; initial: string | 
     if (!ready) return;
     set({
       engine: {
+        readAloud,
         goTo: (loc) => {
           const r = rendRef.current;
           if (!r) return;
@@ -291,7 +385,7 @@ export function EpubEngine({ doc, initial }: { doc: Document; initial: string | 
         },
       },
     });
-  }, [ready, set]);
+  }, [ready, set, readAloud]);
 
   if (error) return <EngineError message={error} />;
   const pad = [8, 24, 48, 80, 120][typo.margins] ?? 48;

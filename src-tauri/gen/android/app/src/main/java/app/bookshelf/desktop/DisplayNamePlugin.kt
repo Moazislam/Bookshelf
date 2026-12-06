@@ -6,8 +6,13 @@ import android.content.pm.ApplicationInfo
 import android.graphics.Color
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.provider.OpenableColumns
 import android.provider.Settings
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
+import android.speech.tts.Voice
 import android.view.HapticFeedbackConstants
 import android.view.WindowManager
 import androidx.appcompat.app.AppCompatActivity
@@ -28,6 +33,7 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
+import java.util.Locale
 
 @InvokeArg
 class DisplayNameArgs {
@@ -73,6 +79,20 @@ class DeleteUpdatesArgs {
     var files: Array<String> = emptyArray()
 }
 
+@InvokeArg
+class SpeechArgs {
+    lateinit var utteranceId: String
+    lateinit var text: String
+    var voiceId: String? = null
+    var lang: String? = null
+    var rate: Float = 1f
+}
+
+@InvokeArg
+class StopSpeechArgs {
+    lateinit var utteranceId: String
+}
+
 // Release APK names only: no separators, so a name can never leave the updates folder.
 private val APK_NAME = Regex("^BookShelf_v[0-9A-Za-z.+-]+_android\\.apk$")
 private const val UPDATES_DIR = "updates"
@@ -87,6 +107,13 @@ class DisplayNamePlugin(private val initialActivity: Activity) : Plugin(initialA
     private val activity get() = PluginManager.activity as? MainActivity ?: initialActivity as MainActivity
     private var eventChannel: Channel? = null
 
+    private val speechHandler = Handler(Looper.getMainLooper())
+    private var speechEngine: TextToSpeech? = null
+    private var speechOwner: MainActivity? = null
+    private var speechInitTimeout: Runnable? = null
+    private val speechWaiters = mutableListOf<(TextToSpeech?) -> Unit>()
+    private var speechUtterance: String? = null
+
     // Held while the user is in the "install unknown apps" settings screen.
     private var pendingInstall: Invoke? = null
     private var pendingInstallFile: File? = null
@@ -99,6 +126,10 @@ class DisplayNamePlugin(private val initialActivity: Activity) : Plugin(initialA
         pendingInstallFile = null
         if (canInstall(activity)) launchInstaller(invoke, file)
         else invoke.reject("BookShelf was not allowed to install updates")
+    }
+
+    override fun onDestroy(activity: AppCompatActivity) {
+        if (activity === speechOwner) releaseSpeech()
     }
 
     private val updatesDir get() = File(activity.cacheDir, UPDATES_DIR)
@@ -130,6 +161,190 @@ class DisplayNamePlugin(private val initialActivity: Activity) : Plugin(initialA
             eventChannel = args.events
             activity.connectEvents(args.events)
             invoke.resolve()
+        }
+    }
+
+    @Command
+    fun ttsVoices(invoke: Invoke) = withSpeech(invoke) { engine ->
+        val defaultVoice = engine.defaultVoice?.name
+        val voices = availableSpeechVoices(engine).map { voice ->
+            JSObject()
+                .put("id", voice.name)
+                .put("name", voice.name)
+                .put("lang", voice.locale.toLanguageTag())
+                .put("default", voice.name == defaultVoice)
+        }
+        invoke.resolve(JSObject().put("voices", JSArray(voices)))
+    }
+
+    @Command
+    fun ttsSpeak(invoke: Invoke) {
+        val args = invoke.parseArgs(SpeechArgs::class.java)
+        if (args.text.isBlank() || args.text.length > TextToSpeech.getMaxSpeechInputLength()) {
+            invoke.reject("This passage is outside Android's speech length limit")
+            return
+        }
+        if (!args.rate.isFinite() || args.rate <= 0f) {
+            invoke.reject("Android speech requires a positive playback speed")
+            return
+        }
+        withSpeech(invoke) { engine ->
+            if (eventChannel == null) {
+                invoke.reject("Android text-to-speech is unavailable")
+                return@withSpeech
+            }
+            val voices = availableSpeechVoices(engine)
+            val language = args.lang?.let(Locale::forLanguageTag)
+            val defaultVoice = engine.defaultVoice?.name
+            val voice = voices.firstOrNull { it.name == args.voiceId }
+                ?: voices.firstOrNull { it.locale == language }
+                ?: voices.firstOrNull { it.locale.language == language?.language }
+                ?: voices.firstOrNull { it.name == defaultVoice }
+                ?: voices.firstOrNull()
+            if (voice == null) {
+                invoke.reject("Install an Android speech voice to use read aloud")
+                return@withSpeech
+            }
+            if (engine.setVoice(voice) != TextToSpeech.SUCCESS) {
+                invoke.reject("Android could not select the speech voice")
+                return@withSpeech
+            }
+            if (engine.setSpeechRate(args.rate) != TextToSpeech.SUCCESS) {
+                invoke.reject("Android could not set the speech speed")
+                return@withSpeech
+            }
+            speechUtterance = args.utteranceId
+            if (engine.speak(args.text, TextToSpeech.QUEUE_FLUSH, null, args.utteranceId) == TextToSpeech.SUCCESS) {
+                invoke.resolve()
+            } else {
+                speechUtterance = null
+                invoke.reject("Android could not start read aloud")
+            }
+        }
+    }
+
+    @Command
+    fun ttsStop(invoke: Invoke) {
+        val args = invoke.parseArgs(StopSpeechArgs::class.java)
+        speechHandler.post {
+            if (speechUtterance == args.utteranceId) {
+                speechUtterance = null
+                val stopped = runCatching { speechEngine?.stop() == TextToSpeech.SUCCESS }.getOrDefault(false)
+                if (!stopped) {
+                    releaseSpeech()
+                    invoke.reject("Android could not stop read aloud")
+                    return@post
+                }
+            }
+            invoke.resolve()
+        }
+    }
+
+    private fun availableSpeechVoices(engine: TextToSpeech): List<Voice> = engine.voices.orEmpty()
+        .filterNot { TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED in it.features.orEmpty() }
+        .sortedWith(compareBy({ it.isNetworkConnectionRequired }, { it.locale.toLanguageTag() }, { it.name }))
+
+    private fun withSpeech(invoke: Invoke, action: (TextToSpeech) -> Unit) {
+        val host = activity
+        host.runOnUiThread {
+            if (host.isDestroyed) {
+                invoke.reject("Android text-to-speech is unavailable")
+                return@runOnUiThread
+            }
+            if (speechOwner != null && speechOwner !== host) releaseSpeech()
+            val perform = { engine: TextToSpeech? ->
+                if (engine == null) invoke.reject("Android text-to-speech is unavailable")
+                else try {
+                    action(engine)
+                } catch (_: RuntimeException) {
+                    invoke.reject("Android text-to-speech failed")
+                }
+            }
+            val engine = speechEngine
+            if (engine != null && speechInitTimeout == null) {
+                perform(engine)
+                return@runOnUiThread
+            }
+            speechWaiters.add(perform)
+            if (speechInitTimeout != null) return@runOnUiThread
+
+            val timeout = Runnable(::releaseSpeech)
+            speechOwner = host
+            speechInitTimeout = timeout
+            try {
+                speechEngine = TextToSpeech(host.applicationContext) { status ->
+                    // Even an immediate init failure must wait for the constructor to return.
+                    speechHandler.post {
+                        if (speechInitTimeout === timeout) finishSpeechInit(status)
+                    }
+                }
+                speechHandler.postDelayed(timeout, 8000)
+            } catch (_: RuntimeException) {
+                releaseSpeech()
+            }
+        }
+    }
+
+    private fun finishSpeechInit(status: Int) {
+        val engine = speechEngine
+        if (status != TextToSpeech.SUCCESS || engine == null ||
+            engine.setOnUtteranceProgressListener(speechProgress) != TextToSpeech.SUCCESS
+        ) {
+            releaseSpeech()
+            return
+        }
+        speechInitTimeout?.let(speechHandler::removeCallbacks)
+        speechInitTimeout = null
+        finishSpeechWaiters(engine)
+    }
+
+    private fun releaseSpeech() {
+        speechInitTimeout?.let(speechHandler::removeCallbacks)
+        speechInitTimeout = null
+        speechUtterance = null
+        speechOwner = null
+        val engine = speechEngine
+        speechEngine = null
+        if (engine != null) {
+            runCatching { engine.stop() }
+            runCatching { engine.shutdown() }
+        }
+        finishSpeechWaiters(null)
+    }
+
+    private fun finishSpeechWaiters(engine: TextToSpeech?) {
+        val waiters = speechWaiters.toList()
+        speechWaiters.clear()
+        waiters.forEach { it(engine) }
+    }
+
+    private val speechProgress = object : UtteranceProgressListener() {
+        override fun onStart(utteranceId: String) = reportSpeech(utteranceId, "start")
+        override fun onDone(utteranceId: String) = reportSpeech(utteranceId, "end")
+
+        @Deprecated("Used by older Android speech engines")
+        override fun onError(utteranceId: String) = reportSpeech(utteranceId, "error", "Android could not read this passage aloud")
+
+        override fun onError(utteranceId: String, errorCode: Int) {
+            val message = when (errorCode) {
+                TextToSpeech.ERROR_NETWORK, TextToSpeech.ERROR_NETWORK_TIMEOUT -> "The Android speech voice could not connect"
+                TextToSpeech.ERROR_NOT_INSTALLED_YET -> "The Android speech voice is still downloading"
+                else -> "Android could not read this passage aloud"
+            }
+            reportSpeech(utteranceId, "error", message)
+        }
+
+        override fun onStop(utteranceId: String, interrupted: Boolean) =
+            reportSpeech(utteranceId, "error", "Android interrupted read aloud")
+    }
+
+    private fun reportSpeech(id: String, status: String, message: String? = null) {
+        speechHandler.post {
+            if (speechUtterance != id) return@post
+            if (status != "start") speechUtterance = null
+            val event = JSObject().put("type", "ttsProgress").put("id", id).put("status", status)
+            message?.let { event.put("message", it) }
+            eventChannel?.send(event)
         }
     }
 

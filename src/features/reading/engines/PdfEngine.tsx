@@ -22,6 +22,7 @@ import { usePdfOcrLines } from "./pdf/usePdfOcrLines";
 import { pushPdfHistory, stepPdfHistory, type PdfHistory } from "./pdf/pdfHistory";
 import { pdfSelectionOffsets } from "./pdf/selectionQuote";
 import { usePdfPrint } from "./pdf/usePdfPrint";
+import { usePdfReadAloud } from "./pdf/usePdfReadAloud";
 
 type Rect = { x: number; y: number; w: number; h: number; p?: number };
 type Position = { page: number; frac: number; pageFraction: number; point?: Point };
@@ -628,6 +629,13 @@ export function PdfEngine({ doc, initial, presenting = false }: { doc: Document;
   const find = usePdfFind(pdf, currentPage, findNavigate, readOcrLines, !presenting);
   const closeFind = find.close;
   const stopFollowing = find.stopFollowing;
+  const readAloud = usePdfReadAloud({
+    pdf, scrollRef, language: doc.language, currentPage, readOcrLines,
+    openPage: (page) => {
+      stopFollowing();
+      scrollToPage(page);
+    },
+  });
   const stepHistory = useCallback((direction: -1 | 1) => {
     const result = stepPdfHistory(history.current, direction, { ...(readPosition() ?? lastLoc.current), rotation });
     if (!result) return;
@@ -658,6 +666,7 @@ export function PdfEngine({ doc, initial, presenting = false }: { doc: Document;
     if (!pdf) return;
     set({
       engine: {
+        readAloud: presenting ? undefined : readAloud,
         goTo: (loc) => {
           const { page, frac } = parseLocator(loc);
           navigate(page, frac);
@@ -688,7 +697,7 @@ export function PdfEngine({ doc, initial, presenting = false }: { doc: Document;
         clearSelection: () => window.getSelection()?.removeAllRanges(),
       },
     });
-  }, [pdf, set, scrollToPage, navigate, turn, zoomBy, find.open, historyVersion, stepHistory, rotate, rotation, print]);
+  }, [pdf, set, scrollToPage, navigate, turn, zoomBy, find.open, historyVersion, stepHistory, rotate, rotation, print, readAloud, presenting]);
 
   // Expose zoom state to the toolbar.
   const percent = Math.round((scale / CSS_PIXELS_PER_POINT) * 100);
@@ -732,6 +741,7 @@ export function PdfEngine({ doc, initial, presenting = false }: { doc: Document;
       activeHighlight: null,
       selection: {
         text,
+        range: range.cloneRange(),
         anchor: { kind: "pdf", page: firstPage, rects: merged, quote: quoteFrom(pageText, start, end), start },
         locator: String(firstPage),
         label: `Page ${firstPage}`,

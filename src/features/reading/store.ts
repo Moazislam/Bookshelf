@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import type { Anchor, Bookmark, Document, Highlight, HighlightColor, NamedHighlightColor } from "@/types";
 import type { PDFDocumentProxy } from "@/services/pdf";
+import type { ReadAloudPage } from "@/features/readAloud/playback";
 
 export interface TocItem {
   label: string;
@@ -20,11 +21,21 @@ export interface ReaderLocation {
 
 export interface PendingSelection {
   text: string;
+  range?: Range;
   anchor: Anchor;
   locator: string;
   label: string | null;
   sortKey: number;
   rect: { x: number; y: number; w: number; h: number }; // viewport coords
+}
+
+export interface ReaderReadAloud {
+  getCurrentPage: (signal: AbortSignal) => Promise<ReadAloudPage | null>;
+  loadNextPage?: (signal: AbortSignal) => Promise<ReadAloudPage | null>;
+  loadPreviousPage?: (signal: AbortSignal) => Promise<ReadAloudPage | null>;
+  getSelection: (selection: PendingSelection) => ReadAloudPage;
+  highlight: (page: ReadAloudPage, start: number, end: number) => void;
+  clearHighlight: () => void;
 }
 
 /** Imperative API each format engine registers with the shell. */
@@ -41,6 +52,7 @@ export interface ReaderEngine {
   history?: { back?: () => void; forward?: () => void };
   rotate?: (direction: 1 | -1) => void;
   print?: () => void;
+  readAloud?: ReaderReadAloud;
   /** Current position as a bookmark locator + label. */
   bookmarkTarget: () => { locator: string; label: string; sortKey: number } | null;
 }

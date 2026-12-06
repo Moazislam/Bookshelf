@@ -5,11 +5,12 @@ import { backgroundAndroidTask, isAndroidApp } from "@/services/androidSystem";
 export const BackPriority = {
   reader: 0,
   immersive: 1,
-  readerPanel: 2,
-  search: 3,
-  drawer: 4,
-  overlay: 5,
-  selection: 6,
+  readAloud: 2,
+  readerPanel: 3,
+  search: 4,
+  drawer: 5,
+  overlay: 6,
+  selection: 7,
 } as const;
 
 const handlers: { priority: number; onBack: () => void }[] = [];

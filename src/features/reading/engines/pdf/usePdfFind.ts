@@ -29,7 +29,7 @@ function readNativePageText(pdf: PDFDocumentProxy, page: number) {
   return pending;
 }
 
-async function readPageText(pdf: PDFDocumentProxy, page: number, readOcrLines: PdfOcrLineLoader | undefined, signal: AbortSignal) {
+export async function readPageText(pdf: PDFDocumentProxy, page: number, readOcrLines: PdfOcrLineLoader | undefined, signal: AbortSignal) {
   const native = await readNativePageText(pdf, page);
   if (signal.aborted || !readOcrLines || native.text.trim()) return native;
 

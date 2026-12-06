@@ -8,6 +8,7 @@ import { locateQuote, paintMark, quoteFrom, useReader, type ReaderEngine } from 
 import { useTouchSelection } from "../useTouchSelection";
 import { EngineError, EngineLoading } from "./common";
 import { markFindMatches, offsetOf, pointFromOffset, wrapRange } from "./domText";
+import { readFlowAloud, useReadAloudHighlight } from "./readAloudSource";
 
 interface WordView {
   root: HTMLElement;
@@ -73,6 +74,7 @@ export function DocxEngine({ doc, initial }: { doc: Document; initial: string | 
   const styleRef = useRef<HTMLDivElement>(null);
   const [view, setView] = useState<WordView | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const readAloudHighlight = useReadAloudHighlight();
 
   useEffect(() => {
     const host = hostRef.current, styles = styleRef.current;
@@ -247,6 +249,7 @@ export function DocxEngine({ doc, initial }: { doc: Document; initial: string | 
     const step = (direction: number) => scroll.scrollBy({ top: direction * scroll.clientHeight * 0.9, behavior: "smooth" });
     const engine: ReaderEngine = {
       goTo,
+      readAloud: { ...readFlowAloud(() => wrapper, scroll, doc.language), ...readAloudHighlight },
       goToHighlight: (highlight) => {
         const mark = root.querySelector<HTMLElement>(`mark.bs-hl[data-id="${CSS.escape(highlight.id)}"]`);
         if (mark) scrollToRect(scroll, mark.getBoundingClientRect(), -scroll.clientHeight / 2);
@@ -273,7 +276,7 @@ export function DocxEngine({ doc, initial }: { doc: Document; initial: string | 
       resize.disconnect();
       if (useReader.getState().engine === engine) set({ engine: null });
     };
-  }, [view, set, initial]);
+  }, [view, set, initial, doc.language, readAloudHighlight]);
 
   const captureSelection = (selection: Selection, root: HTMLElement) => {
     if (!selection.rangeCount) return;
@@ -288,6 +291,7 @@ export function DocxEngine({ doc, initial }: { doc: Document; initial: string | 
       activeHighlight: null,
       selection: {
         text,
+        range: range.cloneRange(),
         anchor: { kind: "text", start, end, quote: quoteFrom(root.textContent ?? "", start, end) },
         locator: `c${start}`,
         label: useReader.getState().location?.label ?? null,

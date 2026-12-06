@@ -258,6 +258,7 @@ export const PdfPage = memo(function PdfPage({
         const end = document.createElement("div");
         end.className = "endOfContent";
         container.append(end);
+        container.dataset.readAloudReady = "true";
         setReadyText({ pdf, page, readOcrLines, divs });
       };
       if (!readOcrLines || layer.textContentItemsStr.some((text) => text.trim())) {
@@ -272,12 +273,16 @@ export const PdfPage = memo(function PdfPage({
         }).catch((error) => {
           if (cancelled) return;
           retryOcrText.current = renderOcr;
+          container.dataset.readAloudReady = "true";
           console.warn("PDF OCR text layer failed", page, error);
         });
       };
       renderOcr();
     })().catch((error) => {
-      if (!cancelled) console.warn("PDF text layer failed", page, error);
+      if (!cancelled) {
+        container.dataset.readAloudReady = "true";
+        console.warn("PDF text layer failed", page, error);
+      }
     });
     return () => {
       cancelled = true;
@@ -285,6 +290,7 @@ export const PdfPage = memo(function PdfPage({
       layer?.cancel();
       textLayer.current = null;
       container.replaceChildren();
+      delete container.dataset.readAloudReady;
       delete container.dataset.ocr;
       // The proxy outlives the virtual page, but the detail operation index can be large.
       if (loaded) loaded.recordedBBoxes = null;
