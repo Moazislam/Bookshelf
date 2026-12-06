@@ -1,18 +1,22 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { PDFDocumentProxy } from "@/services/pdf";
 import { isTypingTarget } from "@/utils";
-import { createPageFindText, findPageMatches, prepareFindQuery, type PdfFindMatch } from "./findMatches";
+import {
+  createOcrPageFindText, createPageFindText, findMatchesInPageOrder, findPageMatches, prepareFindQuery, type PdfFindMatch,
+} from "./findMatches";
 import { markPdfFindRevealed } from "./usePdfFindHighlights";
+import type { PdfOcrLineLoader } from "./usePdfOcrLines";
 
 type PageText = ReturnType<typeof createPageFindText>;
 type MatchesByPage = ReadonlyMap<number, readonly PdfFindMatch[]>;
 
 const EMPTY_MATCHES: MatchesByPage = new Map();
-const textCaches = new WeakMap<PDFDocumentProxy, Map<number, Promise<PageText>>>();
+const nativeTextCaches = new WeakMap<PDFDocumentProxy, Map<number, Promise<PageText>>>();
+const ocrTextCaches = new WeakMap<PdfOcrLineLoader, Map<number, PageText>>();
 
-function readPageText(pdf: PDFDocumentProxy, page: number) {
-  let cache = textCaches.get(pdf);
-  if (!cache) textCaches.set(pdf, cache = new Map());
+function readNativePageText(pdf: PDFDocumentProxy, page: number) {
+  let cache = nativeTextCaches.get(pdf);
+  if (!cache) nativeTextCaches.set(pdf, cache = new Map());
   const cached = cache.get(page);
   if (cached) return cached;
   const pending = pdf.getPage(page).then((proxy) => proxy.getTextContent())
@@ -23,6 +27,21 @@ function readPageText(pdf: PDFDocumentProxy, page: number) {
     });
   cache.set(page, pending);
   return pending;
+}
+
+async function readPageText(pdf: PDFDocumentProxy, page: number, readOcrLines: PdfOcrLineLoader | undefined, signal: AbortSignal) {
+  const native = await readNativePageText(pdf, page);
+  if (signal.aborted || !readOcrLines || native.text.trim()) return native;
+
+  let cache = ocrTextCaches.get(readOcrLines);
+  if (!cache) ocrTextCaches.set(readOcrLines, cache = new Map());
+  const cached = cache.get(page);
+  if (cached) return cached;
+  const lines = await readOcrLines(page);
+  if (signal.aborted) return native;
+  const source = createOcrPageFindText(lines);
+  cache.set(page, source);
+  return source;
 }
 
 function waitForIdle(signal: AbortSignal) {
@@ -76,10 +95,13 @@ export function usePdfFind(
   pdf: PDFDocumentProxy | null,
   currentPage: () => number,
   onNavigate: (page: number, recordHistory: boolean) => void,
+  readOcrLines?: PdfOcrLineLoader,
   enabled = true,
 ) {
   const [isOpen, setOpen] = useState(false);
-  const [request, setRequest] = useState<FindRequest>({ query: "", matchCase: false, wholeWord: false });
+  const [criteria, setRequest] = useState<FindRequest>({ query: "", matchCase: false, wholeWord: false });
+  // Results and active matches are valid only for this text source and search.
+  const request = useMemo(() => ({ ...criteria }), [criteria, pdf, readOcrLines]);
   const [results, setResults] = useState<FindResults>();
   const [selection, setSelection] = useState<FindSelection>();
   const [focusVersion, focusInput] = useState(0);
@@ -154,7 +176,7 @@ export function usePdfFind(
           const page = (firstPage - 1 + offset++) % pdf.numPages + 1;
           let source: PageText;
           try {
-            source = await readPageText(pdf, page);
+            source = await readPageText(pdf, page, readOcrLines, signal);
           } catch (error) {
             if (!signal.aborted) console.warn("PDF find could not read page text", page, error);
             continue;
@@ -189,11 +211,11 @@ export function usePdfFind(
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [pdf, enabled, isOpen, request, query, select]);
+  }, [pdf, enabled, isOpen, request, query, readOcrLines, select]);
 
   const matchesByPage = isOpen && enabled && results?.request === request ? results.pages : EMPTY_MATCHES;
   const activeMatch = isOpen && enabled && selection?.request === request ? selection.match : undefined;
-  const matches = useMemo(() => [...matchesByPage.keys()].sort((a, b) => a - b).flatMap((page) => matchesByPage.get(page) ?? []), [matchesByPage]);
+  const matches = useMemo(() => findMatchesInPageOrder(matchesByPage), [matchesByPage]);
   const activeIndex = activeMatch ? matches.findIndex((match) => match.start === activeMatch.start) : -1;
 
   const step = useCallback((direction: 1 | -1) => {

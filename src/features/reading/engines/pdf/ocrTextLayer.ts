@@ -68,6 +68,7 @@ export function buildOcrTextLayer(container: HTMLElement, lines: readonly OcrLin
   const context = canvas.getContext("2d");
   if (context) context.font = `${MEASUREMENT_FONT_SIZE}px ${FONT_FAMILY}`;
   const content = doc.createDocumentFragment();
+  const spans: HTMLSpanElement[] = [];
   for (const line of sortOcrLines(lines)) {
     const span = doc.createElement("span");
     span.setAttribute("role", "presentation");
@@ -91,6 +92,8 @@ export function buildOcrTextLayer(container: HTMLElement, lines: readonly OcrLin
       content.append(br, "\n");
     }
     content.append(span);
+    spans.push(span);
   }
   container.replaceChildren(content);
+  return spans;
 }

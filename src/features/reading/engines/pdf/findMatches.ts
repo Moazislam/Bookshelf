@@ -1,3 +1,6 @@
+import type { OcrLine } from "@/types";
+import { sortOcrLines } from "./ocrTextLayer";
+
 interface TextItem {
   str: string;
   hasEOL: boolean;
@@ -48,6 +51,15 @@ export function createPageFindText(items: readonly (TextItem | { type: string })
     index++;
   }
   return { text, runs, normalized: {} };
+}
+
+export function createOcrPageFindText(lines: readonly OcrLine[]): PageText {
+  // Each sorted line has one rendered span. Separators are searchable as spaces.
+  return createPageFindText(sortOcrLines(lines).map(({ text }) => ({ str: text, hasEOL: true })));
+}
+
+export function findMatchesInPageOrder(pages: ReadonlyMap<number, readonly PdfFindMatch[]>) {
+  return [...pages.keys()].sort((a, b) => a - b).flatMap((page) => pages.get(page) ?? []);
 }
 
 function normalize(text: string, matchCase: boolean): NormalizedText {
