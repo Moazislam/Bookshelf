@@ -2,6 +2,7 @@
 mod android;
 mod commands;
 mod database;
+mod dictionary;
 mod document_processing;
 mod downloads;
 mod error;
@@ -95,6 +96,7 @@ pub fn run() {
             language_commands::language_status,
             language_commands::language_download,
             language_commands::language_delete,
+            dictionary::dictionary_lookup,
             ocr_commands::ocr_status,
             ocr_commands::ocr_download_models,
             ocr_commands::ocr_delete_models,

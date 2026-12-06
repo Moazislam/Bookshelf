@@ -28,10 +28,11 @@ struct Progress {
 }
 
 fn pack_dir(app: &AppHandle, pack: &LanguagePack) -> PathBuf {
-    app.state::<AppState>()
-        .data_dir
-        .join("lang-models")
-        .join(pack.id)
+    let folder = match pack.kind {
+        PackKind::Translation => "lang-models",
+        PackKind::Dictionary => "dictionaries",
+    };
+    app.state::<AppState>().data_dir.join(folder).join(pack.id)
 }
 
 fn find(id: &str) -> AppResult<&'static LanguagePack> {
@@ -74,6 +75,8 @@ pub async fn language_download(app: AppHandle, id: String) -> AppResult<()> {
     let pack = find(&id)?;
     blocking(move || {
         let _guard = lock()?;
+        // A cached read-only connection would block replacing the file on Windows.
+        crate::dictionary::close(pack.id);
         download_files(&pack_dir(&app, pack), pack.files, |received, total| {
             let _ = app.emit(
                 "language-pack-progress",
@@ -93,6 +96,7 @@ pub async fn language_delete(app: AppHandle, id: String) -> AppResult<()> {
     let pack = find(&id)?;
     blocking(move || {
         let _guard = lock()?;
+        crate::dictionary::close(pack.id);
         delete_files(&pack_dir(&app, pack), pack.files)
     })
     .await

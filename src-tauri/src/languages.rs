@@ -4,7 +4,7 @@ use crate::downloads::ModelFile;
 #[serde(rename_all = "camelCase")]
 pub enum PackKind {
     Translation,
-    #[allow(dead_code)] // no dictionary packs until their builder lands
+    #[allow(dead_code)] // no dictionary packs are pinned until they are published
     Dictionary,
 }
 
@@ -84,7 +84,12 @@ pub static PACKS: &[LanguagePack] = &[
             cdn!("vocab.aren.spm", "2dc6ab68-1f3e-4149-9c7c-d3dc1e6f70c3.spm", "51b4ee3f828d10015464523d0b4f5a6c086b0b2a9bde716a581001cf6c260366", 860_035),
         ],
     },
-    // Dictionary packs (kind Dictionary) arrive with their builder.
+    // TODO(release): add the four dictionary packs once CI has built and published them. Each is a
+    // `LanguagePack { id: "dict-en" | "dict-de" | "dict-fr" | "dict-ar", kind: PackKind::Dictionary,
+    // label: "English dictionary" etc., files: &[ModelFile { id: "dict-<lang>-v1.sqlite", url,
+    // sha256 and size of the .sqlite.gz, gzip: true }] }`, with the values from the build's
+    // manifest.json (`compressed_sha256`, `compressed_bytes`). Also relax `manifest_is_consistent`
+    // below, which expects uncompressed Mozilla CDN files.
 ];
 
 pub fn pack(id: &str) -> Option<&'static LanguagePack> {

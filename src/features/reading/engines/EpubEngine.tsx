@@ -100,6 +100,11 @@ export function EpubEngine({ doc, initial }: { doc: Document; initial: string | 
         d.addEventListener("keydown", (e: KeyboardEvent) => {
           window.dispatchEvent(new KeyboardEvent("keydown", { key: e.key, code: e.code, ctrlKey: e.ctrlKey, metaKey: e.metaKey, shiftKey: e.shiftKey, altKey: e.altKey, bubbles: true }));
         });
+        // The reader shell opens the Define card on a double-click, which never leaves the iframe.
+        d.addEventListener("dblclick", (e: MouseEvent) => {
+          const frame = d.defaultView?.frameElement?.getBoundingClientRect();
+          window.dispatchEvent(new CustomEvent("bookshelf:dblclick", { detail: { x: (frame?.left ?? 0) + e.clientX, y: (frame?.top ?? 0) + e.clientY } }));
+        });
         d.addEventListener("mouseup", () => {
           const sel = d.getSelection();
           if (!sel || sel.isCollapsed) useReader.getState().set({ selection: null });

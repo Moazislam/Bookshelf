@@ -30,6 +30,7 @@ import { useReadingSession } from "@/features/reading/session";
 import { useSwipePaging } from "@/features/reading/useSwipePaging";
 import { LeftPanel, RightPanel, SidePanel, useSidePanelWidths, type LeftTab, type RightTab } from "@/features/reading/ReaderPanels";
 import { HighlightMotion, HighlightPopover, SelectionPopover } from "@/features/reading/AnnotationPopovers";
+import { DefineHost } from "@/features/dictionary/DefineCard";
 import { ChapterProgressTicks, PageScrubber } from "@/features/reading/PageScrubber";
 import { PdfEngine, type ZoomMode } from "@/features/reading/engines/PdfEngine";
 import { PdfDisplayControls, PdfHistoryControls, PdfPageBox } from "@/features/reading/engines/pdf/PdfReaderControls";
@@ -906,6 +907,7 @@ function ReaderContent() {
       </footer>
 
       {!presenting && <SelectionPopover />}
+      {!presenting && <DefineHost />}
       {!presenting && <HighlightPopover onAddNote={addNoteForHighlight} />}
       {!presenting && <HighlightMotion surface={surface} />}
     </div>

@@ -50,6 +50,16 @@ export interface LanguagePack {
   installed: boolean;
 }
 
+export interface DictionaryEntry {
+  headword: string;
+  pos: string;
+  ipa: string | null;
+  senses: string[];
+  wiktionaryUrl: string;
+  /** For a German compound: the part of the word this entry explains. */
+  part: string | null;
+}
+
 export interface LanguagePackProgress {
   pack: string;
   received: number;
@@ -140,6 +150,7 @@ export const api = {
   languageStatus: () => call<LanguagePack[]>("language_status"),
   languageDownload: (id: string) => call<void>("language_download", { id }),
   languageDelete: (id: string) => call<void>("language_delete", { id }),
+  dictionaryLookup: (lang: string, word: string) => call<DictionaryEntry[]>("dictionary_lookup", { lang, word }),
   onLanguagePackProgress: (onProgress: (progress: LanguagePackProgress) => void) =>
     listen<LanguagePackProgress>("language-pack-progress", ({ payload }) => onProgress(payload)),
   ocrStatus: () => call<OcrStatus>("ocr_status"),

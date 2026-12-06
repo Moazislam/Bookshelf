@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
-import { Copy, MessageSquare, StickyNote, Trash } from "lucide-react";
+import { BookOpenText, Copy, MessageSquare, StickyNote, Trash } from "lucide-react";
 import { toast } from "sonner";
 import { api, errorMessage } from "@/services/api";
 import { androidHaptic } from "@/services/androidSystem";
@@ -7,6 +7,8 @@ import { BackPriority, useBackHandler } from "@/hooks/useBackHandler";
 import { useReducedMotion } from "@/hooks/useReducedMotion";
 import { useReader, HIGHLIGHT_COLORS, isCustomColor, swatchOf } from "./store";
 import { ColorWheel } from "./ColorWheel";
+import { useDefine } from "@/features/dictionary/store";
+import { singleWord } from "@/features/dictionary/language";
 import { useSetting, useSettings } from "@/stores/settings";
 import { Button, Textarea, Tooltip } from "@/components/ui";
 import { Sheet, usePhoneLayout } from "@/components/ui/Sheet";
@@ -204,7 +206,9 @@ export function SelectionPopover() {
     set({ selection: null });
   };
   useBackHandler(Boolean(selection), dismiss, BackPriority.selection);
-  if (!selection || !doc) return null;
+  const defining = useDefine((s) => s.request !== null);
+  if (!selection || !doc || defining) return null;
+  const word = singleWord(selection.text);
 
   const create = async (color: HighlightColor, withComment = false) => {
     try {
@@ -244,6 +248,13 @@ export function SelectionPopover() {
           <MessageSquare />
         </Button>
       </Tooltip>
+      {word && (
+        <Tooltip content="Define" side="top">
+          <Button variant="ghost" size="icon-sm" onClick={() => useDefine.getState().open({ word, rect: selection.rect })} aria-label="Define">
+            <BookOpenText />
+          </Button>
+        </Tooltip>
+      )}
       <Tooltip content="Copy" side="top">
         <Button
           variant="ghost"
