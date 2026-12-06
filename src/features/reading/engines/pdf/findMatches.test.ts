@@ -44,14 +44,15 @@ describe("PDF find ranges", () => {
 });
 
 describe("OCR PDF find ranges", () => {
-  it("maps a phrase across OCR lines in render order", () => {
+  it("maps a phrase across OCR fragments and rows in render order", () => {
     const page = createOcrPageFindText([
-      line("second suffix", 0.1, 0.3),
-      line("prefix first", 0.1, 0.1),
+      line("third suffix", 0.1, 0.3),
+      line("second", 0.6, 0.1),
+      line("prefix first", 0.1, 0.105),
     ]);
 
-    expect(search(page, "first second")).toEqual([
-      { page: 4, start: { item: 0, offset: 7 }, end: { item: 1, offset: 6 } },
+    expect(search(page, "first second third")).toEqual([
+      { page: 4, start: { item: 0, offset: 7 }, end: { item: 2, offset: 5 } },
     ]);
   });
 

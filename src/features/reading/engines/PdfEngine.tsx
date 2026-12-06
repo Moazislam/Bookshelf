@@ -51,6 +51,28 @@ function parseLocator(loc: string): { page: number; frac: number } {
   return { page: Math.max(1, parseInt(p, 10) || 1), frac: Math.min(1, Math.max(0, parseFloat(f) || 0)) };
 }
 
+function selectionElement(node: Node) {
+  return node instanceof Element ? node : node.parentElement;
+}
+
+function syncAnnotationHitTesting(selection: Selection | null, root: HTMLElement) {
+  let selectingText = false;
+  if (selection && !selection.isCollapsed && selection.rangeCount) {
+    const range = selection.getRangeAt(0);
+    selectingText = [range.startContainer, range.endContainer].some((node) => {
+      const layer = selectionElement(node)?.closest(".textLayer");
+      return !!layer && root.contains(layer);
+    });
+    if (!selectingText && range.intersectsNode(root)) {
+      // Select All can enclose text layers with both endpoints outside them.
+      const ancestor = selectionElement(range.commonAncestorContainer);
+      const scope = ancestor && root.contains(ancestor) ? ancestor : root;
+      selectingText = [...scope.querySelectorAll(".textLayer")].some((layer) => range.intersectsNode(layer) && !!layer.textContent);
+    }
+  }
+  root.classList.toggle("pdf-text-selecting", selectingText);
+}
+
 function mergeRects(rects: Rect[]): Rect[] {
   const sorted = [...rects].sort((a, b) => (a.p ?? 0) - (b.p ?? 0) || a.y - b.y || a.x - b.x);
   const out: Rect[] = [];
@@ -682,8 +704,7 @@ export function PdfEngine({ doc, initial, presenting = false }: { doc: Document;
   // A text selection inside the pages → pending highlight.
   const captureSelection = useCallback((sel: Selection, root: HTMLElement) => {
     const range = sel.getRangeAt(0);
-    const elementFor = (node: Node) => node instanceof Element ? node : node.parentElement;
-    if ([range.startContainer, range.endContainer].some((node) => elementFor(node)?.closest(".annotationLayer"))) return;
+    if ([range.startContainer, range.endContainer].some((node) => selectionElement(node)?.closest(".annotationLayer"))) return;
     const text = sel.toString().replace(/\s+\n/g, "\n").trim();
     if (!text) return;
     const pages = [...root.querySelectorAll<HTMLElement>("[data-page]")].filter((el) => range.intersectsNode(el));
@@ -720,7 +741,7 @@ export function PdfEngine({ doc, initial, presenting = false }: { doc: Document;
     });
   }, [rotation, set]);
 
-  useTouchSelection(!presenting, () => scrollRef.current, captureSelection);
+  useTouchSelection(!presenting, () => scrollRef.current, captureSelection, syncAnnotationHitTesting);
 
   // Selection → pending highlight; click on highlight → open its popover.
   const onMouseUp = useCallback(
