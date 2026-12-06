@@ -15,6 +15,13 @@ describe("pickDictionaryLanguage", () => {
     expect(pickDictionaryLanguage(null, "house")).toBe("en");
     expect(pickDictionaryLanguage("ar", "house")).toBe("en");
   });
+
+  it("requires an Arabic-script letter to choose the Arabic dictionary", () => {
+    expect(pickDictionaryLanguage("de", "Hallo،")).toBe("de");
+    expect(pickDictionaryLanguage(null, "word١")).toBe("en");
+    expect(pickDictionaryLanguage("fr", "؛؟ًَ")).toBe("fr");
+    expect(pickDictionaryLanguage("en", "كِتاب،")).toBe("ar");
+  });
 });
 
 describe("singleWord", () => {

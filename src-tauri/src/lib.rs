@@ -103,6 +103,7 @@ pub fn run() {
             ocr_commands::ocr_delete_models,
             ocr_commands::ocr_recognise_image,
             ocr_commands::ocr_recognise_cbz,
+            ocr_commands::ocr_cbz_page_count,
             collections::list_collections,
             collections::create_collection,
             collections::update_collection,

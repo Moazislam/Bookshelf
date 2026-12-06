@@ -28,6 +28,7 @@ import { useLibrary } from "@/stores/library";
 import { useSettings } from "@/stores/settings";
 import { useReader, type ReaderEngine, type ReaderLocation } from "@/features/reading/store";
 import { flushReadingPosition, scheduleReadingPosition } from "@/features/reading/position";
+import { shouldHandleReaderNavigation } from "@/features/reading/cardFocus";
 import { useReadingSession } from "@/features/reading/session";
 import { useSwipePaging } from "@/features/reading/useSwipePaging";
 import { LeftPanel, RightPanel, SidePanel, useSidePanelWidths, type LeftTab, type RightTab } from "@/features/reading/ReaderPanels";
@@ -653,7 +654,7 @@ function ReaderContent() {
   // Keyboard navigation.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || isTypingTarget(e)) return;
+      if (!shouldHandleReaderNavigation(e)) return;
       const eng = useReader.getState().engine;
       if (!eng) return;
       if (doc?.format === "pdf" && !isMobile() && e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && ["ArrowLeft", "ArrowRight"].includes(e.key)) {
@@ -896,7 +897,7 @@ function ReaderContent() {
         <SidePanel side="left" open={leftPanelOpen} onClose={() => showLeft(false)} {...panelWidths.left}>
           <LeftPanel tab={leftTab} setTab={setLeftTab} onPickSearchResult={() => { if (phone) showLeft(false); }} />
         </SidePanel>
-        <main data-tour="reader-surface" className="relative min-w-0 flex-1">
+        <main data-reader-surface="" data-tour="reader-surface" tabIndex={-1} className="relative min-w-0 flex-1 focus:outline-none">
           <div className="absolute inset-0 overflow-clip">
             <div ref={surface} tabIndex={-1} className="relative h-full">
               <Suspense fallback={<EngineLoading />}>

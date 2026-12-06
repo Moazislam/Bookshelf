@@ -49,9 +49,11 @@ export interface OcrJob {
 }
 
 interface SavedProgress {
+  contentHash: string;
   next: number;
   found: number;
   langs: string[];
+  pageTotal?: number;
 }
 
 interface OcrState {
@@ -84,6 +86,7 @@ const patchJob = (id: string, patch: Partial<OcrJob> | null) =>
 export const isOcrRunning = () => Object.keys(useOcr.getState().jobs).length > 0;
 
 const queue: string[] = [];
+const starting = new Set<string>();
 const cancelled = new Set<string>();
 let running = false;
 let worker: OcrWorker | null = null;
@@ -151,17 +154,21 @@ export async function downloadOcrModels(packs: OcrModelPack[]) {
   }
 }
 
-export async function savedOcrProgress(id: string): Promise<SavedProgress | null> {
+export async function savedOcrProgress(doc: Pick<Document, "id" | "contentHash">): Promise<SavedProgress | null> {
   try {
-    const raw = await api.cacheGet(id, PROGRESS_KEY);
+    const raw = await api.cacheGet(doc.id, PROGRESS_KEY);
     const p = raw ? (JSON.parse(raw) as SavedProgress) : null;
-    return p && p.next > 1 ? p : null;
+    return p?.contentHash === doc.contentHash && Number.isInteger(p.next) && p.next >= 1
+      && Number.isInteger(p.found) && p.found >= 0 && p.found < p.next
+      && Array.isArray(p.langs) && p.langs.every((lang) => typeof lang === "string")
+      && (p.next === 1 || (p.pageTotal !== undefined && Number.isInteger(p.pageTotal) && p.next <= p.pageTotal))
+      ? p : null;
   } catch {
     return null;
   }
 }
-const saveProgress = (doc: Pick<Document, "id" | "contentHash">, p: SavedProgress | null) =>
-  api.cacheSet(doc.id, PROGRESS_KEY, p ? JSON.stringify(p) : "", doc.contentHash).catch(() => {});
+const saveProgress = (doc: Pick<Document, "id" | "contentHash">, p: Omit<SavedProgress, "contentHash"> | null) =>
+  api.cacheSet(doc.id, PROGRESS_KEY, p ? JSON.stringify({ ...p, contentHash: doc.contentHash }) : "", doc.contentHash);
 
 /**
  * Queue a book for OCR. `resume` continues from saved progress (same languages);
@@ -173,21 +180,29 @@ export async function startOcr(
   resume = false,
   enginePreference = useSettings.getState().values["ocr.engine"],
 ) {
-  if (useOcr.getState().jobs[doc.id]) return;
-  const saved = resume ? await savedOcrProgress(doc.id) : null;
-  const use = saved?.langs.length ? saved.langs : langs.length ? langs : [BUILT_IN];
-  if (!saved) await saveProgress(doc, null);
+  if (useOcr.getState().jobs[doc.id] || starting.has(doc.id)) return;
+  starting.add(doc.id);
+  let saved: SavedProgress | null;
+  let languages: string[];
+  try {
+    saved = resume ? await savedOcrProgress(doc) : null;
+    if (resume && !saved) return;
+    languages = saved?.langs.length ? saved.langs : langs.length ? langs : [BUILT_IN];
+    if (!saved) await saveProgress(doc, { next: 1, found: 0, langs: languages });
+  } finally {
+    starting.delete(doc.id);
+  }
   cancelled.delete(doc.id);
   patchJob(doc.id, {
     id: doc.id,
     contentHash: doc.contentHash,
     title: doc.title,
-    langs: use,
+    langs: languages,
     status: "queued",
     engine: null,
     enginePreference,
     done: saved ? saved.next - 1 : 0,
-    total: doc.pageCount ?? 0,
+    total: saved?.pageTotal ?? doc.pageCount ?? 0,
     found: saved?.found ?? 0,
     startedAt: Date.now(),
     startedPage: saved ? saved.next - 1 : 0,
@@ -204,8 +219,11 @@ export function cancelOcr(id: string) {
   if (i >= 0) {
     queue.splice(i, 1);
     const job = useOcr.getState().jobs[id];
-    finish(id);
-    if (job) void saveProgress(job, null);
+    if (job) {
+      void saveProgress(job, null).catch((e) => {
+        toast.error("Could not clear text recognition progress", { description: errorMessage(e) });
+      }).finally(() => finish(id));
+    }
   }
 }
 
@@ -228,7 +246,7 @@ export async function resumeInterruptedOcr(docs: Document[]) {
   // A re-run on a book that already had OCR text is resumed too; its saved progress marks it.
   const resumable = (doc: Document) => needsOcr(doc) || ((doc.format === "pdf" || doc.format === "cbz") && doc.textSource === "ocr" && !doc.missing);
   for (const doc of docs.filter(resumable)) {
-    const saved = await savedOcrProgress(doc.id);
+    const saved = await savedOcrProgress(doc);
     if (!saved) continue;
     await startOcr(doc, saved.langs, true);
     toast(`Continuing text recognition for “${doc.title}”`, {
@@ -314,7 +332,6 @@ async function run() {
           toast(`Stopped recognising “${doc.title}”`);
           continue;
         }
-        await saveProgress(doc, null);
         const fresh = await api.getDocument(id);
         const current = useLibrary.getState().byId[id];
         if (fresh.contentHash !== doc.contentHash || (current && current.contentHash !== doc.contentHash)) {
@@ -414,7 +431,7 @@ type PageSource = { total: number; image: (n: number) => Promise<PageInput>; clo
 async function openPages(doc: Document): Promise<PageSource> {
   if (doc.format === "cbz") {
     return {
-      total: doc.pageCount ?? 0,
+      total: await api.ocrCbzPageCount(doc.id, doc.contentHash),
       image: async (n) => ({ kind: "cbz", page: n }),
       close: async () => {},
     };
@@ -461,11 +478,16 @@ async function recognise(doc: Document, job: OcrJob): Promise<number | null> {
     let recogniser: Recogniser = engine === "paddle"
       ? new PaddleRecogniser(doc.id)
       : new TesseractRecogniser(doc.id, await getWorker(job.langs));
-    const start = job.done + 1;
-    patchJob(doc.id, { total: pages.total, startedPage: job.done });
-    let batch: TextChunk[] = [];
+    let done = job.done;
     let found = job.found;
-    for (let n = start; n <= pages.total; n++) {
+    if (done > 0 && job.total !== pages.total) {
+      await saveProgress(doc, { next: 1, found: 0, langs: job.langs });
+      done = 0;
+      found = 0;
+    }
+    patchJob(doc.id, { total: pages.total, done, found, startedPage: done });
+    let batch: TextChunk[] = [];
+    for (let n = done + 1; n <= pages.total; n++) {
       if (cancelled.has(doc.id)) return null;
       ui.upsertTask({ id: taskId(doc.id), label: "Recognising text", detail: `${doc.title} — page ${n} of ${pages.total}`, progress: (n - 1) / pages.total, status: "running" });
       const image = await pages.image(n);
@@ -484,7 +506,7 @@ async function recognise(doc: Document, job: OcrJob): Promise<number | null> {
       } finally {
         if (image.kind === "pdf") image.canvas.width = image.canvas.height = 0;
       }
-      if (!page) return null;
+      if (!page || cancelled.has(doc.id)) return null;
       const text = cleanText(page.text);
       const lines = text && doc.format === "pdf"
         ? page.lines.map((line) => ({ ...line, text: cleanText(line.text) })).filter((line) => line.text)
@@ -495,13 +517,19 @@ async function recognise(doc: Document, job: OcrJob): Promise<number | null> {
       if (text) found++;
       const last = n === pages.total;
       if (last || n % BATCH === 0) {
-        await api.indexDocumentText(doc.id, doc.contentHash, batch, false, last, true);
+        await api.indexDocumentText(doc.id, doc.contentHash, batch, false, last, {
+          pageTotal: pages.total, next: n + 1, found, langs: job.langs,
+        });
         batch = [];
-        if (!last) await saveProgress(doc, { next: n + 1, found, langs: job.langs });
       }
       patchJob(doc.id, { done: n, found });
     }
-    if (pages.total === 0) await api.indexDocumentText(doc.id, doc.contentHash, [], true, true, true);
+    if (pages.total === 0) {
+      if (cancelled.has(doc.id)) return null;
+      await api.indexDocumentText(doc.id, doc.contentHash, [], true, true, {
+        pageTotal: 0, next: 1, found: 0, langs: job.langs,
+      });
+    }
     return found;
   } finally {
     await pages.close();

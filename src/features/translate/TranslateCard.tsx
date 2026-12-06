@@ -7,6 +7,7 @@ import { BackPriority, useBackHandler } from "@/hooks/useBackHandler";
 import { downloadLanguagePack, refreshLanguages, useLanguages } from "@/stores/languages";
 import { useSetting, useSettings } from "@/stores/settings";
 import { useReader } from "@/features/reading/store";
+import { currentReaderFocus, restoreReaderFocus } from "@/features/reading/cardFocus";
 import { Button, Popover, PopoverAnchor, PopoverContent, Progress, Select, Skeleton } from "@/components/ui";
 import { Sheet, usePhoneLayout } from "@/components/ui/Sheet";
 import { formatBytes } from "@/utils";
@@ -22,13 +23,14 @@ interface TranslateRequest {
   docId: string;
   /** The book's `language` metadata. */
   language: string | null;
+  returnFocus: HTMLElement | null;
 }
 
 const useTranslateCard = create<{ request: TranslateRequest | null }>(() => ({ request: null }));
 let seq = 0;
 
-export function openTranslate(request: Omit<TranslateRequest, "seq">) {
-  useTranslateCard.setState({ request: { ...request, seq: ++seq } });
+export function openTranslate(request: Omit<TranslateRequest, "seq" | "returnFocus">) {
+  useTranslateCard.setState({ request: { ...request, seq: ++seq, returnFocus: currentReaderFocus() } });
 }
 
 const close = () => useTranslateCard.setState({ request: null });
@@ -41,10 +43,20 @@ export function TranslateCard() {
   const open = Boolean(request && request.docId === docId);
   useEffect(() => close, []);
   useBackHandler(open && !phone, close, BackPriority.overlay);
+  const returnFocus = (event: Event) => {
+    event.preventDefault();
+    restoreReaderFocus(request?.returnFocus ?? null);
+  };
 
   if (phone) {
     return (
-      <Sheet open={open} title="Translate" onOpenChange={(next) => !next && close()}>
+      <Sheet
+        open={open}
+        title="Translate"
+        onOpenChange={(next) => !next && close()}
+        onEscapeKeyDown={(event) => event.stopPropagation()}
+        onCloseAutoFocus={returnFocus}
+      >
         {request && <TranslatePanel key={request.seq} request={request} />}
       </Sheet>
     );
@@ -62,9 +74,9 @@ export function TranslateCard() {
         collisionPadding={8}
         data-back-managed=""
         aria-label="Translate"
-        // Keep the document selection and the reader's keyboard focus where they are.
-        onOpenAutoFocus={(event) => event.preventDefault()}
-        className="w-[22rem] max-w-[calc(100vw-1rem)]"
+        onEscapeKeyDown={(event) => event.stopPropagation()}
+        onCloseAutoFocus={returnFocus}
+        className="flex w-[22rem] max-w-[calc(100vw-1rem)] flex-col"
       >
         <TranslatePanel request={request} />
       </PopoverContent>
@@ -137,32 +149,34 @@ function TranslatePanel({ request }: { request: TranslateRequest }) {
   };
 
   return (
-    <div className="flex flex-col gap-2.5">
-      <div className="flex items-center gap-1.5">
+    <div className="flex flex-col gap-2.5 md:min-h-0">
+      <div className="flex shrink-0 items-center gap-1.5">
         <LanguageSelect label="Translate from" value={from} onChange={setFrom} />
         <ArrowRight className="size-3.5 shrink-0 text-subtle" aria-hidden="true" />
         <LanguageSelect label="Translate to" value={to} onChange={setTo} />
       </div>
 
-      <div className="min-h-24" aria-live="polite" aria-busy={ready && !current?.done}>
-        {missing === null ? (
-          <Placeholder />
-        ) : missing.length > 0 ? (
-          <PackOffer from={from} to={to} missing={missing} downloads={downloads} />
-        ) : current?.error ? (
-          <div className="flex flex-col items-start gap-2">
-            <p className="text-[13px] text-danger">Could not translate. {current.error}</p>
-            <Button size="sm" variant="secondary" onClick={() => setAttempt((n) => n + 1)}><RotateCw />Try again</Button>
-          </div>
-        ) : (
-          <div dir={to === "ar" ? "rtl" : "ltr"} lang={to} className="space-y-2 text-[14px] leading-relaxed text-fg select-text md:max-h-[min(45vh,20rem)] md:overflow-y-auto md:overscroll-contain">
-            {output.map((text, index) => <p key={index}>{text}</p>)}
-            {!current?.done && (output.length ? <Skeleton className="h-3.5 w-2/3" /> : <Placeholder />)}
-          </div>
-        )}
+      <div className="md:max-h-[min(45vh,20rem)] md:min-h-0 md:overflow-y-auto md:overscroll-contain" aria-live="polite" aria-busy={ready && !current?.done}>
+        <div className="min-h-24">
+          {missing === null ? (
+            <Placeholder />
+          ) : missing.length > 0 ? (
+            <PackOffer from={from} to={to} missing={missing} downloads={downloads} />
+          ) : current?.error ? (
+            <div className="flex flex-col items-start gap-2">
+              <p className="text-[13px] text-danger">Could not translate. {current.error}</p>
+              <Button size="sm" variant="secondary" onClick={() => setAttempt((n) => n + 1)}><RotateCw />Try again</Button>
+            </div>
+          ) : (
+            <div dir={to === "ar" ? "rtl" : "ltr"} lang={to} className="space-y-2 text-[14px] leading-relaxed text-fg select-text">
+              {output.map((text, index) => <p key={index}>{text}</p>)}
+              {!current?.done && (output.length ? <Skeleton className="h-3.5 w-2/3" /> : <Placeholder />)}
+            </div>
+          )}
+        </div>
       </div>
 
-      <div className="flex min-h-7 items-center justify-between gap-2">
+      <div className="flex min-h-7 shrink-0 items-center justify-between gap-2">
         <p className="min-w-0 text-[11px] text-subtle">
           Translated on this device{truncated && ` · first ${MAX_CHARS.toLocaleString()} characters`}
         </p>

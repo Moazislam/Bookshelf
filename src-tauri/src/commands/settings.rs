@@ -1,13 +1,14 @@
+use crate::commands::documents::path_in_library;
 use crate::database::migrations;
-use crate::error::{AppError, AppResult, now_ms};
+use crate::error::{AppError, AppResult, new_id, now_ms};
 use crate::filesystem::external;
-use crate::filesystem::paths::{is_cover_name, validate_export_path};
+use crate::filesystem::paths::{is_document_cover, validate_export_path};
 use crate::state::AppState;
 use rusqlite::params;
 use serde::Serialize;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::{Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use tauri::{AppHandle, State};
 
 #[tauri::command]
@@ -172,7 +173,7 @@ fn restore_from(state: &AppState, src: &Path) -> AppResult<()> {
             return Err(AppError::Invalid("The backup database is damaged".into()));
         }
     }
-    {
+    let cover_names = {
         let mut conn = state.db.conn();
         let safety = state.data_dir.join("library.before-restore.db");
         let _ = std::fs::remove_file(&safety);
@@ -180,42 +181,112 @@ fn restore_from(state: &AppState, src: &Path) -> AppResult<()> {
         conn.restore(rusqlite::MAIN_DB, &staged, None::<fn(rusqlite::backup::Progress)>)?;
         conn.execute_batch("PRAGMA foreign_keys = ON;")?;
         migrations::run(&mut conn)?;
-        drop_invalid_cover_paths(&conn)?;
-    }
+        restored_cover_names(&conn)?
+    };
     let _ = std::fs::remove_file(&staged);
 
     // Restore cover thumbnails.
     std::fs::create_dir_all(&state.covers_dir)?;
     for i in 0..zip.len() {
         let mut entry = zip.by_index(i)?;
-        let name = entry.name().to_string();
-        if let Some(file) = name.strip_prefix("covers/") {
-            if !is_cover_name(file) {
-                continue;
+        if let Some(file) = entry.name().strip_prefix("covers/")
+            && cover_names.contains(file)
+            && entry.is_file()
+        {
+            let dest = state.covers_dir.join(file);
+            let tmp = state.covers_dir.join(format!(".restore-{}.tmp", new_id()));
+            let mut output = std::fs::File::create_new(&tmp)?;
+            let written = std::io::copy(&mut entry, &mut output);
+            drop(output);
+            if let Err(err) = written.and_then(|_| std::fs::rename(&tmp, dest)) {
+                let _ = std::fs::remove_file(&tmp);
+                return Err(err.into());
             }
-            let mut buf = Vec::new();
-            entry.read_to_end(&mut buf)?;
-            std::fs::write(state.covers_dir.join(file), buf)?;
         }
     }
     Ok(())
 }
 
-/// A restored database may name cover files anywhere on disk. Forget every
-/// cover reference that is not a plain name in the app's own format; those
-/// books fall back to a generated cover. Returns how many were cleared.
-pub(crate) fn drop_invalid_cover_paths(conn: &rusqlite::Connection) -> AppResult<usize> {
+/// Keep canonical cover references owned by their document and return the names for extraction.
+pub(crate) fn restored_cover_names(conn: &rusqlite::Connection) -> AppResult<HashSet<String>> {
     let rows: Vec<(String, String)> = conn
         .prepare("SELECT id, cover_path FROM documents WHERE cover_path IS NOT NULL")?
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<Result<_, _>>()?;
-    let mut cleared = 0;
+    let mut cover_names = HashSet::new();
     for (id, cover) in rows {
-        if !is_cover_name(&cover) {
-            cleared += conn.execute("UPDATE documents SET cover_path = NULL WHERE id = ?1", [&id])?;
+        if is_document_cover(&id, &cover) {
+            cover_names.insert(cover);
+        } else {
+            conn.execute("UPDATE documents SET cover_path = NULL WHERE id = ?1", [&id])?;
         }
     }
-    Ok(cleared)
+    Ok(cover_names)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::database::Db;
+    use std::fs;
+    use std::sync::Arc;
+
+    #[test]
+    fn restore_replaces_owned_cover_links_and_skips_unowned_covers() {
+        let dir = tempfile::tempdir().unwrap();
+        let covers_dir = dir.path().join("covers");
+        fs::create_dir(&covers_dir).unwrap();
+        let state = AppState {
+            db: Arc::new(Db::open(&dir.path().join("live.db")).unwrap()),
+            data_dir: dir.path().to_owned(),
+            covers_dir,
+        };
+        let outside = dir.path().join("outside");
+        fs::write(&outside, b"outside").unwrap();
+        let owned = state.covers_dir.join("owned.jpg");
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&outside, &owned).unwrap();
+        #[cfg(windows)]
+        if std::os::windows::fs::symlink_file(&outside, &owned).is_err() {
+            fs::hard_link(&outside, &owned).unwrap();
+        }
+        let unowned = state.covers_dir.join("unowned.jpg");
+        fs::write(&unowned, b"existing cover").unwrap();
+
+        let backup = Db::open_in_memory().unwrap();
+        let snapshot = dir.path().join("snapshot.db");
+        {
+            let conn = backup.conn();
+            conn.execute_batch(
+                "INSERT INTO documents (id, path, hash, format, file_name, title, added_at, updated_at, cover_path)
+                 VALUES ('owned', '/owned.pdf', 'owned', 'pdf', 'owned.pdf', 'Owned', 0, 0, 'owned.jpg'),
+                        ('other', '/other.pdf', 'other', 'pdf', 'other.pdf', 'Other', 0, 0, 'unowned.jpg'),
+                        ('empty', '/empty.pdf', 'empty', 'pdf', 'empty.pdf', 'Empty', 0, 0, NULL);",
+            )
+            .unwrap();
+            conn.execute("VACUUM INTO ?1", [snapshot.to_string_lossy()]).unwrap();
+        }
+        let archive = dir.path().join("backup.zip");
+        let mut zip = zip::ZipWriter::new(fs::File::create(&archive).unwrap());
+        let options = zip::write::SimpleFileOptions::default();
+        zip.start_file("library.db", options).unwrap();
+        zip.write_all(&fs::read(snapshot).unwrap()).unwrap();
+        for file in ["owned.jpg", "unowned.jpg", "orphan.jpg", "empty.jpg"] {
+            zip.start_file(format!("covers/{file}"), options).unwrap();
+            zip.write_all(b"restored cover").unwrap();
+        }
+        zip.finish().unwrap();
+
+        restore_from(&state, &archive).unwrap();
+
+        assert!(fs::symlink_metadata(&owned).unwrap().is_file());
+        assert_eq!(fs::read(owned).unwrap(), b"restored cover");
+        assert_eq!(fs::read(outside).unwrap(), b"outside");
+        assert_eq!(fs::read(unowned).unwrap(), b"existing cover");
+        assert!(!state.covers_dir.join("orphan.jpg").exists());
+        assert!(!state.covers_dir.join("empty.jpg").exists());
+        assert_eq!(fs::read_dir(&state.covers_dir).unwrap().count(), 2);
+    }
 }
 
 #[derive(Serialize)]
@@ -260,17 +331,88 @@ pub fn run_maintenance(state: State<AppState>) -> AppResult<MaintenanceReport> {
 pub(crate) fn remove_orphan_library_files(state: &AppState) -> AppResult<usize> {
     let dir = state.library_dir();
     let Ok(canonical_dir) = std::fs::canonicalize(&dir) else { return Ok(0) };
-    let known: std::collections::HashSet<std::path::PathBuf> = {
+    let known = {
         let conn = state.db.conn();
         let paths: Vec<String> = conn.prepare("SELECT path FROM documents")?.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?;
         paths.into_iter().filter_map(|p| std::fs::canonicalize(p).ok()).collect()
     };
+    sweep_library_files(state, &canonical_dir, &known)
+}
+
+fn sweep_library_files(state: &AppState, dir: &Path, known: &HashSet<PathBuf>) -> AppResult<usize> {
     let mut removed = 0;
-    for entry in std::fs::read_dir(&canonical_dir)?.flatten() {
+    for entry in std::fs::read_dir(dir)?.flatten() {
         let p = entry.path();
-        if p.is_file() && !known.contains(&p) && std::fs::remove_file(&p).is_ok() {
-            removed += 1;
+        if p.is_file() && !known.contains(&p) {
+            // The snapshot is a fast path for known files. Hold the same guard
+            // as import and relink while rechecking and unlinking candidates.
+            let conn = state.db.conn();
+            if !path_in_library(&conn, &p).unwrap_or(true) && std::fs::remove_file(&p).is_ok() {
+                removed += 1;
+            }
         }
     }
     Ok(removed)
+}
+
+#[cfg(test)]
+mod library_maintenance_tests {
+    use super::*;
+    use crate::commands::documents::{ImportOptions, import_one};
+    use crate::database::Db;
+    use crate::filesystem::paths::reserve_destination;
+    use std::sync::{Arc, Barrier};
+
+    #[test]
+    fn maintenance_rechecks_ownership_after_a_published_copy_registers() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState {
+            db: Arc::new(Db::open_in_memory().unwrap()),
+            data_dir: dir.path().to_path_buf(),
+            covers_dir: dir.path().join("covers"),
+        };
+        let library = state.library_dir();
+        std::fs::create_dir_all(&library).unwrap();
+        let candidate = library.join("book.txt");
+        let known = HashSet::new(); // Snapshot taken before the import reserves a name.
+        let started = Barrier::new(2);
+
+        std::thread::scope(|scope| {
+            let mut conn = state.db.conn();
+            let dest = reserve_destination(&library, "book.txt", |_| false).unwrap();
+            let sweep = scope.spawn(|| {
+                started.wait();
+                sweep_library_files(&state, &library, &known).unwrap()
+            });
+            started.wait();
+            std::fs::write(dest.path(), "registered book").unwrap();
+            import_one(&mut conn, &state.covers_dir, dest.path(), &ImportOptions { copy_to: None }).unwrap();
+            dest.keep();
+            drop(conn);
+            assert_eq!(sweep.join().unwrap(), 0);
+        });
+        assert_eq!(std::fs::read_to_string(candidate).unwrap(), "registered book");
+    }
+
+    #[test]
+    fn maintenance_keeps_files_when_a_library_path_lookup_fails() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState {
+            db: Arc::new(Db::open_in_memory().unwrap()),
+            data_dir: dir.path().to_path_buf(),
+            covers_dir: dir.path().join("covers"),
+        };
+        let library = state.library_dir();
+        std::fs::create_dir_all(&library).unwrap();
+        let candidate = library.join("book.txt");
+        std::fs::write(&candidate, "copy").unwrap();
+        state.db.conn().execute(
+            "INSERT INTO documents (id, path, hash, format, file_name, title, added_at, updated_at)
+             VALUES ('book', ?1, 'hash', 'txt', 'book.txt', 'Book', 1, 1)",
+            ["invalid\0path"],
+        ).unwrap();
+
+        assert_eq!(remove_orphan_library_files(&state).unwrap(), 0);
+        assert!(candidate.is_file());
+    }
 }

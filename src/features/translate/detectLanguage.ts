@@ -3,6 +3,7 @@
  * the book's language metadata when the text's script agrees, else a guess from the text.
  */
 import { isLang, type Lang } from "./translator";
+import { countArabicLetters } from "@/utils/unicode";
 
 /** Language metadata spellings seen in EPUB/PDF/Office files: BCP 47, ISO 639-2, names. */
 const METADATA: Record<string, Lang> = {
@@ -19,7 +20,6 @@ export function languageFromMetadata(value: string | null | undefined): Lang | n
   return METADATA[first] ?? METADATA[first.split(/[-_]/)[0]] ?? null;
 }
 
-const ARABIC = /[؀-ۿݐ-ݿࢠ-ࣿﭐ-﷿ﹰ-﻿]/g;
 const LATIN = /[A-Za-zÀ-ɏ]/g;
 
 /** Words common in one language and rare in the other two. Shared words ("in", "de"...) are left out. */
@@ -31,7 +31,7 @@ const STOP_WORDS: Record<Exclude<Lang, "ar">, Set<string>> = {
 
 /** Guess a language from the text alone; null when the text gives no clear signal. */
 export function guessLanguage(text: string): Lang | null {
-  const arabic = text.match(ARABIC)?.length ?? 0;
+  const arabic = countArabicLetters(text);
   const latin = text.match(LATIN)?.length ?? 0;
   if (arabic > latin) return "ar";
   if (!latin) return null;

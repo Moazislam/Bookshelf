@@ -75,17 +75,17 @@ pub async fn language_download(app: AppHandle, id: String) -> AppResult<()> {
     let pack = find(&id)?;
     blocking(move || {
         let _guard = lock()?;
-        // A cached read-only connection would block replacing the file on Windows.
-        crate::dictionary::close(pack.id);
-        download_files(&pack_dir(&app, pack), pack.files, |received, total| {
-            let _ = app.emit(
-                "language-pack-progress",
-                Progress {
-                    pack: pack.id,
-                    received,
-                    total,
-                },
-            );
+        crate::dictionary::with_closed_pack(pack, || {
+            download_files(&pack_dir(&app, pack), pack.files, |received, total| {
+                let _ = app.emit(
+                    "language-pack-progress",
+                    Progress {
+                        pack: pack.id,
+                        received,
+                        total,
+                    },
+                );
+            })
         })
     })
     .await
@@ -96,8 +96,7 @@ pub async fn language_delete(app: AppHandle, id: String) -> AppResult<()> {
     let pack = find(&id)?;
     blocking(move || {
         let _guard = lock()?;
-        crate::dictionary::close(pack.id);
-        delete_files(&pack_dir(&app, pack), pack.files)
+        crate::dictionary::with_closed_pack(pack, || delete_files(&pack_dir(&app, pack), pack.files))
     })
     .await
 }

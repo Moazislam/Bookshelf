@@ -90,48 +90,54 @@ pub fn stage_input<R: Runtime>(app: &AppHandle<R>, raw: &str, dir: &Path, docume
     if !is_uri(raw) {
         return Ok(PathBuf::from(raw));
     }
+    commit_staged(copy_input(app, raw, dir, documents_only)?, dir)
+}
+
+pub(crate) struct StagedInput {
+    tmp: PathBuf,
+    pub(crate) name: String,
+}
+
+impl StagedInput {
+    pub(crate) fn move_to(self, dest: &Path) -> AppResult<()> {
+        Ok(std::fs::rename(&self.tmp, dest)?)
+    }
+}
+
+impl Drop for StagedInput {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.tmp);
+    }
+}
+
+/// Finish reading the picker before locking the library to publish the copy.
+pub(crate) fn copy_input<R: Runtime>(app: &AppHandle<R>, raw: &str, dir: &Path, documents_only: bool) -> AppResult<StagedInput> {
     std::fs::create_dir_all(dir)?;
     let name = picked_file_name(app, raw);
     let tmp = dir.join(format!(".{}.partial", new_id()));
-    let copied = (|| -> AppResult<()> {
-        let mut src = open_uri(app, raw, false)?;
-        let mut dst = std::fs::File::create(&tmp)?;
-        std::io::copy(&mut src, &mut dst)?;
-        Ok(())
-    })();
-    if let Err(e) = copied {
-        let _ = std::fs::remove_file(&tmp);
-        return Err(e);
-    }
+    let mut src = open_uri(app, raw, false)?;
+    let mut dst = std::fs::File::create_new(&tmp)?;
+    let mut staged = StagedInput { tmp, name };
+    let copied = std::io::copy(&mut src, &mut dst);
+    drop(dst);
+    copied?;
 
-    let mut final_name = name.clone();
-    if documents_only && Format::from_path(Path::new(&name)).is_none() {
-        match sniff_format(&tmp) {
-            Some(ext) => final_name = format!("{name}.{ext}"),
-            None => {
-                let _ = std::fs::remove_file(&tmp);
-                return Err(AppError::Invalid(format!("Unsupported file type: {name}")));
-            }
-        }
+    if documents_only && Format::from_path(Path::new(&staged.name)).is_none() {
+        let ext = sniff_format(&staged.tmp)
+            .ok_or_else(|| AppError::Invalid(format!("Unsupported file type: {}", staged.name)))?;
+        staged.name.push('.');
+        staged.name.push_str(ext);
     }
-    commit_staged(&tmp, dir, &final_name)
+    Ok(staged)
 }
 
 /// Move a finished temp file to a free name in `dir`. The name is claimed
 /// atomically first, so a concurrent import can never pick it too, and the
 /// rename only ever replaces that empty placeholder, never someone else's file.
-fn commit_staged(tmp: &Path, dir: &Path, name: &str) -> AppResult<PathBuf> {
-    let result = paths::reserve_destination(dir, name).and_then(|dest| match std::fs::rename(tmp, &dest) {
-        Ok(()) => Ok(dest),
-        Err(e) => {
-            let _ = std::fs::remove_file(&dest);
-            Err(e)
-        }
-    });
-    if result.is_err() {
-        let _ = std::fs::remove_file(tmp);
-    }
-    Ok(result?)
+fn commit_staged(staged: StagedInput, dir: &Path) -> AppResult<PathBuf> {
+    let dest = paths::reserve_destination(dir, &staged.name, |_| false)?;
+    staged.move_to(dest.path())?;
+    Ok(dest.keep())
 }
 
 /// Where a command should write its output: the path itself, or a temp file
@@ -205,7 +211,8 @@ mod tests {
                 std::thread::spawn(move || {
                     let tmp = dir.join(format!(".{i}.partial"));
                     std::fs::write(&tmp, format!("file {i}")).unwrap();
-                    (i, commit_staged(&tmp, &dir, "book.pdf").unwrap())
+                    let staged = StagedInput { tmp, name: "book.pdf".into() };
+                    (i, commit_staged(staged, &dir).unwrap())
                 })
             })
             .collect();

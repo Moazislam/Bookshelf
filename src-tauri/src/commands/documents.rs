@@ -23,8 +23,10 @@ fn split_ids(s: Option<String>) -> Vec<String> {
 }
 
 pub fn row_to_document(r: &Row) -> rusqlite::Result<Document> {
+    let id: String = r.get(0)?;
+    let has_cover = r.get::<_, Option<String>>(12)?.is_some_and(|name| paths::is_document_cover(&id, &name));
     Ok(Document {
-        id: r.get(0)?,
+        id,
         path: r.get(1)?,
         format: r.get(2)?,
         file_name: r.get(3)?,
@@ -36,7 +38,7 @@ pub fn row_to_document(r: &Row) -> rusqlite::Result<Document> {
         language: r.get(9)?,
         file_size: r.get(10)?,
         page_count: r.get(11)?,
-        has_cover: r.get::<_, Option<String>>(12)?.is_some(),
+        has_cover,
         status: r.get(13)?,
         favorite: r.get::<_, i64>(14)? != 0,
         progress: r.get(15)?,
@@ -139,6 +141,41 @@ pub struct ImportOptions {
     pub copy_to: Option<PathBuf>,
 }
 
+fn reserve_library_destination(conn: &Connection, dir: &Path, name: &str) -> AppResult<paths::ReservedDestination> {
+    std::fs::create_dir_all(dir)?;
+    let directory = file_identity(dir)?;
+    let stored = conn.prepare("SELECT path FROM documents")?
+        .query_map([], |r| r.get::<_, String>(0).map(PathBuf::from))?
+        .collect::<Result<Vec<_>, _>>()?;
+    // Missing documents still own their paths. Resolve the parent so a missing
+    // file can be recognised even when the library directory has an alias.
+    let is_taken = |candidate: &Path| {
+        stored.iter().any(|path| {
+            #[cfg(windows)]
+            let same_name = path.file_name().zip(candidate.file_name()).is_some_and(|(stored, candidate)| {
+                stored.to_string_lossy().to_lowercase() == candidate.to_string_lossy().to_lowercase()
+            });
+            #[cfg(not(windows))]
+            let same_name = path.file_name() == candidate.file_name();
+
+            same_name && path.parent().is_some_and(|parent| {
+                parent == dir || directory.as_ref().is_some_and(|directory| {
+                    file_identity(parent).ok().flatten().as_ref() == Some(directory)
+                })
+            })
+        })
+    };
+    Ok(paths::reserve_destination(dir, name, is_taken)?)
+}
+
+// Publish under the database guard, which stays held through registration.
+// Orphan maintenance uses the same guard to check ownership and unlink files.
+fn publish_library_input(conn: &Connection, dir: &Path, staged: external::StagedInput) -> AppResult<paths::ReservedDestination> {
+    let dest = reserve_library_destination(conn, dir, &staged.name)?;
+    staged.move_to(dest.path())?;
+    Ok(dest)
+}
+
 pub fn import_one(conn: &mut Connection, covers_dir: &Path, raw: &Path, opts: &ImportOptions) -> AppResult<ImportOutcome> {
     let (path, format) = paths::validate_document_path(&raw.to_string_lossy())?;
     let digest = hash::file_hash(&path)?;
@@ -159,22 +196,18 @@ pub fn import_one(conn: &mut Connection, covers_dir: &Path, raw: &Path, opts: &I
     }
 
     // Optional "managed library" mode: copy the file into the library folder first.
-    let path = match &opts.copy_to {
+    let copy = match &opts.copy_to {
         Some(dir) if !path.starts_with(dir) => {
-            std::fs::create_dir_all(dir)?;
-            // Claim the name atomically, then fill it: never overwrite another stored file.
-            let dest = paths::reserve_destination(dir, &paths::file_name(&path))?;
-            if let Err(e) = std::fs::copy(&path, &dest) {
-                let _ = std::fs::remove_file(&dest);
-                return Err(e.into());
-            }
-            dest
+            let dest = reserve_library_destination(conn, dir, &paths::file_name(&path))?;
+            std::fs::copy(&path, dest.path())?;
+            Some(dest)
         }
-        _ => path,
+        _ => None,
     };
+    let path = copy.as_ref().map_or(path.as_path(), paths::ReservedDestination::path);
 
-    let meta = std::fs::metadata(&path)?;
-    let extracted = dp::extract(&path, format)?;
+    let meta = std::fs::metadata(path)?;
+    let extracted = dp::extract(path, format)?;
     let id = new_id();
     let now = now_ms();
     // A broken cover must not fail the import, but it should not vanish silently either.
@@ -185,7 +218,7 @@ pub fn import_one(conn: &mut Connection, covers_dir: &Path, raw: &Path, opts: &I
         },
         None => (None, None),
     };
-    let title = extracted.title.clone().unwrap_or_else(|| paths::file_stem_title(&path));
+    let title = extracted.title.clone().unwrap_or_else(|| paths::file_stem_title(path));
     let pdf_pending = format == Format::Pdf;
 
     let tx = conn.transaction()?;
@@ -198,7 +231,7 @@ pub fn import_one(conn: &mut Connection, covers_dir: &Path, raw: &Path, opts: &I
             path.to_string_lossy(),
             digest,
             format.as_str(),
-            paths::file_name(&path),
+            paths::file_name(path),
             title,
             extracted.author,
             extracted.description,
@@ -216,6 +249,9 @@ pub fn import_one(conn: &mut Connection, covers_dir: &Path, raw: &Path, opts: &I
         store_imported_text(&tx, &id, &extracted.chunks)?;
     }
     tx.commit()?;
+    if let Some(dest) = copy {
+        dest.keep();
+    }
     Ok(ImportOutcome::Imported { id, pdf_pending, warning })
 }
 
@@ -227,18 +263,37 @@ fn store_imported_text(conn: &Connection, id: &str, chunks: &[dp::Chunk]) -> App
     set_text_source(conn, id, None)
 }
 
-/// True when any document row points at `file`. Paths are compared after
-/// canonicalising, since Android reaches app storage under two names.
-pub fn path_in_library(conn: &Connection, file: &Path) -> AppResult<bool> {
-    let Ok(target) = std::fs::canonicalize(file) else {
-        return Ok(false); // already gone
+#[cfg(unix)]
+type FileIdentity = (u64, u64);
+#[cfg(not(unix))]
+type FileIdentity = PathBuf;
+
+fn file_identity(path: &Path) -> std::io::Result<Option<FileIdentity>> {
+    #[cfg(unix)]
+    let identity = {
+        use std::os::unix::fs::MetadataExt;
+        std::fs::metadata(path).map(|meta| (meta.dev(), meta.ino()))
     };
-    // Not filtered by the file_name column: a relink changes the path but keeps the old name.
+    #[cfg(not(unix))]
+    let identity = std::fs::canonicalize(path);
+
+    match identity {
+        Ok(identity) => Ok(Some(identity)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+/// True when any document row points at the same file, including through a
+/// link or an alternate spelling. Propagate errors so cleanup can keep the file.
+pub fn path_in_library(conn: &Connection, file: &Path) -> AppResult<bool> {
+    let Some(target) = file_identity(file)? else {
+        return Ok(false);
+    };
     let mut stmt = conn.prepare("SELECT path FROM documents")?;
     let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
     for path in rows {
-        let path = PathBuf::from(path?);
-        if path.file_name() == file.file_name() && std::fs::canonicalize(&path).is_ok_and(|p| p == target) {
+        if file_identity(Path::new(&path?))?.as_ref() == Some(&target) {
             return Ok(true);
         }
     }
@@ -272,6 +327,7 @@ pub fn import_paths(
     let db = state.db.clone();
     let covers_dir = state.covers_dir.clone();
     let library_dir = state.library_dir();
+    let temp_dir = state.temp_dir();
     let job = job_id.clone();
 
     let opts = if cfg!(mobile) {
@@ -298,37 +354,28 @@ pub fn import_paths(
                 message,
                 existing_id,
             };
-            // URIs are copied straight into the library folder; that copy is the stored file.
-            let staged = match source {
-                Source::Path(p) => Ok((p.clone(), false)),
-                Source::Uri(u) => external::stage_input(&app, u, &library_dir, true).map(|p| (p, true)),
-            };
-            let (file, is_staged) = match staged {
-                Ok(v) => v,
-                Err(e) => {
-                    report.errors.push(issue(e.to_string(), None));
-                    continue;
-                }
-            };
-            // A staged copy already lives in the library folder: never copy it a second time.
-            // (Comparing paths for this is unreliable on Android, where the app folder has two names.)
-            let no_copy = ImportOptions { copy_to: None };
-            let result = {
-                let mut conn = db.conn();
-                let result = import_one(&mut conn, &covers_dir, &file, if is_staged { &no_copy } else { &opts });
-                // Drop the unused copy, but never a file a library row still points at.
-                if is_staged
-                    && matches!(result, Ok(ImportOutcome::Duplicate(_)) | Err(_))
-                    && !path_in_library(&conn, &file).unwrap_or(true)
-                {
-                    let _ = std::fs::remove_file(&file);
-                }
-                result
+            let result = match source {
+                Source::Path(p) => import_one(&mut db.conn(), &covers_dir, p, &opts),
+                Source::Uri(uri) => (|| {
+                    let staged = external::copy_input(&app, uri, &temp_dir, true)?;
+                    let mut conn = db.conn();
+                    let dest = publish_library_input(&conn, &library_dir, staged)?;
+                    let result = import_one(&mut conn, &covers_dir, dest.path(), &ImportOptions { copy_to: None });
+                    if matches!(result, Ok(ImportOutcome::Imported { .. } | ImportOutcome::Relinked(_)))
+                        || path_in_library(&conn, dest.path()).unwrap_or(true)
+                    {
+                        dest.keep();
+                    }
+                    result
+                })(),
             };
             match result {
                 Ok(ImportOutcome::Imported { id, pdf_pending, warning }) => {
                     if pdf_pending {
                         report.pdf_pending.push(id.clone());
+                    }
+                    if let Some(message) = warning {
+                        report.warnings.push(issue(message, Some(id.clone())));
                     }
                     report.imported.push(id);
                 }
@@ -352,6 +399,91 @@ pub fn import_paths(
     });
 
     Ok(ImportJob { job_id, total })
+}
+
+#[cfg(test)]
+mod managed_import_tests {
+    use super::*;
+    use crate::database::Db;
+
+    #[test]
+    fn managed_import_skips_paths_owned_by_missing_documents() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("book.txt");
+        let library = dir.path().join("library");
+        let options = ImportOptions { copy_to: Some(library.clone()) };
+        let db = Db::open_in_memory().unwrap();
+        let mut conn = db.conn();
+
+        std::fs::write(&source, "first book").unwrap();
+        let ImportOutcome::Imported { id: first, .. } = import_one(&mut conn, dir.path(), &source, &options).unwrap() else {
+            panic!("expected the first book to import");
+        };
+        let missing = library.join("book.txt");
+        std::fs::remove_file(&missing).unwrap();
+        conn.execute("UPDATE documents SET missing = 1 WHERE id = ?1", [&first]).unwrap();
+
+        std::fs::write(&source, "second book").unwrap();
+        let ImportOutcome::Imported { id: second, .. } = import_one(&mut conn, dir.path(), &source, &options).unwrap() else {
+            panic!("expected the second book to import");
+        };
+        assert!(!missing.exists());
+        assert!(get_doc(&conn, &first).unwrap().missing);
+        let copy = get_doc(&conn, &second).unwrap();
+        assert_eq!(copy.file_name, "book (1).txt");
+        assert_eq!(std::fs::read_to_string(copy.path).unwrap(), "second book");
+    }
+
+    #[test]
+    fn managed_import_removes_copies_after_extraction_and_transaction_errors() {
+        let dir = tempfile::tempdir().unwrap();
+        let library = dir.path().join("library");
+        let options = ImportOptions { copy_to: Some(library.clone()) };
+        let db = Db::open_in_memory().unwrap();
+        let mut conn = db.conn();
+
+        let invalid_epub = dir.path().join("book.epub");
+        std::fs::write(&invalid_epub, "not an EPUB archive").unwrap();
+        assert!(matches!(import_one(&mut conn, dir.path(), &invalid_epub, &options), Err(AppError::Zip(_))));
+        assert_eq!(std::fs::read_dir(&library).unwrap().count(), 0);
+        assert!(invalid_epub.is_file());
+
+        let book = dir.path().join("book.txt");
+        std::fs::write(&book, "a valid book").unwrap();
+        conn.execute_batch(
+            "CREATE TRIGGER fail_import BEFORE INSERT ON documents BEGIN SELECT RAISE(ABORT, 'test failure'); END;",
+        ).unwrap();
+        #[cfg(windows)]
+        let original_permissions = {
+            let original = std::fs::metadata(&book).unwrap().permissions();
+            let mut read_only = original.clone();
+            read_only.set_readonly(true);
+            std::fs::set_permissions(&book, read_only).unwrap();
+            original
+        };
+        let result = import_one(&mut conn, dir.path(), &book, &options);
+        #[cfg(windows)]
+        std::fs::set_permissions(&book, original_permissions).unwrap();
+
+        assert!(matches!(result, Err(AppError::Db(_))));
+        assert_eq!(std::fs::read_dir(&library).unwrap().count(), 0);
+        assert_eq!(std::fs::read_to_string(&book).unwrap(), "a valid book");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn path_in_library_recognises_hard_links_with_different_names() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("book.txt");
+        let alias = dir.path().join("renamed.txt");
+        std::fs::write(&source, "book contents").unwrap();
+        std::fs::hard_link(&source, &alias).unwrap();
+        let db = Db::open_in_memory().unwrap();
+        let mut conn = db.conn();
+        import_one(&mut conn, dir.path(), &source, &ImportOptions { copy_to: None }).unwrap();
+
+        assert!(path_in_library(&conn, &alias).unwrap());
+    }
 }
 
 #[derive(serde::Deserialize)]
@@ -392,7 +524,7 @@ pub(crate) fn finalize_pdf_import_inner(
         _ => title,
     };
     // Generated and manually selected covers share a file name. Keep any existing cover.
-    let has_cover = cover_path.as_deref().and_then(|name| paths::cover_file(covers_dir, name)).is_some();
+    let has_cover = cover_path.as_deref().and_then(|name| paths::cover_file(covers_dir, id, name)).is_some();
     let cover_file = cover_jpeg
         .filter(|_| !has_cover)
         .and_then(|bytes| cover::save_cover(bytes, covers_dir, id).ok())
@@ -425,13 +557,21 @@ pub fn set_text_source(conn: &Connection, id: &str, ocr: Option<bool>) -> AppRes
     Ok(())
 }
 
-/// Store extracted text for full-text search. Sent in batches by the frontend.
-/// `ocr` is true when the text was recognised from page images.
+pub(crate) const OCR_PROGRESS_KEY: &str = "ocr.progress";
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OcrBatch {
+    pub(crate) page_total: u32,
+    pub(crate) next: u32,
+    pub(crate) found: u32,
+    pub(crate) langs: Vec<String>,
+}
+
+/// Store extracted text for full-text search. OCR batches also track resume progress.
 #[tauri::command]
-pub fn index_document_text(state: State<AppState>, id: String, content_hash: String, chunks: Vec<TextChunk>, reset: bool, done: bool, ocr: Option<bool>) -> AppResult<()> {
-    let mut conn = state.db.conn();
-    require_document_hash(&conn, &id, &content_hash)?;
-    index_document_text_inner(&mut conn, &id, &chunks, reset, done, ocr)
+pub fn index_document_text(state: State<AppState>, id: String, content_hash: String, chunks: Vec<TextChunk>, reset: bool, done: bool, ocr: Option<OcrBatch>) -> AppResult<()> {
+    index_document_text_inner(&mut state.db.conn(), &id, &content_hash, &chunks, reset, done, ocr)
 }
 
 fn clear_document_text(conn: &Connection, id: &str) -> AppResult<()> {
@@ -440,11 +580,12 @@ fn clear_document_text(conn: &Connection, id: &str) -> AppResult<()> {
     Ok(())
 }
 
-pub fn index_document_text_inner(conn: &mut Connection, id: &str, chunks: &[TextChunk], reset: bool, done: bool, ocr: Option<bool>) -> AppResult<()> {
+pub(crate) fn index_document_text_inner(conn: &mut Connection, id: &str, content_hash: &str, chunks: &[TextChunk], reset: bool, done: bool, ocr: Option<OcrBatch>) -> AppResult<()> {
     let tx = conn.transaction()?;
+    require_document_hash(&tx, id, content_hash)?;
     if reset {
         clear_document_text(&tx, id)?;
-    } else if ocr == Some(true) && !chunks.is_empty() {
+    } else if ocr.is_some() && !chunks.is_empty() {
         // OCR replaces text page by page, so a re-run that stops part way keeps
         // the old text of every page it has not reached yet. Pages that came
         // back empty are sent too, so their old text is dropped here as well.
@@ -463,12 +604,30 @@ pub fn index_document_text_inner(conn: &mut Connection, id: &str, chunks: &[Text
             stmt.execute(params![id, c.locator, c.label, c.text])?;
         }
     }
-    if ocr == Some(true) {
+    if let Some(batch) = &ocr {
         store_ocr_lines(&tx, id, chunks)?;
+        if done {
+            tx.execute("DELETE FROM doc_text WHERE document_id = ?1 AND CAST(locator AS INTEGER) > ?2", params![id, batch.page_total])?;
+            tx.execute("DELETE FROM ocr_lines WHERE document_id = ?1 AND page > ?2", params![id, batch.page_total])?;
+            tx.execute("DELETE FROM document_cache WHERE document_id = ?1 AND key = ?2", params![id, OCR_PROGRESS_KEY])?;
+        } else {
+            let checkpoint = serde_json::json!({
+                "contentHash": content_hash,
+                "next": batch.next,
+                "found": batch.found,
+                "langs": batch.langs,
+                "pageTotal": batch.page_total,
+            });
+            tx.execute(
+                "INSERT INTO document_cache (document_id, key, value) VALUES (?1, ?2, ?3)
+                 ON CONFLICT(document_id, key) DO UPDATE SET value = excluded.value",
+                params![id, OCR_PROGRESS_KEY, checkpoint.to_string()],
+            )?;
+        }
     }
     if done {
         tx.execute("UPDATE documents SET text_indexed = 1 WHERE id = ?1", [id])?;
-        set_text_source(&tx, id, ocr)?;
+        set_text_source(&tx, id, Some(ocr.is_some()))?;
     }
     tx.commit()?;
     Ok(())
@@ -632,18 +791,17 @@ pub fn remove_documents(state: State<AppState>, ids: Vec<String>, delete_files: 
         let row: Option<(String, Option<String>)> = tx
             .query_row("SELECT path, cover_path FROM documents WHERE id = ?1", [id], |r| Ok((r.get(0)?, r.get(1)?)))
             .optional()?;
-        if let Some(r) = row {
+        if let Some((path, cover)) = row {
             tx.execute("DELETE FROM documents WHERE id = ?1", [id])?;
-            targets.push(r);
+            targets.push((id, path, cover));
         }
     }
     tx.commit()?;
     drop(conn);
 
     let mut report = RemoveReport { removed: targets.len(), trashed: 0, failed: vec![] };
-    for (path, cover) in targets {
-        // Only the app's own thumbnail, never a path a restored database points elsewhere.
-        if let Some(c) = cover.and_then(|c| paths::cover_file(&state.covers_dir, &c)) {
+    for (id, path, cover) in targets {
+        if let Some(c) = cover.and_then(|c| paths::cover_file(&state.covers_dir, id, &c)) {
             let _ = std::fs::remove_file(c);
         }
         if delete_files && Path::new(&path).exists() {
@@ -715,18 +873,24 @@ pub struct RelinkResult {
 
 #[tauri::command]
 pub fn relink_document(app: AppHandle, state: State<AppState>, id: String, path: String, force: bool) -> AppResult<RelinkResult> {
+    let relink = |conn: &mut Connection, path: &str| {
+        let (path, format) = paths::validate_document_path(path)?;
+        let digest = hash::file_hash(&path)?;
+        relink_document_inner(conn, &id, &path, format, &digest, force)
+    };
     if external::is_uri(&path) {
-        // Android: bring the file into app storage, then relink to that copy.
-        let local = external::stage_input(&app, &path, &state.library_dir(), true)?;
-        let result = relink_document(app, state, id, local.to_string_lossy().into_owned(), force);
-        if !matches!(result, Ok(RelinkResult { document: Some(_), .. })) {
-            let _ = std::fs::remove_file(&local);
+        let staged = external::copy_input(&app, &path, &state.temp_dir(), true)?;
+        let mut conn = state.db.conn();
+        let dest = publish_library_input(&conn, &state.library_dir(), staged)?;
+        let result = relink(&mut conn, &dest.path().to_string_lossy());
+        if matches!(result, Ok(RelinkResult { document: Some(_), .. }))
+            || path_in_library(&conn, dest.path()).unwrap_or(true)
+        {
+            dest.keep();
         }
         return result;
     }
-    let (path, format) = paths::validate_document_path(&path)?;
-    let digest = hash::file_hash(&path)?;
-    relink_document_inner(&mut state.db.conn(), &id, &path, format, &digest, force)
+    relink(&mut state.db.conn(), &path)
 }
 
 pub(crate) fn relink_document_inner(
