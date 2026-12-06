@@ -44,11 +44,23 @@ export function ocrLineStyle(
   };
 }
 
-export function buildOcrTextLayer(container: HTMLElement, lines: readonly OcrLine[], viewport: OcrViewport) {
-  // OCR boxes already use the orientation of the image rendered for recognition.
-  container.removeAttribute("data-main-rotation");
-  container.style.removeProperty("width");
-  container.style.removeProperty("height");
+/**
+ * Sizes an OCR text layer and turns it by the reader's view rotation.
+ * OCR boxes use the orientation of the image rendered for recognition, which
+ * already includes the PDF's own /Rotate, so only the view rotation applies.
+ * pdf.js resets these on every `TextLayer.update()`, so callers re-apply it.
+ */
+export function placeOcrTextLayer(container: HTMLElement, viewport: OcrViewport, viewRotation: number) {
+  const width = viewport.width / viewport.userUnit;
+  const height = viewport.height / viewport.userUnit;
+  container.style.width = `round(down, var(--total-scale-factor) * ${width}px, var(--scale-round-x))`;
+  container.style.height = `round(down, var(--total-scale-factor) * ${height}px, var(--scale-round-y))`;
+  container.setAttribute("data-main-rotation", String(((viewRotation % 360) + 360) % 360));
+}
+
+export function buildOcrTextLayer(container: HTMLElement, lines: readonly OcrLine[], viewport: OcrViewport, viewRotation = 0) {
+  container.dataset.ocr = "true";
+  placeOcrTextLayer(container, viewport, viewRotation);
 
   const doc = container.ownerDocument;
   const canvas = doc.createElement("canvas");

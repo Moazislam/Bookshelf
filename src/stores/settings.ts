@@ -36,6 +36,9 @@ export interface Settings {
   "comfort.to": string;
   "reading.pdfZoom": "fit-width" | "fit-page" | number;
   "reading.pdfLayout": "continuous" | "single";
+  "reading.pdfSpread": boolean;
+  "reading.pdfCoverPage": boolean;
+  "reading.pdfRightToLeft": boolean;
   "reading.pdfDarkInvert": boolean;
   "reading.pdfDarkMode": "invert" | "smart";
   "reading.font": "literata" | "serif" | "sans" | "publisher";
@@ -97,6 +100,9 @@ export const DEFAULT_SETTINGS: Settings = {
   "comfort.to": "07:00",
   "reading.pdfZoom": "fit-width",
   "reading.pdfLayout": "continuous",
+  "reading.pdfSpread": false,
+  "reading.pdfCoverPage": true,
+  "reading.pdfRightToLeft": false,
   "reading.pdfDarkInvert": false,
   "reading.pdfDarkMode": "invert",
   "reading.font": "literata",

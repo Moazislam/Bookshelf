@@ -1,5 +1,8 @@
 import { pdfjs, type PDFPageProxy } from "@/services/pdf";
+import { rotatePdfRect } from "./rotation";
 import type { Bounds } from "./zoomMath";
+
+const operationRotations = new WeakMap<object, number>();
 
 export interface PdfPageColors {
   background: string;
@@ -42,14 +45,18 @@ export async function renderCanvas({ page, viewport, canvas, outputScale, colors
   // pdf.js records normalized operation bounds on the base pass, so a detail
   // pass can skip unrelated drawing commands on dense maps and posters.
   const bounds = page.recordedBBoxes;
+  const recordedRotation = bounds ? operationRotations.get(bounds) : undefined;
   let operationsFilter: ((index: number) => boolean) | undefined;
-  if (bounds && region) {
-    const left = region.x / viewport.width;
-    const top = region.y / viewport.height;
-    const right = (region.x + region.width) / viewport.width;
-    const bottom = (region.y + region.height) / viewport.height;
-    operationsFilter = (index) => !bounds.isEmpty(index) && bounds.minX(index) <= right &&
-      bounds.maxX(index) >= left && bounds.minY(index) <= bottom && bounds.maxY(index) >= top;
+  if (bounds && region && recordedRotation !== undefined) {
+    // The index belongs to the orientation of the base pass that recorded it.
+    const { x, y, w, h } = rotatePdfRect({
+      x: region.x / viewport.width,
+      y: region.y / viewport.height,
+      w: region.width / viewport.width,
+      h: region.height / viewport.height,
+    }, recordedRotation - viewport.rotation);
+    operationsFilter = (index) => !bounds.isEmpty(index) && bounds.minX(index) <= x + w &&
+      bounds.maxX(index) >= x && bounds.minY(index) <= y + h && bounds.maxY(index) >= y;
   }
   const task = page.render({
     canvas,
@@ -64,7 +71,14 @@ export async function renderCanvas({ page, viewport, canvas, outputScale, colors
   signal.addEventListener("abort", cancel, { once: true });
   try {
     await task.promise;
+    if (recordOperations && !bounds && page.recordedBBoxes) {
+      operationRotations.set(page.recordedBBoxes, viewport.rotation);
+    }
   } catch (error) {
+    // pdf.js can expose a partially recorded index when the base pass is canceled.
+    if (recordOperations && !bounds && page.recordedBBoxes && !operationRotations.has(page.recordedBBoxes)) {
+      page.recordedBBoxes = null;
+    }
     if (!(error instanceof pdfjs.RenderingCancelledException) || !signal.aborted) throw error;
   } finally {
     signal.removeEventListener("abort", cancel);

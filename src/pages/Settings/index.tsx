@@ -149,6 +149,15 @@ function Reading() {
         <Row label="Dark pages in dark mode" description="Inverts page colours for comfortable night reading.">
           <Switch checked={v["reading.pdfDarkInvert"]} onChange={(x) => set("reading.pdfDarkInvert", x)} label="Dark pages" />
         </Row>
+        <Row label="Two-page spread">
+          <Switch checked={v["reading.pdfSpread"]} onChange={(x) => set("reading.pdfSpread", x)} label="Two-page spread" />
+        </Row>
+        <Row label="Cover page on its own">
+          <Switch checked={v["reading.pdfCoverPage"]} onChange={(x) => set("reading.pdfCoverPage", x)} label="Cover page on its own" />
+        </Row>
+        <Row label="Right-to-left spreads">
+          <Switch checked={v["reading.pdfRightToLeft"]} onChange={(x) => set("reading.pdfRightToLeft", x)} label="Right-to-left spreads" />
+        </Row>
       </Group>
       <Group title="EPUB & text">
         <Row label="Reading theme">
@@ -448,6 +457,19 @@ function ShortcutRecorder({ value, onChange }: { value: string; onChange: (v: st
   );
 }
 
+const PDF_SHORTCUTS = [
+  { label: "PDF previous position", keys: ["Alt+←"] },
+  { label: "PDF next position", keys: ["Alt+→"] },
+  { label: "PDF next match", keys: ["Enter", "F3"] },
+  { label: "PDF previous match", keys: ["Shift+Enter", "Shift+F3"] },
+  { label: "PDF rotate clockwise", keys: ["Ctrl+R"] },
+  { label: "PDF rotate counterclockwise", keys: ["Ctrl+Shift+R"] },
+  { label: "PDF fit width / actual size", keys: ["Ctrl+0", "Ctrl+1"] },
+  { label: "PDF presentation next page", keys: ["→", "↓", "Page Down", "Space"] },
+  { label: "PDF presentation previous page", keys: ["←", "↑", "Page Up", "Shift+Space"] },
+  { label: "Close PDF find or presentation", keys: ["Esc"] },
+];
+
 function Shortcuts() {
   const shortcuts = useSettings((s) => s.values.shortcuts);
   const set = useSettings((s) => s.set);
@@ -456,6 +478,11 @@ function Shortcuts() {
       {Object.keys(DEFAULT_SHORTCUTS).map((k) => (
         <Row key={k} label={SHORTCUT_LABELS[k] ?? k}>
           <ShortcutRecorder value={shortcuts[k] ?? DEFAULT_SHORTCUTS[k]} onChange={(v) => set("shortcuts", { ...shortcuts, [k]: v })} />
+        </Row>
+      ))}
+      {PDF_SHORTCUTS.map(({ label, keys }) => (
+        <Row key={label} label={label}>
+          <div className="flex flex-wrap justify-end gap-1">{keys.map((key) => <Kbd key={key}>{formatShortcut(key)}</Kbd>)}</div>
         </Row>
       ))}
       <div className="flex items-center justify-between py-4 text-[13px] text-muted">

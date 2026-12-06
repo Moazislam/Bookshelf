@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, type RefObject } from "react";
 import type { PDFDocumentProxy } from "@/services/pdf";
 import { releaseCanvas, renderCanvas, type PdfPageColors } from "./pageRendering";
 import type { PdfRenderQueue, PdfRenderTicket } from "./renderQueue";
+import { normalizePdfRotation } from "./rotation";
 import { detailRegion, type Bounds } from "./zoomMath";
 
 const IDLE_MS = 150;
@@ -28,6 +29,7 @@ interface DetailOptions {
   canvasRef: RefObject<HTMLCanvasElement | null>;
   scrollRef: RefObject<HTMLDivElement | null>;
   scale: number;
+  rotation: number;
   dpr: number;
   maxCanvasSide: number;
   baseW: number;
@@ -38,7 +40,7 @@ interface DetailOptions {
   queue: PdfRenderQueue;
 }
 
-export function usePdfDetail({ pdf, pageNumber, pageRef, canvasRef, scrollRef, scale, dpr, maxCanvasSide, baseW, baseH, colors, priority, enabled, queue }: DetailOptions) {
+export function usePdfDetail({ pdf, pageNumber, pageRef, canvasRef, scrollRef, scale, rotation, dpr, maxCanvasSide, baseW, baseH, colors, priority, enabled, queue }: DetailOptions) {
   const ticketRef = useRef<PdfRenderTicket | null>(null);
   const priorityRef = useRef(priority);
   useLayoutEffect(() => {
@@ -80,7 +82,7 @@ export function usePdfDetail({ pdf, pageNumber, pageRef, canvasRef, scrollRef, s
         const looseRegion = getRegion(MARGIN);
         if (!looseRegion) return;
         const region = alignToPixels(looseRegion, dpr);
-        const viewport = page.getViewport({ scale });
+        const viewport = page.getViewport({ scale, rotation: normalizePdfRotation(page.rotate + rotation) });
         // The estimated page dimensions can change when this page first loads.
         // Wait for the measured geometry so the detail and base pixels align.
         if (Math.abs(baseW * scale - viewport.width) > 1 || Math.abs(baseH * scale - viewport.height) > 1) return;
@@ -125,5 +127,5 @@ export function usePdfDetail({ pdf, pageNumber, pageRef, canvasRef, scrollRef, s
       ticketRef.current = null;
       releaseCanvas(canvas);
     };
-  }, [pdf, pageNumber, pageRef, canvasRef, scrollRef, scale, dpr, maxCanvasSide, baseW, baseH, colors, enabled, queue]);
+  }, [pdf, pageNumber, pageRef, canvasRef, scrollRef, scale, rotation, dpr, maxCanvasSide, baseW, baseH, colors, enabled, queue]);
 }

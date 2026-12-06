@@ -32,6 +32,7 @@ import { LeftPanel, RightPanel, SidePanel, type LeftTab, type RightTab } from "@
 import { HighlightPopover, SelectionPopover } from "@/features/reading/AnnotationPopovers";
 import { PageScrubber } from "@/features/reading/PageScrubber";
 import { PdfEngine, type ZoomMode } from "@/features/reading/engines/PdfEngine";
+import { PdfDisplayControls, PdfHistoryControls, PdfPageBox } from "@/features/reading/engines/pdf/PdfReaderControls";
 import { EpubEngine } from "@/features/reading/engines/EpubEngine";
 import { TextEngine } from "@/features/reading/engines/TextEngine";
 import { ComicEngine } from "@/features/reading/engines/ComicEngine";
@@ -49,9 +50,10 @@ import type { Document } from "@/types";
 const DocxEngine = lazy(() => import("@/features/reading/engines/DocxEngine").then((m) => ({ default: m.DocxEngine })));
 const PptxEngine = lazy(() => import("@/features/reading/engines/PptxEngine"));
 
-function TypographyPopover({ format }: { format: Document["format"] }) {
+function TypographyPopover({ format, onPresent }: { format: Document["format"]; onPresent: () => void }) {
   const v = useSettings((s) => s.values);
   const set = useSettings((s) => s.set);
+  const engine = useReader((s) => s.engine);
   if (format === "pdf") {
     return (
       <div className="w-full space-y-4 text-[13px] md:w-64">
@@ -66,6 +68,7 @@ function TypographyPopover({ format }: { format: Document["format"] }) {
             ]}
           />
         </div>
+        <PdfDisplayControls engine={engine} onPresent={onPresent} canPrint={!isMobile()} />
         <label className="flex items-center justify-between gap-3">
           <span className="flex items-center gap-2"><Moon className="size-3.5 text-muted" /> Dark pages in dark mode</span>
           <Switch checked={v["reading.pdfDarkInvert"]} onChange={(x) => set("reading.pdfDarkInvert", x)} label="Dark pages in dark mode" />
@@ -240,6 +243,8 @@ export function ReaderPage() {
   const [immersive, setImmersive] = useState(false);
   const [phonePanel, setPhonePanel] = useState<"left" | "right" | null>(null);
   const [menu, setMenu] = useState<"actions" | "display" | null>(null);
+  const [desktopDisplay, setDesktopDisplay] = useState(false);
+  const [presenting, setPresenting] = useState(false);
   const [pdfZoom, setPdfZoom] = useState<PdfZoom>({ zoom: "fit-width", percent: 100 });
 
   const shownLeft = phone ? phonePanel === "left" : leftOpen;
@@ -256,18 +261,18 @@ export function ReaderPage() {
   const paginated = (doc?.format === "epub" && epubFlow === "paginated") || doc?.format === "cbz" ||
     (doc?.format === "pptx" && pptxLayout === "single") || (doc?.format === "pdf" && pdfLayout === "single");
   useSwipePaging(surface, {
-    active: touchReader && readerReady && (!phone || !phonePanel) && !menu,
-    paginated,
+    active: (touchReader || presenting) && readerReady && (!phone || !phonePanel) && !menu,
+    paginated: paginated || presenting,
     epub: doc?.format === "epub",
     pdf: doc?.format === "pdf",
-    onCenterTap: toggleImmersive,
+    onCenterTap: presenting ? () => {} : toggleImmersive,
   });
 
   useEffect(() => {
-    if (!immersive) return;
+    if (!immersive && !presenting) return;
     void setAndroidImmersive(true);
     return () => { void setAndroidImmersive(false); };
-  }, [immersive]);
+  }, [immersive, presenting]);
 
   useEffect(() => {
     if (!readerReady || !keepScreenOn) return;
@@ -319,6 +324,8 @@ export function ReaderPage() {
     setImmersive(false);
     setPhonePanel(null);
     setMenu(null);
+    setDesktopDisplay(false);
+    setPresenting(false);
     (async () => {
       const d = fromStore ?? (await api.getDocument(id));
       if (!alive) return;
@@ -408,12 +415,49 @@ export function ReaderPage() {
     else if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
   }, [fullscreen, touchReader, toggleImmersive]);
 
+  useEffect(() => {
+    if (!presenting || fullscreen || isMobile()) return;
+    const root = document.documentElement;
+    if (isTauri()) {
+      const win = getCurrentWindow();
+      const enter = win.setFullscreen(true).catch((e) => console.warn("Could not enter PDF presentation full screen", e));
+      return () => { void enter.then(() => win.setFullscreen(false)).catch((e) => console.warn("Could not leave PDF presentation full screen", e)); };
+    }
+    if (!root.requestFullscreen || document.fullscreenElement) return;
+    const enter = root.requestFullscreen().catch((e) => console.warn("Could not enter PDF presentation full screen", e));
+    const onChange = () => { if (!document.fullscreenElement) setPresenting(false); };
+    document.addEventListener("fullscreenchange", onChange);
+    return () => {
+      document.removeEventListener("fullscreenchange", onChange);
+      void enter.then(() => { if (document.fullscreenElement === root) return document.exitFullscreen(); })
+        .catch((e) => console.warn("Could not leave PDF presentation full screen", e));
+    };
+  }, [presenting, fullscreen]);
+
   // Keyboard navigation.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (isTypingTarget(e)) return;
+      if (e.defaultPrevented || isTypingTarget(e)) return;
       const eng = useReader.getState().engine;
       if (!eng) return;
+      if (doc?.format === "pdf" && !isMobile() && e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && ["ArrowLeft", "ArrowRight"].includes(e.key)) {
+        e.preventDefault();
+        eng.history?.[e.key === "ArrowLeft" ? "back" : "forward"]?.();
+        return;
+      }
+      if (presenting) {
+        if (e.key === "Escape") setPresenting(false);
+        else if (["ArrowRight", "ArrowDown", "PageDown"].includes(e.key) || (e.key === " " && !e.shiftKey)) eng.next();
+        else if (["ArrowLeft", "ArrowUp", "PageUp"].includes(e.key) || e.key === " ") eng.prev();
+        else return;
+        e.preventDefault();
+        return;
+      }
+      if (doc?.format === "pdf" && eng.rotate && (e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "r") {
+        e.preventDefault();
+        if (!e.repeat) eng.rotate(e.shiftKey ? -1 : 1);
+        return;
+      }
       if (["ArrowRight", "PageDown"].includes(e.key) || (e.key === " " && !e.shiftKey && (doc?.format === "epub" || doc?.format === "cbz" || doc?.format === "pptx"))) {
         if (doc?.format === "pdf" && e.key === "ArrowRight" && useSettings.getState().values["reading.pdfLayout"] === "continuous") return;
         e.preventDefault();
@@ -431,33 +475,41 @@ export function ReaderPage() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [doc?.format, fullscreen, immersive, toggleFullscreen, set]);
+  }, [doc?.format, fullscreen, immersive, presenting, toggleFullscreen, set]);
 
-  useShortcut("readerLeftPanel", () => showLeft(!shownLeft), { allowInInputs: true });
-  useShortcut("readerRightPanel", () => showRight(!shownRight), { allowInInputs: true });
-  useShortcut("readerBookmark", () => void toggleBookmark(), { allowInInputs: true });
-  useShortcut("readerFullscreen", () => void toggleFullscreen(), { allowInInputs: true });
-  useShortcut("zoomIn", () => engine?.zoom?.(1), { allowInInputs: true });
-  useShortcut("zoomOut", () => engine?.zoom?.(-1), { allowInInputs: true });
+  const readerShortcut = (action: () => void) => (event: KeyboardEvent) => {
+    if (doc?.format !== "pdf" || !isTypingTarget(event)) action();
+  };
+  const shortcutOptions = { allowInInputs: doc?.format !== "pdf", enabled: !presenting };
+  useShortcut("readerLeftPanel", readerShortcut(() => showLeft(!shownLeft)), shortcutOptions);
+  useShortcut("readerRightPanel", readerShortcut(() => showRight(!shownRight)), shortcutOptions);
+  useShortcut("readerBookmark", readerShortcut(() => void toggleBookmark()), shortcutOptions);
+  useShortcut("readerFullscreen", readerShortcut(() => void toggleFullscreen()), shortcutOptions);
+  useShortcut("zoomIn", readerShortcut(() => engine?.zoom?.(1)), shortcutOptions);
+  useShortcut("zoomOut", readerShortcut(() => engine?.zoom?.(-1)), shortcutOptions);
   useEffect(() => {
-    if (doc?.format !== "pdf" || !engine) return;
+    if (doc?.format !== "pdf" || !engine || presenting) return;
     const onKey = (e: KeyboardEvent) => {
-      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || (e.key !== "0" && e.key !== "1")) return;
+      if (isTypingTarget(e) || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || (e.key !== "0" && e.key !== "1")) return;
       e.preventDefault();
       const zoom: ZoomMode = e.key === "0" ? "fit-width" : 1;
       window.dispatchEvent(new CustomEvent("bookshelf:set-pdf-zoom", { detail: zoom }));
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [doc?.format, engine]);
+  }, [doc?.format, engine, presenting]);
   useShortcut(
     "readerFind",
-    () => {
+    (e) => {
+      if (doc?.format === "pdf") {
+        if (!isTypingTarget(e)) engine?.find?.();
+        return;
+      }
       showLeft(true);
       setLeftTab("search");
       setTimeout(() => window.dispatchEvent(new Event("bookshelf:focus-find")), 50);
     },
-    { allowInInputs: true },
+    { allowInInputs: doc?.format !== "pdf", enabled: !presenting },
   );
 
   const addNoteForHighlight = async (highlightId: string) => {
@@ -481,6 +533,8 @@ export function ReaderPage() {
   };
   useBackHandler(true, back, BackPriority.reader);
   useBackHandler(immersive, () => setImmersive(false), BackPriority.immersive);
+  useBackHandler(!!engine?.history?.back && !presenting, () => engine?.history?.back?.(), BackPriority.immersive + 0.5);
+  useBackHandler(presenting, () => setPresenting(false), BackPriority.readerPanel);
 
   if (error) return <div className="h-full"><EngineError message={error} /></div>;
   if (!doc || doc.id !== id || (initial === undefined && !doc.missing)) return <div className="h-full bg-bg"><EngineLoading /></div>;
@@ -512,14 +566,27 @@ export function ReaderPage() {
     action();
   };
   const openFind = () => {
+    if (doc.format === "pdf") {
+      engine?.find?.();
+      return;
+    }
     showLeft(true);
     setLeftTab("search");
+  };
+  const startPresentation = () => {
+    setDesktopDisplay(false);
+    setMenu(null);
+    setPhonePanel(null);
+    set({ selection: null, activeHighlight: null });
+    engine?.clearSelection?.();
+    setPresenting(true);
   };
 
   return (
     <div className={cn("flex h-full flex-col bg-bg", phoneChrome)} style={readingStyle} onMouseMove={(e) => fullscreen && setChromeHidden(e.clientY > 70)}>
-      <header className={cn("z-20 flex min-h-12 shrink-0 items-center gap-1 border-b border-border bg-bg px-2 pt-safe-t transition-[transform,opacity] max-md:motion-reduce:transition-none", phoneChrome, immersive && "hidden", fullscreen && "absolute inset-x-0 top-0 shadow-md", fullscreen && chromeHidden && "pointer-events-none -translate-y-full opacity-0")}>
+      <header className={cn("z-20 flex min-h-12 shrink-0 items-center gap-1 border-b border-border bg-bg px-2 pt-safe-t transition-[transform,opacity] max-md:motion-reduce:transition-none", phoneChrome, (immersive || presenting) && "hidden", fullscreen && "absolute inset-x-0 top-0 shadow-md", fullscreen && chromeHidden && "pointer-events-none -translate-y-full opacity-0")}>
         <IconButton label="Back" onClick={back}><ArrowLeft /></IconButton>
+        {doc.format === "pdf" && <PdfHistoryControls history={engine?.history} />}
         {!phone && <IconButton data-tour="reader-contents" label="Contents & bookmarks" shortcut="Ctrl+[" active={leftOpen} onClick={() => showLeft(!shownLeft)}><PanelLeft /></IconButton>}
         <div className="mx-2 min-w-0 flex-1">
           <div className="truncate text-[13px] font-semibold leading-tight">{doc.title}</div>
@@ -534,11 +601,12 @@ export function ReaderPage() {
               <IconButton label="Next" onClick={() => engine?.next()}><ChevronRight /></IconButton>
               <IconButton label="Find in document" shortcut="Ctrl+F" onClick={openFind}><Search /></IconButton>
             </span>
-            <ResponsivePopover title="Display settings" trigger={<Button data-tour="reader-display" variant="ghost" size="icon" aria-label="Display settings"><Type /></Button>} align="end" className="p-4">
-              <TypographyPopover format={doc.format} />
+            <ResponsivePopover open={desktopDisplay} onOpenChange={setDesktopDisplay} title="Display settings" trigger={<Button data-tour="reader-display" variant="ghost" size="icon" aria-label="Display settings"><Type /></Button>} align="end" className="p-4">
+              <TypographyPopover format={doc.format} onPresent={startPresentation} />
             </ResponsivePopover>
           </>
         )}
+        {phone && doc.format === "pdf" && <IconButton label="Find in PDF" onClick={openFind}><Search /></IconButton>}
         <IconButton label={currentBookmark ? "Remove bookmark" : "Bookmark this page"} shortcut="Ctrl+D" onClick={toggleBookmark} active={!!currentBookmark}>
           {currentBookmark ? <BookmarkCheck className="text-accent" /> : <Bookmark />}
         </IconButton>
@@ -552,7 +620,7 @@ export function ReaderPage() {
             {menu === "display" ? (
               <>
                 <ReaderMenuRow icon={ArrowLeft} onClick={() => setMenu("actions")}>Reader controls</ReaderMenuRow>
-                <TypographyPopover format={doc.format} />
+                <TypographyPopover format={doc.format} onPresent={startPresentation} />
               </>
             ) : (
               <>
@@ -582,30 +650,32 @@ export function ReaderPage() {
       </header>
 
       <div className="relative flex min-h-0 flex-1">
-        <SidePanel side="left" open={shownLeft && !fullscreen && !immersive} onClose={() => showLeft(false)} storageKey="bookshelf.reader.leftWidth">
-          <LeftPanel tab={leftTab} setTab={setLeftTab} />
+        <SidePanel side="left" open={shownLeft && !fullscreen && !immersive && !presenting} onClose={() => showLeft(false)} storageKey="bookshelf.reader.leftWidth">
+          <LeftPanel tab={leftTab} setTab={setLeftTab} onPickSearchResult={() => { if (phone) showLeft(false); }} />
         </SidePanel>
         <main ref={surface} data-tour="reader-surface" className="relative min-w-0 flex-1">
           <Suspense fallback={<EngineLoading />}>
-            <Engine key={doc.id} doc={doc} initial={initial ?? null} />
+            {doc.format === "pdf" ? <PdfEngine key={doc.id} doc={doc} initial={initial ?? null} presenting={presenting} /> : <Engine key={doc.id} doc={doc} initial={initial ?? null} />}
           </Suspense>
-          {!immersive && <PageScrubber key={doc.id} />}
+          {!immersive && !presenting && <PageScrubber key={doc.id} />}
         </main>
-        <SidePanel side="right" open={shownRight && !fullscreen && !immersive} onClose={() => showRight(false)} storageKey="bookshelf.reader.rightWidth">
+        <SidePanel side="right" open={shownRight && !fullscreen && !immersive && !presenting} onClose={() => showRight(false)} storageKey="bookshelf.reader.rightWidth">
           <RightPanel tab={rightTab} setTab={setRightTab} openNoteId={openNoteId} setOpenNoteId={setOpenNoteId} />
         </SidePanel>
       </div>
 
-      <footer className={cn("flex min-h-7 shrink-0 items-center gap-3 border-t border-border bg-bg px-4 pb-safe-b text-[11px] tabular-nums text-subtle", phoneChrome, (fullscreen || immersive) && "hidden")}>
-        <span>{location?.page && location.total && doc.format !== "epub" ? `${location.page} / ${location.total}` : location?.label}</span>
+      <footer className={cn("flex min-h-7 shrink-0 items-center gap-3 border-t border-border bg-bg px-4 pb-safe-b text-[11px] tabular-nums text-subtle", phoneChrome, (fullscreen || immersive || presenting) && "hidden")}>
+        {doc.format === "pdf" && engine && location?.page && location.total ? (
+          <PdfPageBox page={location.page} total={location.total} jump={(page) => engine.goTo(String(page))} />
+        ) : <span>{location?.page && location.total && doc.format !== "epub" ? `${location.page} / ${location.total}` : location?.label}</span>}
         <div className="h-1 flex-1 overflow-hidden rounded-full bg-border/70">
           <div className="h-full bg-accent transition-[width] max-md:motion-reduce:transition-none" style={{ width: `${progress * 100}%` }} />
         </div>
         <Tooltip content="Overall progress" side="top"><span>{Math.round(progress * 100)}%</span></Tooltip>
       </footer>
 
-      <SelectionPopover />
-      <HighlightPopover onAddNote={addNoteForHighlight} />
+      {!presenting && <SelectionPopover />}
+      {!presenting && <HighlightPopover onAddNote={addNoteForHighlight} />}
     </div>
   );
 }

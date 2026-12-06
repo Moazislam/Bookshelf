@@ -219,7 +219,7 @@ function BookmarksTab() {
   );
 }
 
-function SearchTab() {
+function SearchTab({ onPickSearchResult }: { onPickSearchResult?: () => void }) {
   const doc = useReader((s) => s.doc)!;
   const engine = useReader((s) => s.engine);
   const findQuery = useReader((s) => s.findQuery);
@@ -237,15 +237,19 @@ function SearchTab() {
     window.addEventListener("bookshelf:focus-find", on);
     return () => window.removeEventListener("bookshelf:focus-find", on);
   }, []);
-  useEffect(() => setQ(findQuery), [findQuery]);
+  useEffect(() => {
+    if (doc.format !== "pdf") setQ(findQuery);
+  }, [doc.format, findQuery]);
   useEffect(() => {
     set({ findQuery: dq });
-    if (dq.length < 2) return setHits(null);
+    setHits(null);
+    if (dq.length < 2) return setLoading(false);
     let alive = true;
     setLoading(true);
     api
       .searchInDocument(doc.id, dq)
       .then((h) => alive && setHits(h))
+      .catch((error) => { if (alive) console.warn("Could not search the document index", error); })
       .finally(() => alive && setLoading(false));
     return () => {
       alive = false;
@@ -281,7 +285,12 @@ function SearchTab() {
         )}
         {sorted && sorted.length === 0 && !loading && <p className="px-3 py-6 text-center text-[13px] text-subtle">No matches for “{dq}”.</p>}
         {sorted?.map((h, i) => (
-          <button key={i} onClick={() => engine?.goTo(h.locator)} className="block w-full rounded-md px-2.5 py-2 text-left hover:bg-bg-subtle">
+          <button key={i} onClick={() => {
+            if (engine?.find && doc.format === "pdf") {
+              engine.find(dq, h.locator);
+              onPickSearchResult?.();
+            } else engine?.goTo(h.locator);
+          }} className="block w-full rounded-md px-2.5 py-2 text-left hover:bg-bg-subtle">
             <div className="mb-0.5 text-[11px] font-medium text-subtle">{h.label ?? (doc.format === "pdf" ? `Page ${h.locator}` : "Match")}</div>
             <div className="line-clamp-3 text-[13px] text-muted">
               {snippetParts(h.snippet).map((p, j) => (p.hit ? <mark key={j} className="rounded-sm bg-accent-soft px-0.5 text-fg">{p.text}</mark> : <span key={j}>{p.text}</span>))}
@@ -295,7 +304,7 @@ function SearchTab() {
 
 export type LeftTab = "contents" | "pages" | "bookmarks" | "search";
 
-export function LeftPanel({ tab, setTab }: { tab: LeftTab; setTab: (t: LeftTab) => void }) {
+export function LeftPanel({ tab, setTab, onPickSearchResult }: { tab: LeftTab; setTab: (t: LeftTab) => void; onPickSearchResult?: () => void }) {
   const doc = useReader((s) => s.doc)!;
   const toc = useReader((s) => s.toc);
   const bookmarks = useReader((s) => s.bookmarks);
@@ -330,7 +339,7 @@ export function LeftPanel({ tab, setTab }: { tab: LeftTab; setTab: (t: LeftTab) 
         </div>
       )}
       {current === "bookmarks" && <BookmarksTab />}
-      {current === "search" && <SearchTab />}
+      {current === "search" && <SearchTab onPickSearchResult={onPickSearchResult} />}
     </>
   );
 }
