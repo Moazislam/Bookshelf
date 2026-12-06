@@ -36,7 +36,9 @@ class MainActivity : TauriActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
     if (savedInstanceState == null) {
-      collectFiles(intent)
+      // Recents, and a launcher start after the app is updated, recreate the task with the
+      // intent that first opened it. Its URI grant died with the old process.
+      if ((intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0) collectFiles(intent, onlyReadable = true)
     } else {
       savedInstanceState.getBundle(PENDING_FILES)?.let { saved ->
         for (i in 0 until saved.size()) {
@@ -66,7 +68,14 @@ class MainActivity : TauriActivity() {
     window.decorView.post { systemBarAppearance?.let(::applyBarAppearance) }
   }
 
-  private fun collectFiles(intent: Intent) {
+  private fun canRead(uri: Uri): Boolean = try {
+    if (uri.scheme == ContentResolver.SCHEME_FILE) uri.path?.let { java.io.File(it).canRead() } == true
+    else contentResolver.openFileDescriptor(uri, "r")?.use { true } == true
+  } catch (_: Exception) {
+    false
+  }
+
+  private fun collectFiles(intent: Intent, onlyReadable: Boolean = false) {
     val action = intent.action
     if (action != Intent.ACTION_VIEW && action != Intent.ACTION_SEND && action != Intent.ACTION_SEND_MULTIPLE) return
     val uris = linkedSetOf<Uri>()
@@ -85,7 +94,6 @@ class MainActivity : TauriActivity() {
       for (i in 0 until clip.itemCount) clip.getItemAt(i).uri?.let(uris::add)
     }
     uris.removeAll { it.scheme != ContentResolver.SCHEME_CONTENT && it.scheme != ContentResolver.SCHEME_FILE }
-    if (uris.isEmpty()) return
 
     if ((intent.flags and Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION) != 0) {
       for (uri in uris) {
@@ -97,6 +105,8 @@ class MainActivity : TauriActivity() {
         }
       }
     }
+    if (onlyReadable) uris.removeAll { !canRead(it) }
+    if (uris.isEmpty()) return
     pendingFiles.add(uris.map(Uri::toString))
     notifyPendingFiles()
   }

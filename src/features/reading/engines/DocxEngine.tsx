@@ -4,7 +4,8 @@ import { renderAsync } from "docx-preview";
 import { toast } from "sonner";
 import { fileUrl } from "@/services/api";
 import type { Anchor, Document } from "@/types";
-import { locateQuote, quoteFrom, useReader, type ReaderEngine } from "../store";
+import { locateQuote, paintMark, quoteFrom, useReader, type ReaderEngine } from "../store";
+import { useTouchSelection } from "../useTouchSelection";
 import { EngineError, EngineLoading } from "./common";
 import { markFindMatches, offsetOf, pointFromOffset, wrapRange } from "./domText";
 
@@ -140,7 +141,8 @@ export function DocxEngine({ doc, initial }: { doc: Document; initial: string | 
       if (start < 0) continue;
       wrapRange(root, start, start + highlight.anchor.quote.exact.length, () => {
         const mark = document.createElement("mark");
-        mark.className = `bs-hl hl-${highlight.color}`;
+        mark.className = "bs-hl";
+        paintMark(mark, highlight.color);
         mark.dataset.id = highlight.id;
         return mark;
       });
@@ -273,6 +275,29 @@ export function DocxEngine({ doc, initial }: { doc: Document; initial: string | 
     };
   }, [view, set, initial]);
 
+  const captureSelection = (selection: Selection, root: HTMLElement) => {
+    if (!selection.rangeCount) return;
+    const range = selection.getRangeAt(0);
+    if (!root.contains(range.commonAncestorContainer)) return;
+    const text = range.toString().trim();
+    if (!text) return;
+    const start = offsetOf(root, range.startContainer, range.startOffset);
+    const end = offsetOf(root, range.endContainer, range.endOffset);
+    const rect = range.getBoundingClientRect();
+    set({
+      activeHighlight: null,
+      selection: {
+        text,
+        anchor: { kind: "text", start, end, quote: quoteFrom(root.textContent ?? "", start, end) },
+        locator: `c${start}`,
+        label: useReader.getState().location?.label ?? null,
+        sortKey: start,
+        rect: { x: rect.left, y: rect.top, w: rect.width, h: rect.height },
+      },
+    });
+  };
+  useTouchSelection(!!view, () => view?.root, captureSelection);
+
   const selectionTimer = useRef<number>(0);
   useEffect(() => () => window.clearTimeout(selectionTimer.current), []);
   const onPointerUp = (e: React.PointerEvent) => {
@@ -289,25 +314,7 @@ export function DocxEngine({ doc, initial }: { doc: Document; initial: string | 
         set({ selection: null, activeHighlight: id && rect ? { id, rect: { x: rect.left, y: rect.top, w: rect.width, h: rect.height } } : null });
         return;
       }
-      if (!selection.rangeCount) return;
-      const range = selection.getRangeAt(0);
-      if (!root.contains(range.commonAncestorContainer)) return;
-      const text = range.toString().trim();
-      if (!text) return;
-      const start = offsetOf(root, range.startContainer, range.startOffset);
-      const end = offsetOf(root, range.endContainer, range.endOffset);
-      const rect = range.getBoundingClientRect();
-      set({
-        activeHighlight: null,
-        selection: {
-          text,
-          anchor: { kind: "text", start, end, quote: quoteFrom(root.textContent ?? "", start, end) },
-          locator: `c${start}`,
-          label: useReader.getState().location?.label ?? null,
-          sortKey: start,
-          rect: { x: rect.left, y: rect.top, w: rect.width, h: rect.height },
-        },
-      });
+      captureSelection(selection, root);
     }, 0);
   };
 

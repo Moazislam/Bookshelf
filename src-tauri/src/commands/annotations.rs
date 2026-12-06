@@ -6,6 +6,16 @@ use tauri::State;
 
 const COLORS: &[&str] = &["yellow", "green", "blue", "purple", "red"];
 
+/// A named colour, or a custom one picked on the colour wheel as "#rrggbb" (stored lowercase).
+fn highlight_color(c: &str) -> AppResult<String> {
+    let custom = c.len() == 7 && c.starts_with('#') && c[1..].chars().all(|ch| ch.is_ascii_hexdigit());
+    if COLORS.contains(&c) || custom {
+        Ok(c.to_ascii_lowercase())
+    } else {
+        Err(AppError::Invalid("Unknown highlight colour".into()))
+    }
+}
+
 const HL_SELECT: &str = "SELECT h.id, h.document_id, d.title, d.format, h.locator, h.label, h.anchor, h.text,
     h.color, h.comment, h.sort_key, h.created_at, h.updated_at
     FROM highlights h JOIN documents d ON d.id = h.document_id";
@@ -53,9 +63,7 @@ pub fn list_highlights(state: State<AppState>, document_id: Option<String>) -> A
 
 #[tauri::command]
 pub fn create_highlight(state: State<AppState>, input: HighlightInput) -> AppResult<Highlight> {
-    if !COLORS.contains(&input.color.as_str()) {
-        return Err(AppError::Invalid("Unknown highlight colour".into()));
-    }
+    let color = highlight_color(&input.color)?;
     if input.text.trim().is_empty() {
         return Err(AppError::Invalid("Cannot highlight an empty selection".into()));
     }
@@ -72,7 +80,7 @@ pub fn create_highlight(state: State<AppState>, input: HighlightInput) -> AppRes
             input.label,
             serde_json::to_string(&input.anchor)?,
             input.text,
-            input.color,
+            color,
             input.comment.filter(|c| !c.trim().is_empty()),
             input.sort_key,
             now
@@ -85,9 +93,7 @@ pub fn create_highlight(state: State<AppState>, input: HighlightInput) -> AppRes
 pub fn update_highlight(state: State<AppState>, id: String, color: Option<String>, comment: Option<String>) -> AppResult<Highlight> {
     let conn = state.db.conn();
     if let Some(c) = &color {
-        if !COLORS.contains(&c.as_str()) {
-            return Err(AppError::Invalid("Unknown highlight colour".into()));
-        }
+        let c = highlight_color(c)?;
         conn.execute("UPDATE highlights SET color = ?1, updated_at = ?2 WHERE id = ?3", params![c, now_ms(), id])?;
     }
     if let Some(c) = comment {
@@ -243,4 +249,18 @@ pub fn update_note(state: State<AppState>, id: String, patch: NotePatch) -> AppR
 pub fn delete_note(state: State<AppState>, id: String) -> AppResult<()> {
     state.db.conn().execute("DELETE FROM notes WHERE id = ?1", [&id])?;
     Ok(())
+}
+
+#[cfg(test)]
+mod color_tests {
+    use super::highlight_color;
+
+    #[test]
+    fn accepts_named_and_hex_colours() {
+        assert_eq!(highlight_color("green").unwrap(), "green");
+        assert_eq!(highlight_color("#A1b2C3").unwrap(), "#a1b2c3");
+        for bad in ["", "pink", "#abc", "#abcdeg", "#abcdef0", "url(x)"] {
+            assert!(highlight_color(bad).is_err(), "{bad}");
+        }
+    }
 }

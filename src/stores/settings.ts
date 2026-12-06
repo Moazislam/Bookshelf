@@ -55,6 +55,8 @@ export interface Settings {
   "reading.autoHideChrome": boolean;
   "reading.keepScreenOn": boolean;
   "reading.volumeKeys": boolean;
+  /** Custom highlight colours from the colour wheel, most recent first. */
+  "reading.customHighlightColors": string[];
   "library.folder": string | null;
   "library.copyOnImport": boolean;
   "library.extractText": boolean;
@@ -121,6 +123,7 @@ export const DEFAULT_SETTINGS: Settings = {
   "reading.autoHideChrome": false,
   "reading.keepScreenOn": isMobile(),
   "reading.volumeKeys": false,
+  "reading.customHighlightColors": [],
   "library.folder": null,
   "library.copyOnImport": false,
   "library.extractText": true,

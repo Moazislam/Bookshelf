@@ -5,7 +5,7 @@ import { pdfjs, type PDFDocumentProxy, type PDFPageProxy } from "@/services/pdf"
 import { useLibrary } from "@/stores/library";
 import { cn } from "@/utils";
 import type { Highlight, OcrLine } from "@/types";
-import { useReader } from "../../store";
+import { hlClass, hlVars, useReader } from "../../store";
 import { PdfAnnotations } from "./PdfAnnotations";
 import type { PdfBitmapCache } from "./bitmapCache";
 import type { PdfFindMatch } from "./findMatches";
@@ -307,7 +307,7 @@ export const PdfPage = memo(function PdfPage({
   });
 
   const rects = useMemo(() => {
-    const out: { id: string; color: string; r: Rect }[] = [];
+    const out: { id: string; color: Highlight["color"]; r: Rect }[] = [];
     for (const h of highlights) {
       if (h.anchor.kind !== "pdf") continue;
       for (const r of h.anchor.rects as Rect[]) {
@@ -337,8 +337,8 @@ export const PdfPage = memo(function PdfPage({
           <div
             key={`${id}-${i}`}
             data-hl={id}
-            className={cn(`hl-${color}`, activeId === id && "active")}
-            style={{ left: `${r.x * 100}%`, top: `${r.y * 100}%`, width: `${r.w * 100}%`, height: `${r.h * 100}%`, pointerEvents: "none" }}
+            className={cn(hlClass(color), activeId === id && "active")}
+            style={{ ...hlVars(color), left: `${r.x * 100}%`, top: `${r.y * 100}%`, width: `${r.w * 100}%`, height: `${r.h * 100}%`, pointerEvents: "none" }}
           />
         ))}
       </div>

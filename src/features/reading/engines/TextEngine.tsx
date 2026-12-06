@@ -2,7 +2,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { marked } from "marked";
 import DOMPurify from "dompurify";
 import { api } from "@/services/api";
-import { useReader, locateQuote, quoteFrom } from "../store";
+import { useReader, locateQuote, paintMark, quoteFrom } from "../store";
+import { useTouchSelection } from "../useTouchSelection";
 import { EngineError, EngineLoading, FONT_STACKS, readingPalette, useTypography } from "./common";
 import type { Document } from "@/types";
 import { markFindMatches, offsetOf, pointFromOffset, wrapRange } from "./domText";
@@ -77,7 +78,8 @@ export function TextEngine({ doc, initial }: { doc: Document; initial: string | 
       }
       wrapRange(root, start, end, () => {
         const m = document.createElement("mark");
-        m.className = `bs-hl hl-${h.color}`;
+        m.className = "bs-hl";
+        paintMark(m, h.color);
         m.dataset.id = h.id;
         if (active?.id === h.id) m.style.outline = "2px solid var(--accent)";
         return m;
@@ -185,6 +187,31 @@ export function TextEngine({ doc, initial }: { doc: Document; initial: string | 
     });
   }, [source, set, scrollToOffset, resolve]);
 
+  const captureSelection = useCallback((sel: Selection, root: HTMLElement) => {
+    const range = sel.getRangeAt(0);
+    if (!root.contains(range.commonAncestorContainer)) return;
+    const raw = range.toString();
+    if (!raw.trim()) return;
+    const start = offsetOf(root, range.startContainer, range.startOffset);
+    const end = start + raw.length;
+    const full = root.textContent ?? "";
+    const b = range.getBoundingClientRect();
+    const heading = [...root.querySelectorAll("h1,h2,h3")].filter((h) => offsetOf(root, h, 0) <= start).pop()?.textContent ?? null;
+    set({
+      activeHighlight: null,
+      selection: {
+        text: raw.trim(),
+        anchor: { kind: "text", start, end, quote: quoteFrom(full, start, end) },
+        locator: `c${start}`,
+        label: heading,
+        sortKey: start,
+        rect: { x: b.left, y: b.top, w: b.width, h: b.height },
+      },
+    });
+  }, [set]);
+
+  useTouchSelection(true, () => contentRef.current, captureSelection);
+
   const onMouseUp = (e: React.MouseEvent) => {
     setTimeout(() => {
       const root = contentRef.current;
@@ -198,26 +225,7 @@ export function TextEngine({ doc, initial }: { doc: Document; initial: string | 
         } else set({ selection: null, activeHighlight: null });
         return;
       }
-      const range = sel.getRangeAt(0);
-      if (!root.contains(range.commonAncestorContainer)) return;
-      const raw = range.toString();
-      if (!raw.trim()) return;
-      const start = offsetOf(root, range.startContainer, range.startOffset);
-      const end = start + raw.length;
-      const full = root.textContent ?? "";
-      const b = range.getBoundingClientRect();
-      const heading = [...root.querySelectorAll("h1,h2,h3")].filter((h) => offsetOf(root, h, 0) <= start).pop()?.textContent ?? null;
-      set({
-        activeHighlight: null,
-        selection: {
-          text: raw.trim(),
-          anchor: { kind: "text", start, end, quote: quoteFrom(full, start, end) },
-          locator: `c${start}`,
-          label: heading,
-          sortKey: start,
-          rect: { x: b.left, y: b.top, w: b.width, h: b.height },
-        },
-      });
+      captureSelection(sel, root);
     }, 0);
   };
 

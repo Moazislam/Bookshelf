@@ -270,6 +270,8 @@
 .hl-blue   { --hl: var(--hl-blue); }
 .hl-purple { --hl: var(--hl-purple); }
 .hl-red    { --hl: var(--hl-red); }
+.hl-custom { --hl: color-mix(in srgb, var(--hl-custom) 45%, transparent); }
+.dark .hl-custom { --hl: color-mix(in srgb, var(--hl-custom) 32%, transparent); }
 
 /* Markdown / prose styling used by text reader and notes */
 .prose-reader { font-family: var(--font-reading); line-height: 1.75; }

@@ -9,7 +9,7 @@ import { useLibrary } from "@/stores/library";
 import { Button, EmptyState, Input, SegmentedControl, Select, Skeleton, Tooltip } from "@/components/ui";
 import { NoteEditor } from "@/components/notes/NoteEditor";
 import { TagPicker } from "@/components/library/TagPicker";
-import { HL_SWATCH } from "@/features/reading/store";
+import { HIGHLIGHT_COLORS, isCustomColor, swatchOf } from "@/features/reading/store";
 import { cn, formatDate, relativeTime } from "@/utils";
 import type { Highlight, HighlightColor, Note } from "@/types";
 import { highlightsToMarkdown, notesToMarkdown } from "@/features/annotations/export";
@@ -216,8 +216,8 @@ function HighlightsWorkspace() {
         </Select>
         <div className="flex items-center gap-1.5">
           <button onClick={() => setColor("")} className={cn("h-6 rounded-full px-2.5 text-[12px] font-medium", !color ? "bg-fg text-bg" : "text-muted hover:bg-bg-subtle")}>All</button>
-          {(Object.keys(HL_SWATCH) as HighlightColor[]).map((c) => (
-            <button key={c} onClick={() => setColor(c)} aria-label={c} className={cn("size-5 rounded-full border-2 border-bg", color === c && "ring-2 ring-fg/40")} style={{ background: HL_SWATCH[c] }} />
+          {[...HIGHLIGHT_COLORS, ...new Set((data ?? []).map((h) => h.color).filter(isCustomColor))].map((c) => (
+            <button key={c} onClick={() => setColor(c)} aria-label={c} className={cn("size-5 rounded-full border-2 border-bg", color === c && "ring-2 ring-fg/40")} style={{ background: swatchOf(c) }} />
           ))}
         </div>
         <Button className="h-8 md:ml-auto" disabled={!filtered.length} onClick={() => exportMarkdown("highlights.md", highlightsToMarkdown(filtered))}>
@@ -240,7 +240,7 @@ function HighlightsWorkspace() {
               <div className="space-y-2">
                 {items.map((h) => (
                   <button key={h.id} onClick={() => navigate(`/read/${h.documentId}?hl=${h.id}`)} className="flex w-full gap-3 rounded-lg border border-border bg-surface p-3.5 text-left shadow-sm transition-colors hover:border-border-strong">
-                    <span className="w-1 shrink-0 rounded-full" style={{ background: HL_SWATCH[h.color] }} />
+                    <span className="w-1 shrink-0 rounded-full" style={{ background: swatchOf(h.color) }} />
                     <span className="min-w-0 flex-1">
                       <span className="block font-reading text-[14px] leading-relaxed">{h.text}</span>
                       {h.comment && <span className="mt-2 flex items-start gap-1.5 text-[13px] text-muted"><MessageSquare className="mt-0.5 size-3.5 shrink-0" />{h.comment}</span>}

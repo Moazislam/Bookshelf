@@ -3,6 +3,7 @@ import { observeElementOffset, useVirtualizer } from "@tanstack/react-virtual";
 import { openPdf, type PDFDocumentProxy } from "@/services/pdf";
 import { isMobile } from "@/services/api";
 import { useReader, quoteFrom, type TocItem } from "../store";
+import { useTouchSelection } from "../useTouchSelection";
 import { useSettings } from "@/stores/settings";
 import { BackPriority, useBackHandler } from "@/hooks/useBackHandler";
 import { cn } from "@/utils";
@@ -675,6 +676,60 @@ export function PdfEngine({ doc, initial, presenting = false }: { doc: Document;
     return () => window.removeEventListener("bookshelf:set-pdf-zoom", on);
   }, [requestZoom]);
 
+  // A text selection inside the pages → pending highlight.
+  const captureSelection = useCallback((sel: Selection, root: HTMLElement) => {
+    const range = sel.getRangeAt(0);
+    const elementFor = (node: Node) => node instanceof Element ? node : node.parentElement;
+    if ([range.startContainer, range.endContainer].some((node) => elementFor(node)?.closest(".annotationLayer"))) return;
+    const text = sel.toString().replace(/\s+\n/g, "\n").trim();
+    if (!text) return;
+    const pages = [...root.querySelectorAll<HTMLElement>("[data-page]")].filter((el) => range.intersectsNode(el));
+    if (!pages.length) return;
+    const rects: Rect[] = [];
+    const clientRects = [...range.getClientRects()];
+    for (const el of pages) {
+      const page = Number(el.dataset.page);
+      const b = el.getBoundingClientRect();
+      for (const r of clientRects) {
+        if (r.width < 1 || r.height < 1 || (rotation % 180 ? r.width > b.width * 0.15 : r.height > b.height * 0.15)) continue;
+        const x1 = Math.max(r.left, b.left), y1 = Math.max(r.top, b.top);
+        const x2 = Math.min(r.right, b.right), y2 = Math.min(r.bottom, b.bottom);
+        if (x2 <= x1 || y2 <= y1) continue;
+        rects.push({ ...rotatePdfRect({ x: (x1 - b.left) / b.width, y: (y1 - b.top) / b.height, w: (x2 - x1) / b.width, h: (y2 - y1) / b.height }, -rotation), p: page });
+      }
+    }
+    if (!rects.length) return;
+    const firstPage = Math.min(...rects.map((rect) => rect.p ?? 1));
+    const layer = root.querySelector(`[data-page="${firstPage}"] .textLayer`);
+    let start = 0, pageText = "";
+    if (layer) {
+      const pre = document.createRange();
+      pre.setStart(layer, 0);
+      try {
+        pre.setEnd(range.startContainer, range.startOffset);
+        start = pre.toString().length;
+      } catch {
+        start = 0;
+      }
+      pageText = layer.textContent ?? "";
+    }
+    const merged = mergeRects(rects);
+    const bounds = range.getBoundingClientRect();
+    set({
+      activeHighlight: null,
+      selection: {
+        text,
+        anchor: { kind: "pdf", page: firstPage, rects: merged, quote: quoteFrom(pageText, start, start + text.length), start },
+        locator: String(firstPage),
+        label: `Page ${firstPage}`,
+        sortKey: firstPage + (merged[0]?.y ?? 0),
+        rect: { x: bounds.left, y: bounds.top, w: bounds.width, h: bounds.height },
+      },
+    });
+  }, [rotation, set]);
+
+  useTouchSelection(!presenting, () => scrollRef.current, captureSelection);
+
   // Selection → pending highlight; click on highlight → open its popover.
   const onMouseUp = useCallback(
     (e: React.MouseEvent) => {
@@ -698,57 +753,10 @@ export function PdfEngine({ doc, initial, presenting = false }: { doc: Document;
           } else set({ selection: null, activeHighlight: null });
           return;
         }
-        const range = sel.getRangeAt(0);
-        const elementFor = (node: Node) => node instanceof Element ? node : node.parentElement;
-        if ([range.startContainer, range.endContainer].some((node) => elementFor(node)?.closest(".annotationLayer"))) return;
-        const text = sel.toString().replace(/\s+\n/g, "\n").trim();
-        if (!text) return;
-        const pages = [...root.querySelectorAll<HTMLElement>("[data-page]")].filter((el) => range.intersectsNode(el));
-        if (!pages.length) return;
-        const rects: Rect[] = [];
-        const clientRects = [...range.getClientRects()];
-        for (const el of pages) {
-          const page = Number(el.dataset.page);
-          const b = el.getBoundingClientRect();
-          for (const r of clientRects) {
-            if (r.width < 1 || r.height < 1 || (rotation % 180 ? r.width > b.width * 0.15 : r.height > b.height * 0.15)) continue;
-            const x1 = Math.max(r.left, b.left), y1 = Math.max(r.top, b.top);
-            const x2 = Math.min(r.right, b.right), y2 = Math.min(r.bottom, b.bottom);
-            if (x2 <= x1 || y2 <= y1) continue;
-            rects.push({ ...rotatePdfRect({ x: (x1 - b.left) / b.width, y: (y1 - b.top) / b.height, w: (x2 - x1) / b.width, h: (y2 - y1) / b.height }, -rotation), p: page });
-          }
-        }
-        if (!rects.length) return;
-        const firstPage = Math.min(...rects.map((rect) => rect.p ?? 1));
-        const layer = root.querySelector(`[data-page="${firstPage}"] .textLayer`);
-        let start = 0, pageText = "";
-        if (layer) {
-          const pre = document.createRange();
-          pre.setStart(layer, 0);
-          try {
-            pre.setEnd(range.startContainer, range.startOffset);
-            start = pre.toString().length;
-          } catch {
-            start = 0;
-          }
-          pageText = layer.textContent ?? "";
-        }
-        const merged = mergeRects(rects);
-        const bounds = range.getBoundingClientRect();
-        set({
-          activeHighlight: null,
-          selection: {
-            text,
-            anchor: { kind: "pdf", page: firstPage, rects: merged, quote: quoteFrom(pageText, start, start + text.length), start },
-            locator: String(firstPage),
-            label: `Page ${firstPage}`,
-            sortKey: firstPage + (merged[0]?.y ?? 0),
-            rect: { x: bounds.left, y: bounds.top, w: bounds.width, h: bounds.height },
-          },
-        });
+        captureSelection(sel, root);
       }, 0);
     },
-    [presenting, rotation, set],
+    [presenting, rotation, set, captureSelection],
   );
 
   const onSize = useCallback((page: number, w: number, h: number) => {

@@ -6,6 +6,7 @@ import { BookOpen, ChartColumn, FileText, Highlighter, LayoutDashboard, Layers, 
 import { api } from "@/services/api";
 import { useUI } from "@/stores/ui";
 import { useLibrary } from "@/stores/library";
+import { swatchOf } from "@/features/reading/store";
 import { useDebouncedValue } from "@/hooks";
 import { BackPriority, useBackHandler } from "@/hooks/useBackHandler";
 import { cn, FORMAT_LABEL, snippetParts } from "@/utils";
@@ -208,7 +209,7 @@ export function SearchPalette() {
                   {results.highlights.map((h) => (
                     <Command.Item key={h.id} value={`hl-${h.id}`} onSelect={() => goBook(`/read/${h.documentId}?hl=${h.id}`, `hl-${h.id}`)} className={itemCls}>
                       <div className="flex shrink-0 gap-1">
-                        <span className={cn("mt-1 h-4 w-1 rounded-full", `hl-${h.color}`)} style={{ background: "var(--hl)" }} />
+                        <span className="mt-1 h-4 w-1 rounded-full" style={{ background: swatchOf(h.color) }} />
                         {byId[h.documentId] && <BookTransitionCover source={`search-hl-${h.id}`} doc={byId[h.documentId]} className={coverCls} small />}
                       </div>
                       <div className="min-w-0">

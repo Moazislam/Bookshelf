@@ -5,7 +5,9 @@ import { api, errorMessage } from "@/services/api";
 import { androidHaptic } from "@/services/androidSystem";
 import { BackPriority, useBackHandler } from "@/hooks/useBackHandler";
 import { useReducedMotion } from "@/hooks/useReducedMotion";
-import { useReader, HIGHLIGHT_COLORS, HL_SWATCH } from "./store";
+import { useReader, HIGHLIGHT_COLORS, isCustomColor, swatchOf } from "./store";
+import { ColorWheel } from "./ColorWheel";
+import { useSetting, useSettings } from "@/stores/settings";
 import { Button, Textarea, Tooltip } from "@/components/ui";
 import { Sheet, usePhoneLayout } from "@/components/ui/Sheet";
 import { cn } from "@/utils";
@@ -142,20 +144,48 @@ function useFloating(rect: { x: number; y: number; w: number; h: number } | unde
   return { ref, style: pos ? { left: pos.left, top: pos.top } : { left: -9999, top: -9999 } };
 }
 
-function ColorDots({ value, onPick }: { value?: HighlightColor; onPick: (c: HighlightColor) => void }) {
+const DOT = "size-10 shrink-0 rounded-full border-2 border-surface shadow-sm transition-shadow max-md:active:brightness-90 md:size-6";
+const RECENT_CUSTOM = 3;
+
+function ColorDots({ value, inline, action, onPick }: {
+  value?: HighlightColor;
+  inline?: boolean;
+  action?: string;
+  onPick: (c: HighlightColor) => void;
+}) {
+  const saved = useSetting("reading.customHighlightColors");
+  const [wheel, setWheel] = useState(false);
+  const recent = saved.filter(isCustomColor).slice(0, RECENT_CUSTOM);
+  const customs = value && isCustomColor(value) && !recent.includes(value) ? [value, ...recent] : recent;
+  const pickCustom = (color: `#${string}`) => {
+    setWheel(false);
+    useSettings.getState().set("reading.customHighlightColors", [color, ...recent.filter((c) => c !== color)].slice(0, RECENT_CUSTOM));
+    onPick(color);
+  };
   return (
-    <div className="flex items-center gap-1">
-      {HIGHLIGHT_COLORS.map((c) => (
-        <Tooltip key={c} content={c[0].toUpperCase() + c.slice(1)} side="top">
+    <div className="relative flex flex-wrap items-center justify-center gap-1">
+      {[...HIGHLIGHT_COLORS, ...customs].map((c) => (
+        <Tooltip key={c} content={isCustomColor(c) ? c : c[0].toUpperCase() + c.slice(1)} side="top">
           <button
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => onPick(c)}
             aria-label={`Highlight ${c}`}
-            className={cn("size-10 shrink-0 rounded-full border-2 border-surface shadow-sm transition-shadow max-md:active:brightness-90 md:size-6", value === c && "ring-2 ring-fg/50")}
-            style={{ background: HL_SWATCH[c] }}
+            className={cn(DOT, value === c && "ring-2 ring-fg/50")}
+            style={{ background: swatchOf(c) }}
           />
         </Tooltip>
       ))}
+      <Tooltip content="More colours" side="top">
+        <button
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => setWheel((open) => !open)}
+          aria-label="More colours"
+          aria-expanded={wheel}
+          className={cn(DOT, wheel && "ring-2 ring-fg/50")}
+          style={{ background: "radial-gradient(closest-side, #fff 15%, transparent), conic-gradient(from 90deg, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00)" }}
+        />
+      </Tooltip>
+      {wheel && <ColorWheel initial={customs[0] ?? "#f28c28"} inline={inline} action={action} onPick={pickCustom} onClose={() => setWheel(false)} />}
     </div>
   );
 }
@@ -277,8 +307,9 @@ export function HighlightPopover({ onAddNote }: { onAddNote: (highlightId: strin
 
   const controls = (
     <>
-      <div className="flex flex-wrap items-center justify-between gap-y-1">
-        <ColorDots value={h.color} onPick={(c) => update(c)} />
+      {/* pt-1: the phone sheet scrolls, so it would clip the selected dot's ring. */}
+      <div className="flex flex-wrap items-center justify-between gap-y-1 pt-1">
+        <ColorDots value={h.color} inline={phone} action="Apply" onPick={(c) => update(c)} />
         <div className="flex">
           <Tooltip content="Add a note" side="top">
             <Button variant="ghost" size="icon-sm" onClick={() => onAddNote(h.id)} aria-label="Add a note"><StickyNote /></Button>

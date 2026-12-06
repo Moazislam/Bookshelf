@@ -3,7 +3,7 @@ import { BookmarkPlus, ChevronDown, Pencil, Plus, ScanText, Search, StickyNote, 
 import { toast } from "sonner";
 import { api, errorMessage } from "@/services/api";
 import { needsOcr, useOcr } from "@/services/ocr";
-import { useReader, HL_SWATCH, type TocItem } from "./store";
+import { useReader, HIGHLIGHT_COLORS, isCustomColor, swatchOf, type TocItem } from "./store";
 import { jumpToHighlight } from "./AnnotationPopovers";
 import { PdfThumbnails } from "./engines/PdfEngine";
 import { ComicThumbnails } from "./engines/ComicEngine";
@@ -407,8 +407,8 @@ function HighlightsTab() {
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex items-center gap-1.5 px-3 py-2.5">
         <button onClick={() => setFilter("all")} className={cn("h-6 rounded-full px-2.5 text-[12px] font-medium", filter === "all" ? "bg-fg text-bg" : "text-muted hover:bg-bg-subtle")}>All</button>
-        {(Object.keys(HL_SWATCH) as HighlightColor[]).map((c) => (
-          <button key={c} onClick={() => setFilter(c)} aria-label={`Show ${c}`} className={cn("size-5 rounded-full border-2 border-sidebar", filter === c && "ring-2 ring-fg/40")} style={{ background: HL_SWATCH[c] }} />
+        {[...HIGHLIGHT_COLORS, ...new Set(highlights.map((h) => h.color).filter(isCustomColor))].map((c) => (
+          <button key={c} onClick={() => setFilter(c)} aria-label={`Show ${c}`} className={cn("size-5 rounded-full border-2 border-sidebar", filter === c && "ring-2 ring-fg/40")} style={{ background: swatchOf(c) }} />
         ))}
       </div>
       {shown.length === 0 ? (
@@ -421,7 +421,7 @@ function HighlightsTab() {
                 onClick={() => jumpToHighlight(h)}
                 className="group flex w-full gap-2.5 rounded-md px-2.5 py-2 text-left hover:bg-bg-subtle"
               >
-                <span className="mt-0.5 w-[3px] shrink-0 self-stretch rounded-full" style={{ background: HL_SWATCH[h.color] }} />
+                <span className="mt-0.5 w-[3px] shrink-0 self-stretch rounded-full" style={{ background: swatchOf(h.color) }} />
                 <span className="min-w-0 flex-1">
                   <span className="line-clamp-4 font-reading text-[13px] leading-relaxed text-fg">{h.text}</span>
                   {h.comment && <span className="mt-1.5 block rounded-md bg-surface px-2 py-1.5 text-[12px] text-muted ring-1 ring-border">{h.comment}</span>}

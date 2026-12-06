@@ -99,7 +99,8 @@ function Appearance() {
         </div>
       </div>
       <Row label="Accent colour">
-        <div className="flex gap-2">
+        {/* p-1 keeps the selected ring and its offset inside the scrolling row. */}
+        <div className="flex gap-2 p-1">
           {ACCENTS.map((a) => (
             <button key={a.id} title={a.label} aria-label={a.label} onClick={() => set("appearance.accent", a.id)} className={cn("grid size-7 place-items-center rounded-full ring-offset-2 ring-offset-surface", v["appearance.accent"] === a.id && "ring-2 ring-fg/40")} style={{ background: a.color }}>
               {v["appearance.accent"] === a.id && <Check className="size-3.5 text-white" />}

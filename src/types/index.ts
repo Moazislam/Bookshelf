@@ -1,6 +1,8 @@
 export type DocFormat = "pdf" | "epub" | "txt" | "md" | "cbz" | "docx" | "pptx";
 export type ReadingStatus = "unread" | "reading" | "completed" | "on_hold" | "abandoned";
-export type HighlightColor = "yellow" | "green" | "blue" | "purple" | "red";
+export type NamedHighlightColor = "yellow" | "green" | "blue" | "purple" | "red";
+/** A named colour, or a custom one picked on the colour wheel as "#rrggbb". */
+export type HighlightColor = NamedHighlightColor | `#${string}`;
 
 export interface Document {
   id: string;

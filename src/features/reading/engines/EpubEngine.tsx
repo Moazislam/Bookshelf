@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import ePub, { type Book, type Rendition, type Contents } from "epubjs";
 import { api, fileUrl } from "@/services/api";
-import { useReader, HL_SWATCH, type TocItem } from "../store";
+import { useReader, swatchOf, type TocItem } from "../store";
 import { useSettings } from "@/stores/settings";
 import { EngineError, EngineLoading, FONT_STACKS, readingPalette, useTypography } from "./common";
-import type { Document, Highlight } from "@/types";
+import type { Document } from "@/types";
 
 interface NavItem {
   href: string;
@@ -243,7 +243,7 @@ export function EpubEngine({ doc, initial }: { doc: Document; initial: string | 
           useReader.getState().set({ activeHighlight: { id: h.id, rect: { x: b.left, y: b.top, w: b.width, h: b.height } }, selection: null });
         },
         "bs-hl",
-        { fill: HL_SWATCH[h.color as Highlight["color"]], "fill-opacity": "0.38", "mix-blend-mode": "multiply" },
+        { fill: swatchOf(h.color), "fill-opacity": "0.38", "mix-blend-mode": "multiply" },
       );
       drawn.current.set(h.id, `${h.color}|${cfi}`);
     }

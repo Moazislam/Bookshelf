@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import type { Anchor, Bookmark, Document, Highlight, HighlightColor } from "@/types";
+import type { Anchor, Bookmark, Document, Highlight, HighlightColor, NamedHighlightColor } from "@/types";
 import type { PDFDocumentProxy } from "@/services/pdf";
 
 export interface TocItem {
@@ -77,16 +77,40 @@ export const useReader = create<ReaderState>((set) => ({
   set: (p) => set(p),
 }));
 
-export const HIGHLIGHT_COLORS: HighlightColor[] = ["yellow", "green", "blue", "purple", "red"];
+export const HIGHLIGHT_COLORS: NamedHighlightColor[] = ["yellow", "green", "blue", "purple", "red"];
 
 /** Solid swatch colours for UI chips (overlay colours live in CSS variables). */
-export const HL_SWATCH: Record<HighlightColor, string> = {
+export const HL_SWATCH: Record<NamedHighlightColor, string> = {
   yellow: "#f2c94c",
   green: "#6fbf73",
   blue: "#5b9bd5",
   purple: "#a77bd6",
   red: "#e06c6c",
 };
+
+export function isCustomColor(color: string): color is `#${string}` {
+  return /^#[0-9a-f]{6}$/i.test(color);
+}
+
+/** Solid colour for a chip or swatch. */
+export function swatchOf(color: HighlightColor): string {
+  return isCustomColor(color) ? color : HL_SWATCH[color] ?? HL_SWATCH.yellow;
+}
+
+/** Class that sets `--hl` on a highlight overlay; a custom colour also needs `hlVars`. */
+export function hlClass(color: HighlightColor): string {
+  return isCustomColor(color) ? "hl-custom" : `hl-${color}`;
+}
+
+export function hlVars(color: HighlightColor): Record<string, string> | undefined {
+  return isCustomColor(color) ? { "--hl-custom": color } : undefined;
+}
+
+/** Applies a highlight colour to a mark the reader drew itself. */
+export function paintMark(mark: HTMLElement, color: HighlightColor) {
+  mark.classList.add(hlClass(color));
+  if (isCustomColor(color)) mark.style.setProperty("--hl-custom", color);
+}
 
 export function quoteFrom(full: string, start: number, end: number) {
   return { exact: full.slice(start, end), prefix: full.slice(Math.max(0, start - 32), start), suffix: full.slice(end, end + 32) };
