@@ -1,0 +1,16 @@
+[package]
+name = "dictpack"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Builds BookShelf's offline dictionary packs from Kaikki's Wiktionary extract"
+
+# Standalone: never part of the app's build.
+[workspace]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rusqlite = { version = "0.37", features = ["bundled"] }
+flate2 = "1"
+sha2 = "0.10"

@@ -1,0 +1,94 @@
+name: Dictionary packs
+
+# Builds the offline dictionary packs (English, German, French and Arabic headwords; English
+# glosses) from Kaikki's raw English Wiktionary extract. Manual only, and never creates a release:
+# the packs and manifest.json are uploaded as a workflow artifact for review.
+#
+# Kaikki's URL always serves the latest snapshot. The download is streamed into the builder and
+# hashed on the way, and manifest.json records that hash. To build from exact bytes, pass their
+# SHA-256: a mismatch then fails the run before anything is uploaded.
+on:
+  workflow_dispatch:
+    inputs:
+      source_sha256:
+        description: "Optional SHA-256 of raw-wiktextract-data.jsonl.gz (64 lowercase hex characters)"
+        required: false
+        default: ""
+        type: string
+
+concurrency:
+  group: dictpacks
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build dictionary packs
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    env:
+      SOURCE_URL: https://kaikki.org/dictionary/raw-wiktextract-data.jsonl.gz
+      EXPECTED_SHA256: ${{ inputs.source_sha256 }}
+    steps:
+      - name: Check the pinned hash
+        run: |
+          if [ -n "$EXPECTED_SHA256" ] && ! [[ "$EXPECTED_SHA256" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error::source_sha256 must be 64 lowercase hex characters"
+            exit 1
+          fi
+
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ./tools/dictpack -> target
+
+      - name: Test the builder
+        working-directory: tools/dictpack
+        run: cargo test --release
+
+      - name: Build the builder
+        working-directory: tools/dictpack
+        run: cargo build --release
+
+      - name: Download, hash and build packs
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          # tee copies the download to a FIFO that sha256sum reads, so the bytes the builder
+          # parses are exactly the bytes that get hashed. No copy of the 3 GB file hits the disk.
+          mkfifo "$RUNNER_TEMP/source.fifo"
+          sha256sum < "$RUNNER_TEMP/source.fifo" | cut -d' ' -f1 > "$RUNNER_TEMP/source.sha256" &
+          hash_pid=$!
+          curl -fsSL --retry 3 --retry-delay 10 "$SOURCE_URL" \
+            | tee "$RUNNER_TEMP/source.fifo" \
+            | tools/dictpack/target/release/dictpack --input - --gz --out out --source-url "$SOURCE_URL" \
+                --skip-pos name
+          wait "$hash_pid"
+          actual=$(cat "$RUNNER_TEMP/source.sha256")
+          echo "Downloaded SHA-256: $actual"
+          if [ -n "$EXPECTED_SHA256" ] && [ "$actual" != "$EXPECTED_SHA256" ]; then
+            echo "::error::Source hash mismatch: expected $EXPECTED_SHA256, got $actual. Kaikki has probably published a new snapshot; re-run with its hash."
+            exit 1
+          fi
+          # The builder hashes its own input too; both must agree.
+          recorded=$(jq -r .source.sha256 out/manifest.json)
+          if [ "$recorded" != "$actual" ]; then
+            echo "::error::manifest.json records $recorded but the download hashed to $actual"
+            exit 1
+          fi
+          echo "Source SHA-256: $actual" >> "$GITHUB_STEP_SUMMARY"
+          ls -l out
+
+      - name: Upload packs
+        uses: actions/upload-artifact@v4
+        with:
+          name: dictpacks-${{ github.run_number }}
+          if-no-files-found: error
+          # The packs are already gzipped.
+          compression-level: 0
+          path: |
+            out/*.sqlite.gz
+            out/manifest.json
