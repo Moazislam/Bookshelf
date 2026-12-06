@@ -37,6 +37,10 @@ export interface ReaderEngine {
   zoom?: (dir: 1 | -1 | 0) => void;
   /** Jump to a 1-based page (or EPUB location) as reported in `location.page`. Enables the page scrubber. */
   goToPage?: (page: number) => void;
+  find?: (query?: string, locator?: string) => void;
+  history?: { back?: () => void; forward?: () => void };
+  rotate?: (direction: 1 | -1) => void;
+  print?: () => void;
   /** Current position as a bookmark locator + label. */
   bookmarkTarget: () => { locator: string; label: string; sortKey: number } | null;
 }

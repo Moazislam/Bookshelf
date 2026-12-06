@@ -74,6 +74,12 @@ function hasSelection() {
   return !!selection && !selection.isCollapsed;
 }
 
+function zoomTapPage(event: Event) {
+  const target = event.target;
+  if (!(target instanceof Element) || target.closest("[data-pdf-annotation-action]")) return null;
+  return target.closest("[data-page]");
+}
+
 function pageAt(content: HTMLDivElement, x: number, y: number): HTMLElement | null {
   const exact = document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-page]");
   if (exact && content.contains(exact)) return exact;
@@ -308,7 +314,7 @@ export function usePdfZoom(options: Options) {
         state.pinchDistance = Math.max(geometry.distance, 1);
         state.pinchScale = active.nextScale;
       } else if (event.touches.length === 1 && !state.suppressTap) {
-        const page = (event.target as Element | null)?.closest?.("[data-page]");
+        const page = zoomTapPage(event);
         state.tapStart = page && !hasSelection() ? { point: touchPoint(event.touches[0]), time: performance.now(), page } : null;
       }
     };
@@ -382,7 +388,7 @@ export function usePdfZoom(options: Options) {
       state.selectedAtMouseDown = (event.detail > 1 && state.selectedAtMouseDown) || hasSelection();
     };
     const onDoubleClick = (event: MouseEvent) => {
-      const page = (event.target as Element | null)?.closest?.("[data-page]");
+      const page = zoomTapPage(event);
       if (!page || performance.now() - state.touchZoomTime <= TAP_INTERVAL || state.selectedAtMouseDown || hasSelection()) return;
       event.preventDefault();
       toggle({ x: event.clientX, y: event.clientY });

@@ -3,10 +3,14 @@ import { isMobile } from "@/services/api";
 import { pdfjs, type PDFDocumentProxy, type PDFPageProxy } from "@/services/pdf";
 import { cn } from "@/utils";
 import type { Highlight } from "@/types";
+import { PdfAnnotations } from "./PdfAnnotations";
 import type { PdfBitmapCache } from "./bitmapCache";
+import type { PdfFindMatch } from "./findMatches";
 import { bitmapDimension, cappedOutputScale, releaseCanvas, renderCanvas, type PdfPageColors } from "./pageRendering";
 import type { PdfRenderQueue, PdfRenderTicket } from "./renderQueue";
+import { normalizePdfRotation, rotatePdfRect, type PdfPoint } from "./rotation";
 import { usePdfDetail } from "./usePdfDetail";
+import { usePdfFindHighlights } from "./usePdfFindHighlights";
 
 const OVERSCAN_PRIORITY = 20;
 const FADE_MS = 120;
@@ -20,11 +24,15 @@ interface PdfPageProps {
   dpr: number;
   baseW: number;
   baseH: number;
+  rotation: number;
   highlights: Highlight[];
   activeId: string | null;
   invert: boolean;
-  find: string;
+  findMatches?: readonly PdfFindMatch[];
+  activeFindMatch?: PdfFindMatch;
   onSize: (page: number, w: number, h: number) => void;
+  onAnnotationNavigate: (page: number, position?: PdfPoint) => void;
+  onAnnotationHistory?: (direction: -1 | 1) => void;
   queue: PdfRenderQueue;
   cache: PdfBitmapCache;
   scrollRef: RefObject<HTMLDivElement | null>;
@@ -38,20 +46,12 @@ interface DisplayedBitmap {
   cache: PdfBitmapCache;
   cacheKey: string;
   sharpKey?: string;
-}
-
-function markSearchMatches(container: HTMLElement, query: string) {
-  container.querySelectorAll(".pdf-find").forEach((span) => span.classList.remove("pdf-find"));
-  const words = query.trim().toLowerCase().split(/\s+/).filter((word) => word.length > 1);
-  if (!words.length) return;
-  container.querySelectorAll("span").forEach((span) => {
-    const text = span.textContent?.toLowerCase() ?? "";
-    if (words.some((word) => text.includes(word))) span.classList.add("pdf-find");
-  });
+  rotation: number;
 }
 
 export const PdfPage = memo(function PdfPage({
-  pdf, page, scale, dpr, baseW, baseH, highlights, activeId, invert, find, onSize,
+  pdf, page, scale, dpr, baseW, baseH, rotation, highlights, activeId, invert, findMatches, activeFindMatch, onSize,
+  onAnnotationNavigate, onAnnotationHistory,
   queue, cache, scrollRef, priority, pageColors, previewing = false,
 }: PdfPageProps) {
   const pageRef = useRef<HTMLDivElement>(null);
@@ -60,7 +60,8 @@ export const PdfPage = memo(function PdfPage({
   const detailCanvas = useRef<HTMLCanvasElement>(null);
   const textRef = useRef<HTMLDivElement>(null);
   const textLayer = useRef<{ page: PDFPageProxy; layer: pdfjs.TextLayer } | null>(null);
-  const current = useRef({ scale, baseW, baseH, find });
+  const current = useRef({ scale, baseW, baseH, rotation });
+  const [readyText, setReadyText] = useState<{ pdf: PDFDocumentProxy; page: number; divs: HTMLElement[] }>();
   const front = useRef<DisplayedBitmap | null>(null);
   const fade = useRef<{ oldCanvas: HTMLCanvasElement; animation: Animation } | null>(null);
   const ticket = useRef<PdfRenderTicket | null>(null);
@@ -74,7 +75,7 @@ export const PdfPage = memo(function PdfPage({
   const background = pageColors?.background;
   const foreground = pageColors?.foreground;
   const colors = useMemo(() => background && foreground ? { background, foreground } : undefined, [background, foreground]);
-  const cacheKey = JSON.stringify([page, colors]);
+  const cacheKey = JSON.stringify([page, colors, rotation]);
   const w = baseW * scale;
   const h = baseH * scale;
   const requestedDensity = scale * dpr;
@@ -115,9 +116,15 @@ export const PdfPage = memo(function PdfPage({
       finishFade();
       return front.current?.canvas === first ? second : first;
     };
+    if (front.current && front.current.rotation !== rotation) {
+      // The old bitmap has a different orientation and would stretch into the new page box.
+      finishFade();
+      releaseCanvas(front.current.canvas);
+      front.current = null;
+    }
     const show = (canvas: HTMLCanvasElement, key?: string) => {
       const old = front.current?.canvas;
-      front.current = { canvas, cache, cacheKey, sharpKey: key };
+      front.current = { canvas, cache, cacheKey, sharpKey: key, rotation };
       setDisplayed((current) => current?.cache === cache && current.key === cacheKey ? current : { cache, key: cacheKey });
       canvas.style.zIndex = "1";
       canvas.style.opacity = "1";
@@ -157,7 +164,7 @@ export const PdfPage = memo(function PdfPage({
     ticket.current = queue.enqueue(first, priorityRef.current ?? OVERSCAN_PRIORITY, async (signal) => {
       const proxy = await pdf.getPage(page);
       if (signal.aborted) return;
-      const viewport = proxy.getViewport({ scale: 1 });
+      const viewport = proxy.getViewport({ scale: 1, rotation: normalizePdfRotation(proxy.rotate + rotation) });
       const outputScale = cappedOutputScale(viewport.width, viewport.height, baseDensity, baseBudget, baseSide);
       const previewScale = cappedOutputScale(viewport.width, viewport.height, 1, mobile ? 550_000 : 1_500_000, 2048);
       const draw = async (output: number, sharp: boolean) => {
@@ -197,20 +204,16 @@ export const PdfPage = memo(function PdfPage({
       ticket.current?.cancel();
       ticket.current = null;
     };
-  }, [pdf, page, queue, cache, cacheKey, sharpKey, colors, mobile, baseDensity, baseBudget, baseSide, needsDetail, overscan, requestable]);
+  }, [pdf, page, queue, cache, cacheKey, sharpKey, rotation, colors, mobile, baseDensity, baseBudget, baseSide, needsDetail, overscan, requestable]);
 
   useLayoutEffect(() => {
-    current.current = { scale, baseW, baseH, find };
-  }, [scale, baseW, baseH, find]);
+    current.current = { scale, baseW, baseH, rotation };
+  }, [scale, baseW, baseH, rotation]);
 
   useLayoutEffect(() => {
     const mounted = textLayer.current;
-    mounted?.layer.update({ viewport: mounted.page.getViewport({ scale }) });
-  }, [scale, dpr]);
-
-  useLayoutEffect(() => {
-    if (textRef.current) markSearchMatches(textRef.current, find);
-  }, [find]);
+    mounted?.layer.update({ viewport: mounted.page.getViewport({ scale, rotation: normalizePdfRotation(mounted.page.rotate + rotation) }) });
+  }, [scale, dpr, rotation]);
 
   useLayoutEffect(() => {
     const container = textRef.current;
@@ -224,13 +227,16 @@ export const PdfPage = memo(function PdfPage({
       if (cancelled) return;
       loaded = proxy;
       const base = proxy.getViewport({ scale: 1 });
-      const { scale, baseW, baseH } = current.current;
-      if (Math.abs(base.width - baseW) > 0.5 || Math.abs(base.height - baseH) > 0.5) onSize(page, base.width, base.height);
+      const { scale, baseW, baseH, rotation } = current.current;
+      const quarterTurn = rotation % 180 !== 0;
+      const width = quarterTurn ? baseH : baseW;
+      const height = quarterTurn ? baseW : baseH;
+      if (Math.abs(base.width - width) > 0.5 || Math.abs(base.height - height) > 0.5) onSize(page, base.width, base.height);
       element.style.setProperty("--pdf-user-unit", String(base.userUnit));
       layer = new pdfjs.TextLayer({
         textContentSource: proxy.streamTextContent(),
         container,
-        viewport: proxy.getViewport({ scale }),
+        viewport: proxy.getViewport({ scale, rotation: normalizePdfRotation(proxy.rotate + rotation) }),
       });
       textLayer.current = { page: proxy, layer };
       await layer.render();
@@ -238,7 +244,7 @@ export const PdfPage = memo(function PdfPage({
       const end = document.createElement("div");
       end.className = "endOfContent";
       container.append(end);
-      markSearchMatches(container, current.current.find);
+      setReadyText({ pdf, page, divs: layer.textDivs });
     })().catch((error) => {
       if (!cancelled) console.warn("PDF text layer failed", page, error);
     });
@@ -252,8 +258,13 @@ export const PdfPage = memo(function PdfPage({
     };
   }, [pdf, page, onSize]);
 
+  const findRects = usePdfFindHighlights({
+    divs: readyText?.pdf === pdf && readyText.page === page ? readyText.divs : undefined,
+    matches: findMatches, active: activeFindMatch, pageRef, scrollRef, rotation, previewing,
+  });
+
   usePdfDetail({
-    pdf, pageNumber: page, pageRef, canvasRef: detailCanvas, scrollRef, scale, dpr, maxCanvasSide: baseSide, baseW, baseH, colors,
+    pdf, pageNumber: page, pageRef, canvasRef: detailCanvas, scrollRef, scale, dpr, rotation, maxCanvasSide: baseSide, baseW, baseH, colors,
     priority, queue, enabled: !previewing && requestable && !overscan &&
       displayed?.cache === cache && displayed.key === cacheKey && needsDetail,
   });
@@ -263,11 +274,11 @@ export const PdfPage = memo(function PdfPage({
     for (const h of highlights) {
       if (h.anchor.kind !== "pdf") continue;
       for (const r of h.anchor.rects as Rect[]) {
-        if ((r.p ?? h.anchor.page) === page) out.push({ id: h.id, color: h.color, r });
+        if ((r.p ?? h.anchor.page) === page) out.push({ id: h.id, color: h.color, r: rotatePdfRect(r, rotation) });
       }
     }
     return out;
-  }, [highlights, page]);
+  }, [highlights, page, rotation]);
 
   return (
     <div
@@ -295,6 +306,18 @@ export const PdfPage = memo(function PdfPage({
         ))}
       </div>
       <div ref={textRef} className="textLayer" />
+      {findRects && (
+        <div className="pointer-events-none absolute inset-0 z-[3] overflow-hidden" aria-hidden="true">
+          {findRects.map(({ x, y, width, height, current }, i) => (
+            <div
+              key={i}
+              className={cn("absolute", current ? "bg-[#ff9f1ccc]" : "bg-[#ffe16b80]")}
+              style={{ left: `${x * 100}%`, top: `${y * 100}%`, width: `${width * 100}%`, height: `${height * 100}%` }}
+            />
+          ))}
+        </div>
+      )}
+      <PdfAnnotations pdf={pdf} page={page} scale={scale} rotation={rotation} onNavigate={onAnnotationNavigate} onHistory={onAnnotationHistory} />
     </div>
   );
 });

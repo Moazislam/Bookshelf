@@ -49,9 +49,9 @@
   --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
   --min-font-size-inv: calc(1 / var(--min-font-size));
 }
-.textLayer[data-main-rotation="90"] { transform: rotate(90deg) translateY(-100%); }
-.textLayer[data-main-rotation="180"] { transform: rotate(180deg) translate(-100%, -100%); }
-.textLayer[data-main-rotation="270"] { transform: rotate(270deg) translateX(-100%); }
+:is(.textLayer, .annotationLayer, .annotationLayer section)[data-main-rotation="90"] { transform: rotate(90deg) translateY(-100%); }
+:is(.textLayer, .annotationLayer, .annotationLayer section)[data-main-rotation="180"] { transform: rotate(180deg) translate(-100%, -100%); }
+:is(.textLayer, .annotationLayer, .annotationLayer section)[data-main-rotation="270"] { transform: rotate(270deg) translateX(-100%); }
 .textLayer :is(span, br) {
   color: transparent;
   position: absolute;
@@ -87,5 +87,79 @@
 .dark .pdf-hl-layer { mix-blend-mode: normal; }
 .pdf-hl-layer > div { position: absolute; background: var(--hl); border-radius: 2px; pointer-events: auto; cursor: pointer; }
 .pdf-hl-layer > div.active { outline: 2px solid var(--accent); outline-offset: 1px; }
-.pdf-search-hit { position: absolute; background: color-mix(in srgb, var(--accent) 40%, transparent); border-radius: 2px; z-index: 1; pointer-events: none; }
-.textLayer span.pdf-find { background: color-mix(in srgb, var(--accent) 32%, transparent); border-radius: 2px; }
+.textLayer ::highlight(bookshelf-pdf-find) { background-color: #ffe16b80; color: transparent; }
+.textLayer ::highlight(bookshelf-pdf-find-current) { background-color: #ff9f1ccc; color: transparent; }
+
+/* Minimal read-only annotation styles adapted from pdfjs-dist/web/pdf_viewer.css (Apache-2.0). */
+.annotationLayer {
+  color-scheme: only light;
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  transform-origin: 0 0;
+}
+.annotationLayer section {
+  position: absolute;
+  text-align: initial;
+  box-sizing: border-box;
+  transform-origin: 0 0;
+  user-select: none;
+}
+.annotationLayer .linkAnnotation > a,
+.annotationLayer .textAnnotation img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.annotationLayer :is(.linkAnnotation > a[href], .popupTriggerArea, .popup) {
+  pointer-events: auto;
+  cursor: pointer;
+}
+.annotationLayer .linkAnnotation > a:hover { background-color: rgb(255 255 0 / 0.2); }
+.annotationLayer :is(.linkAnnotation > a, .popupTriggerArea):focus-visible { outline: 2px solid var(--accent); }
+.annotationLayer .annotationTextContent,
+.annotationLayer .overlaidText {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+.annotationLayer svg.quadrilateralsContainer {
+  position: absolute;
+  width: 0;
+  height: 0;
+  contain: strict;
+  pointer-events: none;
+}
+.annotationLayer .popupAnnotation {
+  width: max-content;
+  max-width: min(70vw, 24rem);
+  height: auto;
+}
+.annotationLayer .popup {
+  max-height: min(50dvh, 24rem);
+  overflow: auto;
+  padding: 0.5rem 0.625rem;
+  background: #ffff99;
+  color: #171717;
+  border-radius: 4px;
+  box-shadow: var(--shadow-md);
+  outline: 1px solid #b7a740;
+  font: clamp(0.75rem, calc(9px * var(--total-scale-factor)), 1rem) / 1.4 sans-serif;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.annotationLayer .popupAnnotation.focused .popup { outline-width: 2px; }
+.annotationLayer:is([data-main-rotation="90"], [data-main-rotation="270"]) .popupAnnotation:not(.norotate) .popup { max-height: min(65vw, 24rem); }
+.annotationLayer .popup .title { font-weight: 700; }
+.annotationLayer .popupContent { white-space: pre-wrap; }
+.annotationLayer[data-main-rotation="90"] .norotate { transform: rotate(270deg); }
+.annotationLayer[data-main-rotation="180"] .norotate { transform: rotate(180deg); }
+.annotationLayer[data-main-rotation="270"] .norotate { transform: rotate(90deg); }
+.annotationLayer[data-main-rotation="90"] .popupAnnotation.norotate { transform: rotate(270deg) translateX(-100%); }
+.annotationLayer[data-main-rotation="180"] .popupAnnotation.norotate { transform: rotate(180deg) translate(-100%, -100%); }
+.annotationLayer[data-main-rotation="270"] .popupAnnotation.norotate { transform: rotate(90deg) translateY(-100%); }

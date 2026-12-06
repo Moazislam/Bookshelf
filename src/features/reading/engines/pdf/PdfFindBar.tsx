@@ -1,0 +1,41 @@
+import { ChevronDown, ChevronUp, Search, WholeWord, X } from "lucide-react";
+import { IconButton, Input } from "@/components/ui";
+import type { usePdfFind } from "./usePdfFind";
+
+export function PdfFindBar({ find }: { find: ReturnType<typeof usePdfFind> }) {
+  if (!find.isOpen) return null;
+  const { request, updateRequest, inputRef, index, total, searching, step, close } = find;
+  const count = total ? `${index} of ${total}` : searching ? "Searching…" : request.query.trim() ? "No matches" : "";
+  return (
+    <div role="search" aria-label="Find in PDF" className="order-first grid shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 border-b border-border bg-bg px-2 py-1 md:grid-cols-[minmax(0,18rem)_auto_1fr_auto]">
+      <div className="relative">
+        <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-subtle" aria-hidden="true" />
+        <Input
+          ref={inputRef}
+          aria-label="Find in PDF"
+          placeholder="Find in PDF…"
+          autoComplete="off"
+          enterKeyHint="search"
+          spellCheck={false}
+          value={request.query}
+          onChange={(event) => updateRequest({ query: event.target.value })}
+          onKeyDown={(event) => {
+            if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+            event.preventDefault();
+            event.stopPropagation();
+            step(event.shiftKey ? -1 : 1);
+          }}
+          className="pl-8 max-md:min-h-11"
+        />
+      </div>
+      <div className="col-span-2 row-start-2 flex items-center md:col-span-1 md:col-start-2 md:row-start-1">
+        <IconButton label="Previous match" shortcut="Shift+Enter" onClick={() => step(-1)} disabled={!total}><ChevronUp /></IconButton>
+        <IconButton label="Next match" shortcut="Enter / F3" onClick={() => step(1)} disabled={!total}><ChevronDown /></IconButton>
+        <IconButton label="Match case" active={request.matchCase} onClick={() => updateRequest({ matchCase: !request.matchCase })}>Aa</IconButton>
+        <IconButton label="Match whole word" active={request.wholeWord} onClick={() => updateRequest({ wholeWord: !request.wholeWord })}><WholeWord /></IconButton>
+        <span role="status" className="ml-2 whitespace-nowrap text-[12px] tabular-nums text-muted">{count}</span>
+      </div>
+      <IconButton label="Close find" shortcut="Esc" className="col-start-2 row-start-1 md:col-start-4" onClick={close}><X /></IconButton>
+    </div>
+  );
+}
