@@ -2,7 +2,7 @@
 //! guarantees around never deleting documents implicitly.
 
 use crate::commands::collections::{creates_cycle, delete_collection_inner};
-use crate::commands::documents::get_indexed_pdf_text_inner;
+use crate::commands::documents::{OCR_PROGRESS_KEY, OcrBatch, get_indexed_pdf_text_inner};
 use crate::commands::documents::{ImportOptions, ImportOutcome, PdfMeta, finalize_pdf_import_inner, get_doc, get_ocr_lines_inner, import_one, index_document_text_inner, relink_document_inner, require_document_hash};
 use crate::models::{OcrLine, TextChunk};
 use crate::commands::search::search_inner;
@@ -236,7 +236,8 @@ fn forced_pdf_relink_clears_index_but_preserves_reading_state() {
     let db = Db::open_in_memory().unwrap();
     let mut conn = db.conn();
     let ImportOutcome::Imported { id, .. } = import_one(&mut conn, dir.path(), &pdf, &no_copy()).unwrap() else { panic!() };
-    index_document_text_inner(&mut conn, &id, &[ocr_chunk(2, "stale OCR text")], true, true, Some(true)).unwrap();
+    let hash = get_doc(&conn, &id).unwrap().content_hash;
+    index_document_text_inner(&mut conn, &id, &hash, &[ocr_chunk(2, "stale OCR text")], true, true, ocr_batch(2, 3, 1)).unwrap();
     for statement in [
         "UPDATE documents SET metadata_ready=1, page_count=9, missing=1 WHERE id=?1",
         "INSERT INTO highlights (id, document_id, locator, anchor, text, created_at, updated_at) VALUES ('h1',?1,'2','{}','quote',0,0)",
@@ -452,15 +453,16 @@ fn scanned_pdf_is_flagged_and_becomes_searchable_after_ocr() {
     assert_eq!(get_doc(&conn, &id).unwrap().text_source, None);
 
     // pdf.js found no text on any page.
-    index_document_text_inner(&mut conn, &id, &[], true, true, None).unwrap();
+    let hash = get_doc(&conn, &id).unwrap().content_hash;
+    index_document_text_inner(&mut conn, &id, &hash, &[], true, true, None).unwrap();
     let doc = get_doc(&conn, &id).unwrap();
     assert!(doc.text_indexed);
     assert_eq!(doc.text_source.as_deref(), Some("none"));
 
     // OCR results replace the empty index.
     let page = |n: &str, text: &str| TextChunk { locator: n.into(), label: Some(format!("Page {n}")), text: text.into(), lines: None };
-    index_document_text_inner(&mut conn, &id, &[page("1", "The quick brown fox")], true, false, Some(true)).unwrap();
-    index_document_text_inner(&mut conn, &id, &[page("2", "jumps over the lazy dog")], false, true, Some(true)).unwrap();
+    index_document_text_inner(&mut conn, &id, &hash, &[page("1", "The quick brown fox")], true, false, ocr_batch(2, 2, 1)).unwrap();
+    index_document_text_inner(&mut conn, &id, &hash, &[page("2", "jumps over the lazy dog")], false, true, ocr_batch(2, 3, 2)).unwrap();
     assert_eq!(get_doc(&conn, &id).unwrap().text_source.as_deref(), Some("ocr"));
     let results = search_inner(&conn, "lazy", 10).unwrap();
     assert_eq!(results.content.len(), 1);
@@ -483,13 +485,17 @@ fn ocr_chunk(page: u32, text: &str) -> TextChunk {
     }
 }
 
+fn ocr_batch(page_total: u32, next: u32, found: u32) -> Option<OcrBatch> {
+    Some(OcrBatch { page_total, next, found, langs: vec!["eng".into()] })
+}
+
 #[test]
 fn ocr_lines_round_trip_by_page_and_reset_with_indexed_text() {
     let db = Db::open_in_memory().unwrap();
     let mut conn = db.conn();
     seed_doc(&conn, "d1");
-    index_document_text_inner(&mut conn, "d1", &[ocr_chunk(2, "first")], true, false, Some(true)).unwrap();
-    index_document_text_inner(&mut conn, "d1", &[ocr_chunk(4, "second")], false, true, Some(true)).unwrap();
+    index_document_text_inner(&mut conn, "d1", "d1", &[ocr_chunk(2, "first")], true, false, ocr_batch(4, 3, 1)).unwrap();
+    index_document_text_inner(&mut conn, "d1", "d1", &[ocr_chunk(4, "second")], false, true, ocr_batch(4, 5, 2)).unwrap();
 
     assert!(get_ocr_lines_inner(&conn, "d1", Some(1)).unwrap().is_empty());
     assert_eq!(get_ocr_lines_inner(&conn, "d1", Some(2)).unwrap(), vec![ocr_line("first")]);
@@ -497,7 +503,7 @@ fn ocr_lines_round_trip_by_page_and_reset_with_indexed_text() {
     assert_eq!(get_ocr_lines_inner(&conn, "d1", None).unwrap(), vec![ocr_line("first")]);
     assert!(get_indexed_pdf_text_inner(&conn, "d1").unwrap().is_empty());
 
-    index_document_text_inner(&mut conn, "d1", &[], true, false, Some(true)).unwrap();
+    index_document_text_inner(&mut conn, "d1", "d1", &[], true, false, ocr_batch(4, 1, 0)).unwrap();
     assert!(get_ocr_lines_inner(&conn, "d1", None).unwrap().is_empty());
     let count: i64 = conn.query_row("SELECT count(*) FROM doc_text WHERE document_id='d1'", [], |r| r.get(0)).unwrap();
     assert_eq!(count, 0);
@@ -509,12 +515,12 @@ fn ocr_lines_are_removed_when_text_source_changes_or_document_is_deleted() {
     let mut conn = db.conn();
     for id in ["native", "removed"] {
         seed_doc(&conn, id);
-        index_document_text_inner(&mut conn, id, &[ocr_chunk(1, "OCR text")], true, true, Some(true)).unwrap();
+        index_document_text_inner(&mut conn, id, id, &[ocr_chunk(1, "OCR text")], true, true, ocr_batch(1, 2, 1)).unwrap();
         assert_eq!(get_ocr_lines_inner(&conn, id, Some(1)).unwrap(), vec![ocr_line("OCR text")]);
     }
 
     let native = TextChunk { locator: "1".into(), label: None, text: "Native text".into(), lines: None };
-    index_document_text_inner(&mut conn, "native", &[native], false, true, Some(false)).unwrap();
+    index_document_text_inner(&mut conn, "native", "native", &[native], false, true, None).unwrap();
     assert_eq!(get_doc(&conn, "native").unwrap().text_source.as_deref(), Some("native"));
     assert!(get_ocr_lines_inner(&conn, "native", None).unwrap().is_empty());
 
@@ -534,7 +540,7 @@ fn ocr_lines_clip_boxes_drop_invalid_lines_and_limit_page_size() {
     let mut lines = vec![ocr_line("  "), OcrLine { x: f32::NAN, ..ocr_line("invalid") }, clipped];
     lines.extend((0..2_001).map(|_| ocr_line("more text")));
     let chunk = TextChunk { lines: Some(lines), ..ocr_chunk(1, "Page body") };
-    index_document_text_inner(&mut conn, "d1", &[chunk], true, true, Some(true)).unwrap();
+    index_document_text_inner(&mut conn, "d1", "d1", &[chunk], true, true, ocr_batch(1, 2, 1)).unwrap();
 
     let stored = get_ocr_lines_inner(&conn, "d1", Some(1)).unwrap();
     assert_eq!(stored.len(), 2_000);
@@ -738,7 +744,8 @@ fn cover_names_must_be_plain_files_inside_the_covers_folder() {
     std::fs::write(covers.join("3f2a-b9.jpg"), "jpeg").unwrap();
 
     assert!(is_cover_name("0b6e0c7e-8d2a-4a8b-9b1e-2f0c1d2e3f40.jpg"));
-    assert_eq!(cover_file(&covers, "3f2a-b9.jpg"), Some(covers.join("3f2a-b9.jpg")));
+    assert_eq!(cover_file(&covers, "3f2a-b9", "3f2a-b9.jpg"), Some(covers.join("3f2a-b9.jpg")));
+    assert_eq!(cover_file(&covers, "other", "3f2a-b9.jpg"), None);
     let absolute = outside.to_string_lossy().into_owned();
     for bad in [
         "../outside.jpg",
@@ -757,44 +764,49 @@ fn cover_names_must_be_plain_files_inside_the_covers_folder() {
         r"\\server\share\x.jpg",
     ] {
         assert!(!is_cover_name(bad), "{bad:?} was accepted");
-        assert_eq!(cover_file(&covers, bad), None, "{bad:?} was resolved");
+        assert_eq!(cover_file(&covers, bad.trim_end_matches(".jpg"), bad), None, "{bad:?} was resolved");
     }
-    assert_eq!(cover_file(&covers, "missing.jpg"), None);
+    assert_eq!(cover_file(&covers, "missing", "missing.jpg"), None);
 
     // A symlink inside the folder is not followed, even with a valid name.
     #[cfg(unix)]
     {
         std::os::unix::fs::symlink(&outside, covers.join("link.jpg")).unwrap();
-        assert_eq!(cover_file(&covers, "link.jpg"), None);
+        assert_eq!(cover_file(&covers, "link", "link.jpg"), None);
     }
     // Creating symlinks on Windows needs Developer Mode; skip the check without it.
     #[cfg(windows)]
     if std::os::windows::fs::symlink_file(&outside, covers.join("link.jpg")).is_ok() {
-        assert_eq!(cover_file(&covers, "link.jpg"), None);
+        assert_eq!(cover_file(&covers, "link", "link.jpg"), None);
     }
     assert!(outside.exists());
 }
 
 #[test]
-fn restore_clears_cover_paths_outside_the_covers_folder() {
+fn restore_keeps_only_cover_paths_owned_by_their_documents() {
     let db = Db::open_in_memory().unwrap();
     let conn = db.conn();
-    for id in ["good", "absolute", "parent", "none"] {
+    for id in ["good", "absolute", "parent", "foreign", "none"] {
         seed_doc(&conn, id);
     }
     conn.execute_batch(
         "UPDATE documents SET cover_path = 'good.jpg' WHERE id = 'good';
          UPDATE documents SET cover_path = 'C:\\Users\\me\\important.docx' WHERE id = 'absolute';
-         UPDATE documents SET cover_path = '../library.db' WHERE id = 'parent';",
+         UPDATE documents SET cover_path = '../library.db' WHERE id = 'parent';
+         UPDATE documents SET cover_path = 'good.jpg' WHERE id = 'foreign';",
     )
     .unwrap();
-    assert_eq!(crate::commands::settings::drop_invalid_cover_paths(&conn).unwrap(), 2);
+    assert_eq!(
+        crate::commands::settings::restored_cover_names(&conn).unwrap(),
+        ["good.jpg".to_string()].into(),
+    );
     let cover = |id: &str| -> Option<String> {
         conn.query_row("SELECT cover_path FROM documents WHERE id = ?1", [id], |r| r.get(0)).unwrap()
     };
     assert_eq!(cover("good").as_deref(), Some("good.jpg"));
     assert_eq!(cover("absolute"), None);
     assert_eq!(cover("parent"), None);
+    assert_eq!(cover("foreign"), None);
     assert_eq!(cover("none"), None);
     assert!(!get_doc(&conn, "absolute").unwrap().has_cover, "falls back to a generated cover");
 }
@@ -840,7 +852,7 @@ fn copy_on_import_never_overwrites_a_stored_file() {
 }
 
 #[test]
-fn interrupted_ocr_rerun_keeps_later_pages_searchable() {
+fn shorter_ocr_rerun_prunes_later_pages_and_clears_progress_only_on_completion() {
     let db = Db::open_in_memory().unwrap();
     let mut conn = db.conn();
     seed_doc(&conn, "d1");
@@ -849,26 +861,53 @@ fn interrupted_ocr_rerun_keeps_later_pages_searchable() {
     let new = |n: u32| format!("new{n}x");
     // A book OCR'd before, with old text on pages 1-10.
     let pages: Vec<TextChunk> = (1..=10).map(|n| ocr_chunk(n, &old(n))).collect();
-    index_document_text_inner(&mut conn, "d1", &pages, true, true, Some(true)).unwrap();
+    index_document_text_inner(&mut conn, "d1", "d1", &pages, true, true, ocr_batch(10, 11, 10)).unwrap();
+    conn.execute("UPDATE documents SET page_count = 10 WHERE id = 'd1'", []).unwrap();
 
-    // Re-run: batch 1 (pages 1-5) is committed, page 3 now reads as blank. Then the app stops.
+    // The replacement has six pages. Page 3 now reads as blank.
     let batch: Vec<TextChunk> = (1..=5)
         .map(|n| if n == 3 { TextChunk { lines: None, ..ocr_chunk(3, "") } } else { ocr_chunk(n, &new(n)) })
         .collect();
-    index_document_text_inner(&mut conn, "d1", &batch, false, false, Some(true)).unwrap();
+    index_document_text_inner(&mut conn, "d1", "d1", &batch, false, false, ocr_batch(6, 6, 4)).unwrap();
 
-    let hits = |q: &str| search_inner(&conn, q, 10).unwrap().content.into_iter().map(|c| c.locator).collect::<Vec<_>>();
+    let hits = |conn: &rusqlite::Connection, q: &str| search_inner(conn, q, 10).unwrap().content.into_iter().map(|c| c.locator).collect::<Vec<_>>();
     for n in 6..=10 {
-        assert_eq!(hits(&old(n)), vec![n.to_string()], "page {n} lost its text");
+        assert_eq!(hits(&conn, &old(n)), vec![n.to_string()], "page {n} lost its text");
         assert_eq!(get_ocr_lines_inner(&conn, "d1", Some(n)).unwrap(), vec![ocr_line(&old(n))]);
     }
     for n in [1, 2, 4, 5] {
-        assert!(hits(&old(n)).is_empty(), "page {n} kept stale text");
-        assert_eq!(hits(&new(n)), vec![n.to_string()]);
+        assert!(hits(&conn, &old(n)).is_empty(), "page {n} kept stale text");
+        assert_eq!(hits(&conn, &new(n)), vec![n.to_string()]);
     }
-    assert!(hits(&old(3)).is_empty());
+    assert!(hits(&conn, &old(3)).is_empty());
     assert!(get_ocr_lines_inner(&conn, "d1", Some(3)).unwrap().is_empty());
     let rows: i64 = conn.query_row("SELECT count(*) FROM doc_text WHERE document_id='d1'", [], |r| r.get(0)).unwrap();
     assert_eq!(rows, 9);
     assert_eq!(get_doc(&conn, "d1").unwrap().text_source.as_deref(), Some("ocr"));
+
+    let checkpoint = |conn: &rusqlite::Connection| {
+        conn.query_row("SELECT value FROM document_cache WHERE document_id = 'd1' AND key = ?1", [OCR_PROGRESS_KEY], |r| r.get::<_, String>(0)).ok()
+            .map(|value| serde_json::from_str::<serde_json::Value>(&value).unwrap())
+    };
+    let saved = serde_json::json!({ "contentHash": "d1", "next": 6, "found": 4, "langs": ["eng"], "pageTotal": 6 });
+    assert_eq!(checkpoint(&conn), Some(saved.clone()));
+
+    let final_page = [ocr_chunk(6, &new(6))];
+    conn.execute_batch("CREATE TRIGGER block_checkpoint_delete BEFORE DELETE ON document_cache
+        BEGIN SELECT RAISE(ABORT, 'test checkpoint failure'); END;").unwrap();
+    assert!(index_document_text_inner(&mut conn, "d1", "d1", &final_page, false, true, ocr_batch(6, 7, 5)).is_err());
+    assert_eq!(checkpoint(&conn), Some(saved));
+    assert_eq!(hits(&conn, &old(10)), vec!["10"]);
+    assert_eq!(get_ocr_lines_inner(&conn, "d1", Some(6)).unwrap(), vec![ocr_line(&old(6))]);
+
+    conn.execute_batch("DROP TRIGGER block_checkpoint_delete").unwrap();
+    assert!(index_document_text_inner(&mut conn, "d1", "wrong hash", &final_page, false, true, ocr_batch(6, 7, 5)).is_err());
+    index_document_text_inner(&mut conn, "d1", "d1", &final_page, false, true, ocr_batch(6, 7, 5)).unwrap();
+    assert_eq!(checkpoint(&conn), None);
+    assert_eq!(hits(&conn, &new(6)), vec!["6"]);
+    assert_eq!(get_ocr_lines_inner(&conn, "d1", Some(6)).unwrap(), vec![ocr_line(&new(6))]);
+    for n in 7..=10 {
+        assert!(hits(&conn, &old(n)).is_empty());
+        assert!(get_ocr_lines_inner(&conn, "d1", Some(n)).unwrap().is_empty());
+    }
 }

@@ -1,7 +1,11 @@
+use crate::commands::documents::{get_doc, require_document_hash};
+use crate::document_processing::cbz;
 use crate::error::{AppError, AppResult};
 pub use crate::models::OcrLine;
+use crate::state::AppState;
 use serde::Serialize;
-use tauri::{AppHandle, ipc::Request};
+use std::path::Path;
+use tauri::{AppHandle, State, ipc::Request};
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -71,6 +75,31 @@ pub async fn ocr_recognise_cbz(
     recognise_cbz(app, id, page, langs).await
 }
 
+#[tauri::command]
+pub async fn ocr_cbz_page_count(state: State<'_, AppState>, id: String, content_hash: String) -> AppResult<usize> {
+    let db = state.db.clone();
+    blocking(move || {
+        let doc = {
+            let conn = db.conn();
+            require_document_hash(&conn, &id, &content_hash)?;
+            get_doc(&conn, &id)?
+        };
+        if doc.format != "cbz" {
+            return Err(AppError::Invalid("This document is not a comic archive".into()));
+        }
+        let archive = cbz::open(Path::new(&doc.path))?;
+        Ok(cbz::page_names(&archive).len())
+    }).await
+}
+
+async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> AppResult<T> + Send + 'static,
+) -> AppResult<T> {
+    tauri::async_runtime::spawn_blocking(work)
+        .await
+        .map_err(|err| AppError::Other(format!("OCR worker stopped: {err}")))?
+}
+
 #[cfg(all(
     feature = "native-ocr",
     any(desktop, target_os = "android"),
@@ -78,14 +107,12 @@ pub async fn ocr_recognise_cbz(
 ))]
 mod native {
     use super::*;
-    use crate::commands::documents::get_doc;
-    use crate::document_processing::cbz;
     use crate::downloads::{delete_files, download_files, installed};
     use crate::ocr::engine::{recognition_packs, unsupported_reason};
     use crate::ocr::models::{ModelPack, PACKS};
-    use crate::state::{AppState, OcrState};
+    use crate::state::OcrState;
     use std::io::Cursor;
-    use std::path::{Path, PathBuf};
+    use std::path::PathBuf;
     use tauri::{Emitter, Manager, ipc::InvokeBody};
 
     const MAX_IMAGE_BYTES: usize = 128 * 1024 * 1024;
@@ -116,14 +143,6 @@ mod native {
             .iter()
             .find(|pack| pack.id == id)
             .ok_or_else(|| AppError::Invalid(format!("Unknown OCR pack {id}")))
-    }
-
-    async fn blocking<T: Send + 'static>(
-        work: impl FnOnce() -> AppResult<T> + Send + 'static,
-    ) -> AppResult<T> {
-        tauri::async_runtime::spawn_blocking(work)
-            .await
-            .map_err(|err| AppError::Other(format!("OCR worker stopped: {err}")))?
     }
 
     pub(super) async fn status(app: AppHandle) -> AppResult<OcrStatus> {

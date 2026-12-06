@@ -1,10 +1,12 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Download, ExternalLink } from "lucide-react";
 import { toast } from "sonner";
 import { api, errorMessage, isTauri, type DictionaryEntry } from "@/services/api";
 import { downloadLanguagePack, refreshLanguages, useLanguages } from "@/stores/languages";
-import { useReader } from "@/features/reading/store";
+import { useReader, type PendingSelection } from "@/features/reading/store";
+import type { EpubDoubleClick } from "@/features/reading/engines/EpubEngine";
+import { restoreReaderFocus } from "@/features/reading/cardFocus";
 import { BackPriority } from "@/hooks/useBackHandler";
 import { Button, Progress, Skeleton } from "@/components/ui";
 import { Sheet, usePhoneLayout } from "@/components/ui/Sheet";
@@ -15,6 +17,8 @@ import { useDefine, type DefineRequest } from "./store";
 const WIKTIONARY_URL = /^https:\/\/en\.wiktionary\.org\/wiki\//;
 const CARD_WIDTH = 320;
 const CARD_MAX_HEIGHT = 340;
+const CARD_GAP = 10;
+const VIEWPORT_MARGIN = 8;
 
 type Lookup =
   | { status: "loading" }
@@ -106,22 +110,24 @@ function DefineContent({ request, lang }: { request: DefineRequest; lang: Dictio
   const first = entries[0];
   return (
     <div className="flex min-h-0 flex-col gap-3">
-      {/* Reserve the height of a typical result so the card does not jump when it loads. */}
-      <div className="min-h-24 space-y-3 overflow-y-auto">
-        {lookup.status === "loading" && (
-          <div className="space-y-2" role="status" aria-label="Looking up">
-            <Skeleton className="h-6 w-32" />
-            <Skeleton className="h-3.5 w-full" />
-            <Skeleton className="h-3.5 w-4/5" />
-          </div>
-        )}
-        {lookup.status === "ready" && entries.map((entry, i) => (
-          <div key={i} className={cn(i > 0 && "border-t border-border pt-3")}><EntryView entry={entry} rtl={rtl} word={request.word} /></div>
-        ))}
-        {lookup.status === "none" && <p className="text-[13px] text-muted">No entry for “{request.word}” in the {DICTIONARY_LANGUAGE_NAMES[lang]} dictionary.</p>}
-        {lookup.status === "unavailable" && <p className="text-[13px] text-muted">The {DICTIONARY_LANGUAGE_NAMES[lang]} dictionary isn't available yet.</p>}
-        {lookup.status === "missing" && <DownloadPrompt lang={lang} sizeBytes={lookup.sizeBytes} />}
-        {lookup.status === "error" && <p className="text-[13px] text-danger">{lookup.message}</p>}
+      <div className="min-h-0 overflow-y-auto overscroll-contain">
+        {/* Reserve space for a typical result inside the scrollable area. */}
+        <div className="min-h-24 space-y-3">
+          {lookup.status === "loading" && (
+            <div className="space-y-2" role="status" aria-label="Looking up">
+              <Skeleton className="h-6 w-32" />
+              <Skeleton className="h-3.5 w-full" />
+              <Skeleton className="h-3.5 w-4/5" />
+            </div>
+          )}
+          {lookup.status === "ready" && entries.map((entry, i) => (
+            <div key={i} className={cn(i > 0 && "border-t border-border pt-3")}><EntryView entry={entry} rtl={rtl} word={request.word} /></div>
+          ))}
+          {lookup.status === "none" && <p className="text-[13px] text-muted">No entry for “{request.word}” in the {DICTIONARY_LANGUAGE_NAMES[lang]} dictionary.</p>}
+          {lookup.status === "unavailable" && <p className="text-[13px] text-muted">The {DICTIONARY_LANGUAGE_NAMES[lang]} dictionary isn't available yet.</p>}
+          {lookup.status === "missing" && <DownloadPrompt lang={lang} sizeBytes={lookup.sizeBytes} />}
+          {lookup.status === "error" && <p className="text-[13px] text-danger">{lookup.message}</p>}
+        </div>
       </div>
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-1">
         {first ? (
@@ -135,42 +141,65 @@ function DefineContent({ request, lang }: { request: DefineRequest; lang: Dictio
   );
 }
 
-function useDismissOnDesktop(active: boolean) {
+function useDismissOnDesktop() {
   const close = useDefine((s) => s.close);
   const selected = useReader((s) => s.selection);
   // The selection going away (a click elsewhere in the book) closes the card.
-  useEffect(() => { if (active && !selected) close(); }, [active, selected, close]);
+  useEffect(() => { if (!selected) close(); }, [selected, close]);
   useEffect(() => {
-    if (!active) return;
     const onPointerDown = (event: PointerEvent) => {
       if (!(event.target as Element | null)?.closest?.("[data-define-card]")) close();
     };
-    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") close(); };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      // EPUB keys are re-dispatched on window itself, where only this stops the reader's listener.
+      event.stopImmediatePropagation();
+      close();
+    };
     document.addEventListener("pointerdown", onPointerDown, true);
     window.addEventListener("keydown", onKey, true);
     return () => {
       document.removeEventListener("pointerdown", onPointerDown, true);
       window.removeEventListener("keydown", onKey, true);
     };
-  }, [active, close]);
+  }, [close]);
 }
 
 function FloatingCard({ request, lang }: { request: DefineRequest; lang: DictionaryLanguage }) {
-  useDismissOnDesktop(true);
+  useDismissOnDesktop();
+  const card = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    card.current?.focus({ preventScroll: true });
+    // The selection toolbar is remounted when Define closes.
+    return () => queueMicrotask(() => restoreReaderFocus(request.returnFocus, "[data-define-trigger]"));
+  }, [request]);
+  const [viewport, setViewport] = useState(() => ({ width: window.innerWidth, height: window.innerHeight }));
+  useEffect(() => {
+    const onResize = () => setViewport({ width: window.innerWidth, height: window.innerHeight });
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+
   const { rect } = request;
-  const below = rect.y + rect.h + 10;
-  // Prefer below the word so it stays readable; flip above (anchored by its bottom edge, so growth
-  // never covers the word) when there is no room.
-  const flip = below + CARD_MAX_HEIGHT > window.innerHeight - 8 && rect.y - 10 - CARD_MAX_HEIGHT > 8;
-  const left = Math.min(Math.max(8, rect.x + rect.w / 2 - CARD_WIDTH / 2), window.innerWidth - CARD_WIDTH - 8);
+  const top = Math.max(VIEWPORT_MARGIN, rect.y + rect.h + CARD_GAP);
+  const bottom = Math.max(VIEWPORT_MARGIN, viewport.height - rect.y + CARD_GAP);
+  const above = viewport.height - bottom - VIEWPORT_MARGIN;
+  const below = viewport.height - top - VIEWPORT_MARGIN;
+  const flip = below < CARD_MAX_HEIGHT && above > below;
+  const maxHeight = Math.max(0, Math.min(CARD_MAX_HEIGHT, flip ? above : below));
+  const width = Math.max(0, Math.min(CARD_WIDTH, viewport.width - 2 * VIEWPORT_MARGIN));
+  const left = Math.min(Math.max(VIEWPORT_MARGIN, rect.x + rect.w / 2 - width / 2), viewport.width - width - VIEWPORT_MARGIN);
   return (
     <div
+      ref={card}
       data-define-card=""
       data-reader-annotation=""
       role="dialog"
       aria-label="Define"
-      style={{ left, width: CARD_WIDTH, maxHeight: CARD_MAX_HEIGHT, ...(flip ? { bottom: window.innerHeight - rect.y + 10 } : { top: Math.max(8, Math.min(below, window.innerHeight - 8 - 140)) }) }}
-      className="fixed z-50 flex flex-col overflow-hidden rounded-xl border border-border bg-surface p-3.5 shadow-lg animate-scale-in"
+      tabIndex={-1}
+      style={{ left, width, maxHeight, ...(flip ? { bottom } : { top }) }}
+      className="fixed z-50 flex flex-col overflow-y-auto overscroll-contain rounded-xl border border-border bg-surface p-3.5 shadow-lg animate-scale-in focus:outline-none"
       onMouseDown={(e) => e.preventDefault()}
     >
       <DefineContent request={request} lang={lang} />
@@ -180,29 +209,32 @@ function FloatingCard({ request, lang }: { request: DefineRequest; lang: Diction
 
 const WORD_EDGE = 6;
 
-/** Desktop: a double-click on a word opens the card for the selection the reader already made. */
+/** Desktop: a double-click on a word opens its definition. */
 function useDoubleClickDefine() {
   const phone = usePhoneLayout();
   useEffect(() => {
     if (phone || !window.matchMedia("(pointer: fine)").matches) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const handle = (x: number, y: number, target?: Element | null) => {
-      if (target?.closest("[data-reader-annotation]")) return;
-      clearTimeout(timer);
-      // The engines capture the selection in a timeout after mouseup; wait for it.
-      timer = setTimeout(() => {
-        const selection = useReader.getState().selection;
-        const word = selection && singleWord(selection.text);
-        if (!selection || !word) return;
-        const { rect } = selection;
-        if (x < rect.x - WORD_EDGE || x > rect.x + rect.w + WORD_EDGE || y < rect.y - WORD_EDGE || y > rect.y + rect.h + WORD_EDGE) return;
-        useDefine.getState().open({ word, rect });
-      }, 120);
+    const openWordAt = (x: number, y: number, selection: PendingSelection | null) => {
+      const word = selection && singleWord(selection.text);
+      if (!selection || !word) return;
+      const { rect } = selection;
+      if (x < rect.x - WORD_EDGE || x > rect.x + rect.w + WORD_EDGE || y < rect.y - WORD_EDGE || y > rect.y + rect.h + WORD_EDGE) return;
+      const reader = useReader.getState();
+      if (reader.selection !== selection) reader.set({ activeHighlight: null, selection });
+      useDefine.getState().open({ word, rect });
     };
-    const onDouble = (event: MouseEvent) => handle(event.clientX, event.clientY, event.target as Element | null);
+    const onDouble = (event: MouseEvent) => {
+      if ((event.target as Element | null)?.closest("[data-reader-annotation]")) return;
+      clearTimeout(timer);
+      const { clientX, clientY } = event;
+      // The other engines capture selection in a timeout after mouseup.
+      timer = setTimeout(() => openWordAt(clientX, clientY, useReader.getState().selection), 120);
+    };
     const onFrameDouble = (event: Event) => {
-      const { x, y } = (event as CustomEvent<{ x: number; y: number }>).detail;
-      handle(x, y);
+      clearTimeout(timer);
+      const { x, y, selection } = (event as CustomEvent<EpubDoubleClick>).detail;
+      openWordAt(x, y, selection);
     };
     document.addEventListener("dblclick", onDouble);
     window.addEventListener("bookshelf:dblclick", onFrameDouble);
@@ -227,7 +259,17 @@ export function DefineHost() {
   if (phone) {
     // The sheet stays mounted so it can animate out with its last contents.
     return (
-      <Sheet open={Boolean(request)} title="Define" backPriority={BackPriority.selection} onOpenChange={(open) => !open && close()}>
+      <Sheet
+        open={Boolean(request)}
+        title="Define"
+        backPriority={BackPriority.selection}
+        onOpenChange={(open) => !open && close()}
+        onEscapeKeyDown={(event) => event.stopPropagation()}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          restoreReaderFocus(request?.returnFocus ?? null, "[data-define-trigger]");
+        }}
+      >
         {request && <DefineContent request={request} lang={lang} />}
       </Sheet>
     );

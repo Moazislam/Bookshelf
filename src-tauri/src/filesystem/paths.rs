@@ -68,18 +68,62 @@ pub fn file_stem_title(p: &Path) -> String {
     if t.is_empty() { "Untitled".into() } else { t }
 }
 
+/// An empty placeholder or copy owned by an import until it is registered.
+pub(crate) struct ReservedDestination {
+    path: PathBuf,
+    kept: bool,
+}
+
+impl ReservedDestination {
+    pub(crate) fn path(&self) -> &Path {
+        &self.path
+    }
+
+    pub(crate) fn keep(mut self) -> PathBuf {
+        self.kept = true;
+        std::mem::take(&mut self.path)
+    }
+}
+
+impl Drop for ReservedDestination {
+    fn drop(&mut self) {
+        if self.kept {
+            return;
+        }
+        // Windows copies the source's read-only attribute and refuses to unlink
+        // such a file until the attribute is cleared on our copy.
+        #[cfg(windows)]
+        if let Ok(meta) = std::fs::symlink_metadata(&self.path)
+            && meta.file_type().is_file()
+            && meta.permissions().readonly()
+        {
+            let mut permissions = meta.permissions();
+            permissions.set_readonly(false);
+            let _ = std::fs::set_permissions(&self.path, permissions);
+        }
+        let _ = std::fs::remove_file(&self.path);
+    }
+}
+
 /// Claim a free name inside `dir` ("book.pdf", then "book (1).pdf", …) by
 /// creating an empty file there. Creation is atomic (`create_new`), so two
 /// imports running at once can never be handed the same name; the caller then
 /// fills the claimed file (copy into it, or rename its own temp file over it).
-pub fn reserve_destination(dir: &Path, name: &str) -> std::io::Result<PathBuf> {
+pub(crate) fn reserve_destination(
+    dir: &Path,
+    name: &str,
+    is_taken: impl Fn(&Path) -> bool,
+) -> std::io::Result<ReservedDestination> {
     let p = Path::new(name);
     let stem = p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     let ext = p.extension().map(|s| format!(".{}", s.to_string_lossy())).unwrap_or_default();
     for i in 0u32.. {
         let candidate = if i == 0 { dir.join(name) } else { dir.join(format!("{stem} ({i}){ext}")) };
+        if is_taken(&candidate) {
+            continue;
+        }
         match std::fs::OpenOptions::new().write(true).create_new(true).open(&candidate) {
-            Ok(_) => return Ok(candidate),
+            Ok(_) => return Ok(ReservedDestination { path: candidate, kept: false }),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
             Err(e) => return Err(e),
         }
@@ -96,11 +140,15 @@ pub fn is_cover_name(name: &str) -> bool {
     })
 }
 
+pub(crate) fn is_document_cover(id: &str, name: &str) -> bool {
+    is_cover_name(name) && name.strip_suffix(".jpg") == Some(id)
+}
+
 /// The cover file for a stored cover name, but only when the name has the
 /// app's own format and the entry is a regular file (not a symlink) directly
 /// inside `covers_dir`. Symlinks are not followed.
-pub fn cover_file(covers_dir: &Path, name: &str) -> Option<PathBuf> {
-    if !is_cover_name(name) {
+pub fn cover_file(covers_dir: &Path, id: &str, name: &str) -> Option<PathBuf> {
+    if !is_document_cover(id, name) {
         return None;
     }
     let path = covers_dir.join(name);

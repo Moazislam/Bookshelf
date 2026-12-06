@@ -251,7 +251,7 @@ export function SelectionPopover() {
       </Tooltip>
       {word && (
         <Tooltip content="Define" side="top">
-          <Button variant="ghost" size="icon-sm" onClick={() => useDefine.getState().open({ word, rect: selection.rect })} aria-label="Define">
+          <Button variant="ghost" size="icon-sm" onClick={() => useDefine.getState().open({ word, rect: selection.rect })} data-define-trigger="" aria-label="Define">
             <BookOpenText />
           </Button>
         </Tooltip>

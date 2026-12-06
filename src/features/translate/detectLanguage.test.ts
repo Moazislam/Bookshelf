@@ -26,6 +26,12 @@ describe("guessLanguage", () => {
     expect(guessLanguage("كان يا ما كان في قديم الزمان")).toBe("ar");
   });
 
+  it("ignores Arabic punctuation, digits and marks when guessing the script", () => {
+    expect(guessLanguage("،؛؟١٢٣ًَ")).toBeNull();
+    expect(guessLanguage("the؛؟،١٢٣٤ًَ")).toBe("en");
+    expect(guessLanguage("كِتاب، ١٢٣")).toBe("ar");
+  });
+
   it("tells English, German and French apart by stop words", () => {
     expect(guessLanguage("The cat sat on the mat and it was happy with the world.")).toBe("en");
     expect(guessLanguage("Der Hund ist nicht mit dem Ball auf der Straße gewesen.")).toBe("de");

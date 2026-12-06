@@ -1,3 +1,5 @@
+import { countArabicLetters } from "@/utils/unicode";
+
 /** Languages with an offline dictionary pack (`dict-<code>`). */
 export const DICTIONARY_LANGUAGES = ["en", "de", "fr", "ar"] as const;
 export type DictionaryLanguage = (typeof DICTIONARY_LANGUAGES)[number];
@@ -9,7 +11,6 @@ export const DICTIONARY_LANGUAGE_NAMES: Record<DictionaryLanguage, string> = {
   ar: "Arabic",
 };
 
-const ARABIC_SCRIPT = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/;
 const LETTER = /\p{L}/u;
 const CODES: Record<string, DictionaryLanguage> = { eng: "en", deu: "de", ger: "de", fra: "fr", fre: "fr", ara: "ar" };
 
@@ -21,13 +22,11 @@ function fromTag(tag: string | null | undefined): DictionaryLanguage | null {
 }
 
 /**
- * Picks the dictionary for a word: the book's language metadata first, otherwise the Arabic
- * script, otherwise English. Arabic script always wins over a Latin-script book language and
- * Latin text in an Arabic book falls back to English, since the other pack could not know it.
+ * Arabic-script letters take precedence over metadata. Otherwise use a supported Latin-script
+ * dictionary from the book's metadata, with English as the default.
  */
 export function pickDictionaryLanguage(bookLanguage: string | null | undefined, word: string): DictionaryLanguage {
-  const arabic = ARABIC_SCRIPT.test(word);
-  if (arabic) return "ar";
+  if (countArabicLetters(word) > 0) return "ar";
   const book = fromTag(bookLanguage);
   return book && book !== "ar" ? book : "en";
 }

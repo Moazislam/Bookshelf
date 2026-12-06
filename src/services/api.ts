@@ -134,7 +134,8 @@ export const api = {
     meta: { title?: string; author?: string; description?: string; published?: string; pageCount: number },
     coverJpeg: number[] | null,
   ) => call<Document>("finalize_pdf_import", { id, contentHash, meta, coverJpeg }),
-  indexDocumentText: (id: string, contentHash: string, chunks: TextChunk[], reset: boolean, done: boolean, ocr = false) =>
+  indexDocumentText: (id: string, contentHash: string, chunks: TextChunk[], reset: boolean, done: boolean,
+    ocr?: { pageTotal: number; next: number; found: number; langs: string[] }) =>
     call<void>("index_document_text", { id, contentHash, chunks, reset, done, ocr }),
   getIndexedPdfText: (id: string) => call<Array<[string, string]>>("get_indexed_pdf_text", { id }),
   updateDocuments: (ids: string[], patch: DocumentPatch) => call<Document[]>("update_documents", { ids, patch }),
@@ -164,6 +165,7 @@ export const api = {
     invoke<OcrPage>("ocr_recognise_image", bytes, { headers: { "X-Ocr-Languages": langs.join(",") } }),
   ocrRecogniseCbz: (id: string, page: number, langs: string[]) =>
     call<OcrPage>("ocr_recognise_cbz", { id, page, langs }),
+  ocrCbzPageCount: (id: string, contentHash: string) => call<number>("ocr_cbz_page_count", { id, contentHash }),
   onOcrModelProgress: (onProgress: (progress: OcrModelProgress) => void) =>
     listen<OcrModelProgress>("ocr-model-progress", ({ payload }) => onProgress(payload)),
 

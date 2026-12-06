@@ -112,9 +112,17 @@ function OcrSetup({ docId, pages }: { docId: string; pages: number }) {
   const [langs, setLangs] = useState<string[]>(() => defaultOcrLanguages());
   const [saved, setSaved] = useState<{ next: number; langs: string[] } | null>(null);
   const [busy, setBusy] = useState(false);
+  const contentHash = doc?.contentHash;
   useEffect(() => {
-    void savedOcrProgress(docId).then(setSaved);
-  }, [docId]);
+    let active = true;
+    setSaved(null);
+    if (contentHash !== undefined) {
+      void savedOcrProgress({ id: docId, contentHash }).then((progress) => {
+        if (active) setSaved(progress);
+      });
+    }
+    return () => { active = false; };
+  }, [docId, contentHash]);
   useEffect(() => {
     if (setting !== "tesseract") void refreshOcrModelStatus();
   }, [setting]);

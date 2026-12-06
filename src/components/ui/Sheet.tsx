@@ -26,12 +26,14 @@ interface SheetProps {
   className?: string;
   bodyClassName?: string;
   backPriority?: number;
+  onCloseAutoFocus?: (event: Event) => void;
+  onEscapeKeyDown?: (event: KeyboardEvent) => void;
 }
 
-export function Sheet({ open, onOpenChange, title, trigger, children, className, bodyClassName, backPriority = BackPriority.overlay }: SheetProps) {
+export function Sheet({ open, onOpenChange, title, trigger, children, className, bodyClassName, backPriority = BackPriority.overlay, onCloseAutoFocus, onEscapeKeyDown }: SheetProps) {
   const drag = useRef<{ id: number; y: number } | null>(null);
   const [offset, setOffset] = useState(0);
-  const exitContent = useRef({ title, children });
+  const exitContent = useRef({ title, children, onCloseAutoFocus });
   useLayoutEffect(() => {
     if (open) {
       drag.current = null;
@@ -40,9 +42,9 @@ export function Sheet({ open, onOpenChange, title, trigger, children, className,
   }, [open]);
   useLayoutEffect(() => {
     // A controlled Sheet can change its contents on the same render that closes it.
-    if (open) exitContent.current = { title, children };
-  }, [open, title, children]);
-  const content = open ? { title, children } : exitContent.current;
+    if (open) exitContent.current = { title, children, onCloseAutoFocus };
+  }, [open, title, children, onCloseAutoFocus]);
+  const content = open ? { title, children, onCloseAutoFocus } : exitContent.current;
   const changeOpen = (next: boolean) => {
     drag.current = null;
     setOffset(0);
@@ -80,9 +82,11 @@ export function Sheet({ open, onOpenChange, title, trigger, children, className,
           data-back-managed=""
           aria-describedby={undefined}
           inert={!open}
+          onEscapeKeyDown={onEscapeKeyDown}
           onCloseAutoFocus={(event) => {
             // A sheet action can already have moved focus into another dialog.
             if (document.activeElement?.closest('[role="dialog"][data-state="open"]')) event.preventDefault();
+            else content.onCloseAutoFocus?.(event);
           }}
           className={cn(
             "fixed inset-x-0 bottom-0 z-50 flex max-h-[85vh] flex-col rounded-t-2xl border border-b-0 border-border bg-surface pb-safe-b shadow-lg focus:outline-none supports-[height:100dvh]:max-h-[85dvh]",

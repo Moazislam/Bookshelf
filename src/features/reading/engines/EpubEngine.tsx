@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import ePub, { type Book, type Rendition, type Contents } from "epubjs";
 import { api, fileUrl } from "@/services/api";
-import { useReader, swatchOf, type TocItem } from "../store";
+import { useReader, swatchOf, type PendingSelection, type TocItem } from "../store";
 import { useSettings } from "@/stores/settings";
 import { EngineError, EngineLoading, FONT_STACKS, readingPalette, useTypography } from "./common";
 import type { Document } from "@/types";
@@ -10,6 +10,12 @@ interface NavItem {
   href: string;
   label: string;
   subitems?: NavItem[];
+}
+
+export interface EpubDoubleClick {
+  x: number;
+  y: number;
+  selection: PendingSelection;
 }
 
 /** Copy our bundled @font-face rules into the epub iframe so reading fonts work offline. */
@@ -90,6 +96,28 @@ export function EpubEngine({ doc, initial }: { doc: Document; initial: string | 
       });
       rendRef.current = rendition;
 
+      const captureSelection = (cfiRange: string, range: Range, frame?: DOMRect): PendingSelection | null => {
+        const text = range.toString().trim();
+        if (!text || !book) return null;
+        const section = book.spine.get(cfiRange);
+        const sortKey = book.locations.length() ? book.locations.percentageFromCfi(cfiRange) : (section?.index ?? 0) / spineLength(book);
+        const full = range.startContainer.textContent ?? "";
+        const rect = range.getBoundingClientRect();
+        return {
+          text,
+          anchor: {
+            kind: "epub",
+            cfi: cfiRange,
+            href: section?.href,
+            quote: { exact: text, prefix: full.slice(Math.max(0, range.startOffset - 32), range.startOffset), suffix: "" },
+          },
+          locator: cfiRange,
+          label: useReader.getState().location?.label ?? null,
+          sortKey,
+          rect: { x: (frame?.left ?? 0) + rect.left, y: (frame?.top ?? 0) + rect.top, w: rect.width, h: rect.height },
+        };
+      };
+
       const fonts = fontFaceCss();
       rendition.hooks.content.register((contents: Contents) => {
         const d = contents.document;
@@ -100,10 +128,17 @@ export function EpubEngine({ doc, initial }: { doc: Document; initial: string | 
         d.addEventListener("keydown", (e: KeyboardEvent) => {
           window.dispatchEvent(new KeyboardEvent("keydown", { key: e.key, code: e.code, ctrlKey: e.ctrlKey, metaKey: e.metaKey, shiftKey: e.shiftKey, altKey: e.altKey, bubbles: true }));
         });
-        // The reader shell opens the Define card on a double-click, which never leaves the iframe.
+        // The live range is ready on double-click, before epub.js emits its debounced selection.
         d.addEventListener("dblclick", (e: MouseEvent) => {
+          const sel = d.getSelection();
+          if (!sel || sel.isCollapsed || !sel.rangeCount) return;
+          const range = sel.getRangeAt(0);
           const frame = d.defaultView?.frameElement?.getBoundingClientRect();
-          window.dispatchEvent(new CustomEvent("bookshelf:dblclick", { detail: { x: (frame?.left ?? 0) + e.clientX, y: (frame?.top ?? 0) + e.clientY } }));
+          const selection = captureSelection(contents.cfiFromRange(range), range, frame);
+          if (!selection) return;
+          window.dispatchEvent(new CustomEvent<EpubDoubleClick>("bookshelf:dblclick", {
+            detail: { x: (frame?.left ?? 0) + e.clientX, y: (frame?.top ?? 0) + e.clientY, selection },
+          }));
         });
         d.addEventListener("mouseup", () => {
           const sel = d.getSelection();
@@ -146,29 +181,10 @@ export function EpubEngine({ doc, initial }: { doc: Document; initial: string | 
 
       rendition.on("selected", (cfiRange: string, contents: Contents) => {
         const range = rendition.getRange(cfiRange);
-        const text = range?.toString().trim();
-        if (!range || !text) return;
+        if (!range) return;
         const frame = (contents.window as Window).frameElement?.getBoundingClientRect();
-        const r = range.getBoundingClientRect();
-        const b = bookRef.current!;
-        const sortKey = b.locations.length() ? b.locations.percentageFromCfi(cfiRange) : (b.spine.get(cfiRange)?.index ?? 0) / spineLength(b);
-        const full = range.startContainer.textContent ?? "";
-        set({
-          activeHighlight: null,
-          selection: {
-            text,
-            anchor: {
-              kind: "epub",
-              cfi: cfiRange,
-              href: b.spine.get(cfiRange)?.href,
-              quote: { exact: text, prefix: full.slice(Math.max(0, range.startOffset - 32), range.startOffset), suffix: "" },
-            },
-            locator: cfiRange,
-            label: useReader.getState().location?.label ?? null,
-            sortKey,
-            rect: { x: (frame?.left ?? 0) + r.left, y: (frame?.top ?? 0) + r.top, w: r.width, h: r.height },
-          },
-        });
+        const selection = captureSelection(cfiRange, range, frame);
+        if (selection) set({ activeHighlight: null, selection });
       });
 
       // Locations power progress %, so generate (or load cached) in the background.
