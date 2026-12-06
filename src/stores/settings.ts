@@ -63,6 +63,10 @@ export interface Settings {
   /** Languages last used for OCR (tesseract codes). */
   "ocr.languages": string[];
   "ocr.engine": "auto" | "paddle" | "tesseract";
+  /** Translation languages the reader picked, per document id. */
+  "translate.books": Record<string, { from: string; to: string }>;
+  /** The last target language, the default when translating from English. */
+  "translate.lastTo": string;
   "library.view": "grid" | "list";
   "library.sort": string;
   "dashboard.sections": Record<"continue" | "recent" | "collections" | "activity" | "stats", boolean>;
@@ -129,6 +133,8 @@ export const DEFAULT_SETTINGS: Settings = {
   "library.extractText": true,
   "ocr.languages": ["eng"],
   "ocr.engine": "auto",
+  "translate.books": {},
+  "translate.lastTo": "de",
   "library.view": "grid",
   "library.sort": "added",
   "dashboard.sections": { continue: true, recent: true, collections: true, activity: true, stats: true },

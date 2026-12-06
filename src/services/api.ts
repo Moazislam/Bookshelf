@@ -108,6 +108,8 @@ export const fileUrl = {
   cbzPage: (id: string, index: number) => convertFileSrc(`cbz/${id}/${index}`, "bookfile").replace(/%2F/gi, "/"),
   cover: (id: string, version: number) =>
     convertFileSrc(`cover/${id}`, "bookfile").replace(/%2F/gi, "/") + `?v=${version}`,
+  /** A file of a downloaded language pack, by the ids in `src-tauri/src/languages.rs`. */
+  model: (pack: string, file: string) => convertFileSrc(`model/${pack}/${file}`, "bookfile").replace(/%2F/gi, "/"),
 };
 
 export const api = {

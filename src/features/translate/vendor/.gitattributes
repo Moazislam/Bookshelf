@@ -1,0 +1,2 @@
+# Keep the vendored engine byte-for-byte as published, so the SHA-256s in README.md hold on every checkout.
+* -text
