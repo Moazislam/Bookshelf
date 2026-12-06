@@ -8,9 +8,9 @@ import { cn } from "@/utils";
 
 const TABS = [
   { to: "/", label: "Home", icon: LayoutDashboard, end: true },
-  { to: "/library", label: "Library", icon: Library },
+  { to: "/library", label: "Library", icon: Library, tour: "nav-library" },
   { to: "/reading", label: "Reading", icon: BookOpen },
-  { to: "/notes", label: "Notes", icon: Highlighter },
+  { to: "/notes", label: "Notes", icon: Highlighter, tour: "nav-notes" },
 ];
 
 /** Phone-only tab bar for the main destinations; "More" opens the full sidebar as a drawer. */
@@ -19,13 +19,13 @@ export function BottomNav() {
   const item = "flex min-h-14 flex-1 flex-col items-center justify-center gap-1 text-[11px] font-medium active:bg-bg-subtle";
   return (
     <nav className="flex shrink-0 border-t border-border bg-bg/95 pb-safe-b backdrop-blur md:hidden" aria-label="Main">
-      {TABS.map(({ to, label, icon: Icon, end }) => (
-        <NavLink key={to} to={to} end={end} className={({ isActive }) => cn(item, isActive ? "text-accent" : "text-muted")}>
+      {TABS.map(({ to, label, icon: Icon, end, tour }) => (
+        <NavLink key={to} to={to} end={end} data-tour={tour} className={({ isActive }) => cn(item, isActive ? "text-accent" : "text-muted")}>
           <Icon className="size-5" />
           {label}
         </NavLink>
       ))}
-      <button className={cn(item, "text-muted")} onClick={() => setNavOpen(true)} aria-label="More">
+      <button data-tour="more" className={cn(item, "text-muted")} onClick={() => setNavOpen(true)} aria-label="More">
         <Menu className="size-5" />
         More
       </button>
@@ -54,6 +54,7 @@ export function AddBooksButton() {
     <Button
       variant="primary"
       size="lg"
+      data-tour="add"
       tabIndex={hidden ? -1 : undefined}
       aria-hidden={hidden || undefined}
       className={cn(

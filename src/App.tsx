@@ -24,6 +24,7 @@ import { resumePendingPdfWork } from "@/services/pdfProcessing";
 import { isOcrRunning, resumeInterruptedOcr } from "@/services/ocr";
 import { startUpdateChecker } from "@/services/updates";
 import { OcrDialog } from "@/features/ocr/OcrDialog";
+import { Tour } from "@/features/tour/Tour";
 import { api, isMobile, isTauri } from "@/services/api";
 
 const router = createHashRouter([
@@ -131,6 +132,7 @@ export default function App() {
       <DocumentDialogs />
       <OcrDialog />
       <EyeComfortOverlay />
+      <Tour />
       <Toaster
         position="bottom-right"
         toastOptions={{

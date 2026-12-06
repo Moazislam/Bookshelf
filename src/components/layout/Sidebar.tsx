@@ -31,20 +31,21 @@ import type { Collection } from "@/types";
 
 const NAV = [
   { to: "/", label: "Dashboard", icon: LayoutDashboard, end: true },
-  { to: "/library", label: "My Library", icon: Library },
+  { to: "/library", label: "My Library", icon: Library, tour: "nav-library" },
   { to: "/reading", label: "Currently Reading", icon: BookOpen },
   { to: "/favorites", label: "Favorites", icon: Star },
   { to: "/collections", label: "Collections", icon: Layers, end: true },
-  { to: "/notes", label: "Notes & Highlights", icon: Highlighter },
+  { to: "/notes", label: "Notes & Highlights", icon: Highlighter, tour: "nav-notes" },
   { to: "/history", label: "Reading History", icon: RotateCcwClock },
   { to: "/stats", label: "Statistics", icon: ChartColumn },
 ];
 
-function NavItem({ to, label, icon: Icon, end, collapsed, count, badge }: { to: string; label: string; icon: React.ComponentType<{ className?: string }>; end?: boolean; collapsed: boolean; count?: number; badge?: boolean }) {
+function NavItem({ to, label, icon: Icon, end, collapsed, count, badge, tour }: { tour?: string; to: string; label: string; icon: React.ComponentType<{ className?: string }>; end?: boolean; collapsed: boolean; count?: number; badge?: boolean }) {
   const link = (
     <NavLink
       to={to}
       end={end}
+      data-tour={tour}
       aria-label={badge ? label : undefined}
       className={({ isActive }) =>
         cn(
@@ -160,7 +161,7 @@ export function Sidebar({ drawer = false }: { drawer?: boolean }) {
       <div className={cn("px-3 pb-3", collapsed && "px-2.5")}>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="primary" className={cn("w-full max-md:min-h-11", collapsed && "px-0")} aria-label="Import documents">
+            <Button data-tour="add" variant="primary" className={cn("w-full max-md:min-h-11", collapsed && "px-0")} aria-label="Import documents">
               <Upload />
               {!collapsed && "Import Documents"}
             </Button>
@@ -223,14 +224,14 @@ export function Sidebar({ drawer = false }: { drawer?: boolean }) {
               </div>
             </div>
             <Tooltip content={settingsLabel} side="top">
-              <Button variant="ghost" size="icon-sm" className="relative" onClick={() => navigate("/settings")} aria-label={settingsLabel}>
+              <Button data-tour="settings" variant="ghost" size="icon-sm" className="relative" onClick={() => navigate("/settings")} aria-label={settingsLabel}>
                 <Settings />
                 {updateAvailable && <span aria-hidden="true" className="absolute right-1 top-1 size-1.5 rounded-full bg-accent" />}
               </Button>
             </Tooltip>
           </div>
         ) : (
-          <NavItem to="/settings" label={settingsLabel} icon={Settings} collapsed badge={updateAvailable} />
+          <NavItem to="/settings" label={settingsLabel} icon={Settings} collapsed badge={updateAvailable} tour="settings" />
         )}
       </div>
       <CollectionDialog open={newCollection} onOpenChange={setNewCollection} />
