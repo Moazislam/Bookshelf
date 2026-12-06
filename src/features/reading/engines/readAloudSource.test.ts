@@ -199,3 +199,10 @@ it("starts at the first line when a sentence is taller than the view", () => {
   revealReadAloudRange(sentenceLines([300, 60], [360, 60]), view);
   expect(view.scrollBy).toHaveBeenCalledWith({ top: 300, left: 0, behavior: "instant" });
 });
+
+it("scrolls up only a little when a sentence is cut off at the top", () => {
+  const view = revealView(500);
+  // Centring here would scroll up 238px: on a short document that is a jump to the start.
+  revealReadAloudRange(sentenceLines([-8, 20], [12, 20]), view);
+  expect(view.scrollBy).toHaveBeenCalledWith({ top: -20, left: 0, behavior: "instant" });
+});

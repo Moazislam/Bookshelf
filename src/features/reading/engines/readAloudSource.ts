@@ -187,6 +187,8 @@ function offsetAt(runs: TextRun[], range: Range, atStart = true) {
   return last ? last.start + last.text.length : 0;
 }
 
+const REVEAL_MARGIN = 12;
+
 export function revealReadAloudRange(range: Range, viewport: HTMLElement) {
   const rects = [...range.getClientRects()].filter((rect) => rect.width > 0 && rect.height > 0);
   if (!rects.length) return;
@@ -197,10 +199,13 @@ export function revealReadAloudRange(range: Range, viewport: HTMLElement) {
   const box = viewportRect(viewport);
   const fitsVertically = text.top >= box.top && bottom <= box.bottom;
   if (fitsVertically && text.left >= box.left && text.right <= box.right) return;
-  // Centre the whole sentence, or start at its first line when it is taller than the view.
-  const height = bottom - text.top;
+  // Below the view: centre the whole sentence, or start at its first line when it is taller than the view.
+  // Cut off at the top: scroll up just enough. Centring there can jump a short document to its start.
+  const room = Math.max(0, (box.height - (bottom - text.top)) / 2);
+  const top = fitsVertically ? 0
+    : text.top - box.top - (text.top < box.top ? Math.min(REVEAL_MARGIN, room) : room);
   viewport.scrollBy({
-    top: fitsVertically ? 0 : text.top - box.top - Math.max(0, (box.height - height) / 2),
+    top,
     left: text.left < box.left || text.right > box.right ? text.left - box.left - (box.width - text.width) / 2 : 0,
     behavior: "instant",
   });
