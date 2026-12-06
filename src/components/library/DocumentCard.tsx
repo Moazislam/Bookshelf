@@ -19,6 +19,16 @@ interface CardProps {
   onSelect: (id: string, e: React.MouseEvent) => void;
 }
 
+// Shared by the list header and rows so their tracks always line up. `compact` (measured list
+// width, which already accounts for the sidebar) drops the optional columns and keeps the More button.
+export const documentListColumns = (compact: boolean) =>
+  cn(
+    compact
+      ? "grid-cols-[28px_minmax(0,1fr)_32px] [&>*:nth-child(n+3):nth-child(-n+7)]:hidden"
+      : "grid-cols-[28px_minmax(0,3fr)_minmax(0,1.6fr)_80px_110px_110px_80px_32px]",
+    "max-md:grid-cols-[44px_minmax(0,1fr)_44px] max-md:[&>*:nth-child(n+3):nth-child(-n+7)]:hidden",
+  );
+
 export const DocumentCard = memo(function DocumentCard({ doc, selected, selecting, onSelect }: CardProps) {
   const openBook = useOpenBook();
   const open = (e: React.MouseEvent) => {
@@ -29,7 +39,7 @@ export const DocumentCard = memo(function DocumentCard({ doc, selected, selectin
   return (
     <DocumentMenu
       doc={doc}
-      className="-mr-1 grid size-6 shrink-0 place-items-center rounded-md text-subtle opacity-0 hover:bg-bg-subtle hover:text-fg group-hover:opacity-100 data-[state=open]:opacity-100 max-md:absolute max-md:right-1 max-md:top-0 max-md:size-11 max-md:text-white max-md:opacity-100 max-md:[&_svg]:rounded-md max-md:[&_svg]:bg-black/55 max-md:[&_svg]:size-6 max-md:[&_svg]:p-0.5 max-md:active:bg-black/20"
+      className="-mr-1 grid size-6 shrink-0 place-items-center rounded-md text-subtle opacity-0 hover:bg-bg-subtle hover:text-fg group-hover:opacity-100 group-focus-within:opacity-100 data-[state=open]:opacity-100 max-md:absolute max-md:right-1 max-md:top-0 max-md:size-11 max-md:text-white max-md:opacity-100 max-md:[&_svg]:rounded-md max-md:[&_svg]:bg-black/55 max-md:[&_svg]:size-6 max-md:[&_svg]:p-0.5 max-md:active:bg-black/20"
     >
       {(menu, sheetOpen) => (
         <div
@@ -59,7 +69,7 @@ export const DocumentCard = memo(function DocumentCard({ doc, selected, selectin
               }}
               className={cn(
                 "absolute left-2 top-2 grid size-5 place-items-center rounded-full border-2 border-white bg-black/30 text-white shadow transition-opacity max-md:after:absolute max-md:after:-inset-3 max-md:motion-reduce:transition-none",
-                selected ? "border-accent bg-accent opacity-100" : selecting ? "opacity-100" : "opacity-0 group-hover:opacity-100",
+                selected ? "border-accent bg-accent opacity-100" : selecting ? "opacity-100" : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100",
               )}
             >
               {selected && <Check className="size-3" strokeWidth={3} />}
@@ -89,10 +99,10 @@ export const DocumentCard = memo(function DocumentCard({ doc, selected, selectin
   );
 });
 
-export const DocumentRow = memo(function DocumentRow({ doc, selected, selecting, onSelect, tagNames, style }: CardProps & { tagNames: string; style?: React.CSSProperties }) {
+export const DocumentRow = memo(function DocumentRow({ doc, selected, selecting, onSelect, tagNames, style, compact }: CardProps & { tagNames: string; style?: React.CSSProperties; compact: boolean }) {
   const openBook = useOpenBook();
   return (
-    <DocumentMenu doc={doc} className="grid size-7 place-items-center rounded-md text-subtle opacity-0 hover:bg-bg-subtle hover:text-fg group-hover:opacity-100 data-[state=open]:opacity-100 max-md:size-11 max-md:opacity-100 max-md:active:bg-bg-subtle">
+    <DocumentMenu doc={doc} className="grid size-7 place-items-center rounded-md text-subtle opacity-0 hover:bg-bg-subtle hover:text-fg group-hover:opacity-100 group-focus-within:opacity-100 data-[state=open]:opacity-100 max-md:size-11 max-md:opacity-100 max-md:active:bg-bg-subtle">
       {(menu, sheetOpen) => (
         <div
           style={style}
@@ -103,7 +113,8 @@ export const DocumentRow = memo(function DocumentRow({ doc, selected, selecting,
             openBook(`/read/${doc.id}`, "library-list");
           }}
           className={cn(
-            "group grid h-14 cursor-default grid-cols-[28px_minmax(0,3fr)_minmax(0,1.6fr)_80px_110px_110px_80px_32px] max-md:grid-cols-[44px_minmax(0,1fr)_44px] max-md:[&>*:nth-child(n+3):nth-child(-n+7)]:hidden items-center gap-3 border-b border-border/70 px-3 text-[13px] max-md:active:bg-accent-soft",
+            "group grid h-14 cursor-default items-center gap-3 border-b border-border/70 px-3 text-[13px] max-md:active:bg-accent-soft",
+            documentListColumns(compact),
             selected ? "bg-accent-soft" : "hover:bg-surface/70",
           )}
         >
@@ -113,7 +124,7 @@ export const DocumentRow = memo(function DocumentRow({ doc, selected, selecting,
               e.stopPropagation();
               onSelect(doc.id, e);
             }}
-            className={cn("relative grid size-4 place-items-center rounded border transition-opacity max-md:justify-self-center max-md:after:absolute max-md:after:-inset-3.5 max-md:motion-reduce:transition-none", selected ? "border-accent bg-accent text-accent-fg" : "border-border-strong opacity-0 group-hover:opacity-100", selecting && "opacity-100")}
+            className={cn("relative grid size-4 place-items-center rounded border transition-opacity max-md:justify-self-center max-md:after:absolute max-md:after:-inset-3.5 max-md:motion-reduce:transition-none", selected ? "border-accent bg-accent text-accent-fg" : "border-border-strong opacity-0 group-hover:opacity-100 group-focus-within:opacity-100", selecting && "opacity-100")}
           >
             {selected && <Check className="size-3" strokeWidth={3} />}
           </button>

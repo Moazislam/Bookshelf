@@ -123,7 +123,7 @@ export function TopBar() {
       <button
         data-tour="search"
         onClick={() => setSearchOpen(true)}
-        className="mx-auto flex h-8.5 w-full min-w-0 max-w-[420px] flex-1 items-center sm:flex-none gap-2 rounded-md border border-border bg-surface px-3 text-[13px] text-subtle shadow-sm transition-colors hover:border-border-strong max-md:h-11 max-md:active:bg-bg-subtle max-md:motion-reduce:transition-none"
+        className="mx-auto flex h-8.5 w-full min-w-0 max-w-[420px] flex-1 items-center sm:flex-initial gap-2 rounded-md border border-border bg-surface px-3 text-[13px] text-subtle shadow-sm transition-colors hover:border-border-strong max-md:h-11 max-md:active:bg-bg-subtle max-md:motion-reduce:transition-none"
       >
         <Search className="size-4" />
         <span className="truncate">Search documents, notes, highlights…</span>
@@ -133,7 +133,7 @@ export function TopBar() {
         </span>
       </button>
 
-      <div className="flex items-center gap-0.5">
+      <div className="flex shrink-0 items-center gap-0.5">
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button variant="ghost" size="icon" aria-label="Quick add">

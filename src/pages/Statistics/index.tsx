@@ -128,9 +128,10 @@ export function StatisticsPage() {
         </Card>
         <Card title="Library by format">
           <div className="flex h-[200px] items-center gap-4">
-            <ResponsiveContainer width="55%" height="100%">
-              <PieChart>
-                <Pie data={data.byFormat} dataKey="count" nameKey="key" innerRadius={48} outerRadius={78} paddingAngle={2} stroke="var(--surface)">
+            {/* Percent radii follow the measured chart size, so a narrow card shrinks the donut instead of clipping it. */}
+            <ResponsiveContainer width="55%" height="100%" minWidth={0}>
+              <PieChart margin={{ top: 4, right: 4, bottom: 4, left: 4 }}>
+                <Pie data={data.byFormat} dataKey="count" nameKey="key" innerRadius="62%" outerRadius="100%" paddingAngle={2} stroke="var(--surface)">
                   {data.byFormat.map((_, i) => <Cell key={i} fill={PALETTE[i % PALETTE.length]} />)}
                 </Pie>
                 <Tooltip contentStyle={tooltipStyle} formatter={(v, n) => [v, FORMAT_LABEL[n as DocFormat] ?? n]} />

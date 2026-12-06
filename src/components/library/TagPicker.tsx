@@ -1,6 +1,7 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Plus, X } from "lucide-react";
 import { api, errorMessage } from "@/services/api";
+import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui";
 import { useLibrary } from "@/stores/library";
 import { cn, swatch, SWATCHES } from "@/utils";
 import { toast } from "sonner";
@@ -25,6 +26,7 @@ export function TagPicker({ value, onChange }: { value: string[]; onChange: (ids
   const refreshTags = useLibrary((s) => s.refreshTags);
   const [input, setInput] = useState("");
   const [focused, setFocused] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
   const selected = tags.filter((t) => value.includes(t.id));
   const suggestions = useMemo(() => {
     const q = input.trim().toLowerCase();
@@ -45,8 +47,13 @@ export function TagPicker({ value, onChange }: { value: string[]; onChange: (ids
     }
   };
 
+  const showList = focused && (suggestions.length > 0 || (input.trim() && !exact));
+
   return (
-    <div className="relative">
+    // The list lives in a portal so a dialog body or scroll area can't clip it, and Radix flips it when space runs out.
+    <Popover open={!!showList} onOpenChange={(o) => !o && setFocused(false)}>
+    <div ref={root}>
+      <PopoverAnchor asChild>
       <div className="flex min-h-9 flex-wrap items-center gap-1.5 rounded-md border border-border bg-surface px-2 py-1.5 shadow-sm focus-within:border-accent/70 focus-within:ring-3 focus-within:ring-ring/40">
         {selected.map((t) => (
           <TagChip key={t.id} name={t.name} color={t.color} onRemove={() => onChange(value.filter((v) => v !== t.id))} />
@@ -68,8 +75,19 @@ export function TagPicker({ value, onChange }: { value: string[]; onChange: (ids
           className="h-6 min-w-24 flex-1 bg-transparent text-[13px] outline-none placeholder:text-subtle"
         />
       </div>
-      {focused && (suggestions.length > 0 || (input.trim() && !exact)) && (
-        <div className="absolute inset-x-0 top-full z-20 mt-1 max-h-56 overflow-y-auto rounded-lg border border-border bg-surface p-1 shadow-lg">
+      </PopoverAnchor>
+      {showList && (
+        <PopoverContent
+          align="start"
+          sideOffset={4}
+          collisionPadding={8}
+          container={root.current?.closest<HTMLElement>('[role="dialog"]')}
+          className="max-h-[min(14rem,var(--radix-popover-content-available-height))] w-(--radix-popover-trigger-width) p-1"
+          // Keep typing in the input; clicks on the field itself aren't "outside".
+          onOpenAutoFocus={(e) => e.preventDefault()}
+          onCloseAutoFocus={(e) => e.preventDefault()}
+          onInteractOutside={(e) => { if (e.target instanceof Node && root.current?.contains(e.target)) e.preventDefault(); }}
+        >
           {suggestions.map((t) => (
             <button
               type="button"
@@ -91,8 +109,9 @@ export function TagPicker({ value, onChange }: { value: string[]; onChange: (ids
               <Plus className="size-3.5" /> Create “{input.trim()}”
             </button>
           )}
-        </div>
+        </PopoverContent>
       )}
     </div>
+    </Popover>
   );
 }

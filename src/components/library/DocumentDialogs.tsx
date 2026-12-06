@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { ImagePlus, TriangleExclamationPoint } from "lucide-react";
 import { Button, Dialog, DialogContent, DialogFooter, Field, Input, Select, Switch, Textarea } from "@/components/ui";
 import { DocumentCover } from "./DocumentCover";
+import { useExitValue } from "./useExitValue";
 import { TagPicker } from "./TagPicker";
 import { collectionOptions } from "./CollectionDialog";
 import { useLibrary, refreshLibrary } from "@/stores/library";
@@ -30,7 +31,9 @@ export const useDocDialogs = create<DialogState>((set) => ({
 function EditDocumentDialog() {
   const id = useDocDialogs((s) => s.editId);
   const close = useDocDialogs((s) => s.close);
-  const doc = useLibrary((s) => (id ? s.byId[id] : undefined));
+  const liveDoc = useLibrary((s) => (id ? s.byId[id] : undefined));
+  // Keep the last document on screen while the dialog fades out.
+  const doc = useExitValue(liveDoc);
   const collections = useLibrary((s) => s.collections);
   const [form, setForm] = useState({ title: "", author: "", description: "", publisher: "", published: "", language: "", status: "unread" as ReadingStatus });
   const [tagIds, setTagIds] = useState<string[]>([]);
@@ -38,7 +41,8 @@ function EditDocumentDialog() {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    if (doc) {
+    if (liveDoc) {
+      const doc = liveDoc;
       setForm({
         title: doc.title,
         author: doc.author ?? "",
@@ -77,7 +81,7 @@ function EditDocumentDialog() {
   };
 
   return (
-    <Dialog open onOpenChange={(o) => !o && close()}>
+    <Dialog open={!!liveDoc} onOpenChange={(o) => !o && close()}>
       <DialogContent title="Edit details" wide>
         <form onSubmit={save} className="grid grid-cols-[150px_1fr] gap-6 max-md:grid-cols-1">
           <div className="flex flex-col gap-2">
@@ -153,19 +157,21 @@ function EditDocumentDialog() {
 }
 
 function RemoveDocumentsDialog() {
-  const ids = useDocDialogs((s) => s.removeIds);
+  const liveIds = useDocDialogs((s) => s.removeIds);
   const close = useDocDialogs((s) => s.close);
   const byId = useLibrary((s) => s.byId);
   const [deleteFiles, setDeleteFiles] = useState(false);
   const [busy, setBusy] = useState(false);
-  useEffect(() => setDeleteFiles(false), [ids]);
-  if (!ids.length) return null;
-  const docs = ids.map((i) => byId[i]).filter(Boolean);
+  useEffect(() => setDeleteFiles(false), [liveIds]);
+  // Freeze the payload while the dialog fades out: the documents are gone from the library by then.
+  const view = useExitValue(liveIds.length ? { ids: liveIds, docs: liveIds.map((i) => byId[i]).filter(Boolean) } : null);
+  if (!view) return null;
+  const { ids, docs } = view;
   const annotations = docs.reduce((n, d) => n + d.highlightCount, 0);
   const single = docs.length === 1 ? docs[0] : null;
 
   return (
-    <Dialog open onOpenChange={(o) => !o && close()}>
+    <Dialog open={liveIds.length > 0} onOpenChange={(o) => !o && close()}>
       <DialogContent title={single ? `Remove “${single.title}”?` : `Remove ${docs.length} documents?`}>
         <div className="space-y-4 text-[13px]">
           <p className="text-muted">

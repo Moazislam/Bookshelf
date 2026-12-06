@@ -173,6 +173,7 @@
 }
 
 @keyframes slide-in-left { from { transform: translateX(-100%); } to { transform: translateX(0); } }
+@keyframes slide-out-left { from { transform: translateX(0); } to { transform: translateX(-100%); } }
 
 /* Phone notches, status bar and gesture bar (zero on desktop). */
 @utility pt-safe-t { padding-top: env(safe-area-inset-top, 0px); }
@@ -199,7 +200,8 @@
 ::view-transition-group(root) { animation-duration: var(--motion-fast); animation-timing-function: var(--motion-ease); }
 
 [data-sonner-toast]:not([data-swiping='true']) {
-  transition-property: transform, opacity !important;
+  /* Keep Sonner's own height and box-shadow transitions so stacks of unequal rows don't snap. */
+  transition-property: transform, opacity, height, box-shadow !important;
   transition-duration: var(--motion-normal) !important;
   transition-timing-function: var(--motion-ease) !important;
 }
