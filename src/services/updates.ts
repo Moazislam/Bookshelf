@@ -1,10 +1,14 @@
-import { getVersion } from "@tauri-apps/api/app";
+import { BundleType, getBundleType, getVersion } from "@tauri-apps/api/app";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Lexer, Parser } from "marked";
+import { createElement } from "react";
 import { toast } from "sonner";
-import { isTauri } from "@/services/api";
+import { Button } from "@/components/ui";
+import { useReader } from "@/features/reading/store";
+import { api, errorMessage, isMobile, isTauri } from "@/services/api";
 import { useSettings } from "@/stores/settings";
 import { useUpdates, type BookShelfRelease } from "@/stores/updates";
+import { version as browserVersion } from "../../package.json";
 
 const RELEASE_ENDPOINT = "https://api.github.com/repos/Moazislam/Bookshelf/releases/latest";
 const RELEASE_PATH = "/Moazislam/Bookshelf/releases/tag/";
@@ -14,7 +18,14 @@ const DISMISSED_KEY = "bookshelf.update.dismissed";
 const STARTUP_DELAY = 5_000;
 const THROTTLE = 6 * 60 * 60 * 1_000;
 const CHECK_INTERVAL = 24 * 60 * 60 * 1_000;
+const RELEASE_TOAST = "bookshelf-update";
+const PROGRESS_TOAST = "bookshelf-update-progress";
+const RESTART_TOAST = "bookshelf-update-restart";
 const SEMVER = /^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
+
+export function usesMobileUpdates() {
+  return isTauri() && isMobile();
+}
 
 function parseVersion(version: string) {
   const match = SEMVER.exec(version);
@@ -96,8 +107,8 @@ function describeRelease(body: string) {
 
 let versionRequest: Promise<string> | undefined;
 
-function getCurrentVersion() {
-  versionRequest ??= getVersion().then((version) => {
+export function getCurrentVersion() {
+  versionRequest ??= (isTauri() ? getVersion() : Promise.resolve(browserVersion)).then((version) => {
     useUpdates.setState({ currentVersion: version });
     return version;
   }).catch((error) => {
@@ -126,35 +137,201 @@ async function restoreUpdateState() {
 }
 
 export async function openReleasePage(url: string) {
-  if (!isTauri() || !isReleaseUrl(url)) return;
+  if (!isReleaseUrl(url)) return;
   try {
-    await openUrl(url);
+    if (isTauri()) await openUrl(url);
+    else window.open(url, "_blank", "noopener,noreferrer");
   } catch (error) {
     console.warn("Could not open the BookShelf release page", error);
   }
 }
 
+function openManualUpdate(release: BookShelfRelease) {
+  toast.info("This install can't update itself. Opening the download page.");
+  void openReleasePage(release.url);
+}
+
+function reportUpdateFailure(error: unknown, release: BookShelfRelease) {
+  console.warn("Could not install the BookShelf update", error);
+  toast.error(`Update failed: ${errorMessage(error)}`, {
+    action: { label: "Download manually", onClick: () => void openReleasePage(release.url) },
+  });
+}
+
+async function saveActiveReadingPosition() {
+  const { doc, location } = useReader.getState();
+  if (doc && location) await api.saveReadingPosition(doc.id, location.locator, location.progress);
+}
+
+async function checkInstaller() {
+  if (usesMobileUpdates()) return null;
+  try {
+    // .deb/.rpm installs get the download page instead of replacing system packages in place.
+    const bundle = await getBundleType();
+    const windows = bundle === BundleType.Nsis || bundle === BundleType.Msi;
+    if (!windows && bundle !== BundleType.App && bundle !== BundleType.AppImage) return null;
+
+    const { check } = await import("@tauri-apps/plugin-updater");
+    const update = await check();
+    return update && { update, windows };
+  } catch (error) {
+    console.warn("Could not check for a BookShelf installer", error);
+    return null;
+  }
+}
+
+export async function restartToFinishUpdate() {
+  if (usesMobileUpdates()) return;
+  const { installation } = useUpdates.getState();
+  if (installation?.phase !== "restart") return;
+  const { release } = installation;
+  useUpdates.setState({ installation: { phase: "restarting", release } });
+  toast.dismiss(RESTART_TOAST);
+  try {
+    await saveActiveReadingPosition();
+    const { relaunch } = await import("@tauri-apps/plugin-process");
+    await relaunch();
+  } catch (error) {
+    useUpdates.setState({ installation: { phase: "restart", release } });
+    reportUpdateFailure(error, release);
+  }
+}
+
+async function runInstall(release: BookShelfRelease) {
+  if (useUpdates.getState().installation) return;
+  useUpdates.setState({ installation: { phase: "preparing" } });
+  toast.loading("Preparing update…", { id: PROGRESS_TOAST, dismissible: false });
+
+  try {
+    const installer = await checkInstaller();
+    if (!installer) {
+      openManualUpdate(release);
+      return;
+    }
+
+    const { update, windows } = installer;
+    const progressToast = {
+      id: PROGRESS_TOAST,
+      dismissible: false,
+      description: windows ? "BookShelf will close to finish updating" : undefined,
+    };
+    let total: number | undefined;
+    let downloaded = 0;
+    let lastPercentage: number | null | undefined;
+    let acceptingEvents = true;
+    const showDownload = (percentage: number | null) => {
+      if (lastPercentage === percentage) return;
+      lastPercentage = percentage;
+      useUpdates.setState({ installation: { phase: "downloading", percentage } });
+      const progress = percentage === null ? "" : ` ${percentage}%`;
+      toast.loading(`Downloading BookShelf ${update.version}…${progress}`, progressToast);
+    };
+
+    try {
+      // The Windows installer can exit before the reader's debounced save or unload handler runs.
+      await saveActiveReadingPosition();
+      showDownload(null);
+      await update.downloadAndInstall((event) => {
+        if (!acceptingEvents) return;
+        switch (event.event) {
+          case "Started":
+            total = event.data.contentLength;
+            if (total) showDownload(0);
+            break;
+          case "Progress":
+            downloaded += event.data.chunkLength;
+            if (total) showDownload(Math.min(100, Math.floor(downloaded / total * 100)));
+            break;
+          case "Finished":
+            useUpdates.setState({ installation: { phase: "installing" } });
+            toast.loading(`Installing BookShelf ${update.version}…`, progressToast);
+            break;
+        }
+      });
+    } finally {
+      acceptingEvents = false;
+      void update.close().catch((error) => console.warn("Could not release the BookShelf updater", error));
+    }
+
+    if (!windows) {
+      useUpdates.setState({ installation: { phase: "restart", release } });
+      toast.success(`BookShelf ${update.version} is installed`, {
+        id: RESTART_TOAST,
+        duration: Infinity,
+        action: { label: "Restart to finish", onClick: () => void restartToFinishUpdate() },
+      });
+    }
+  } catch (error) {
+    reportUpdateFailure(error, release);
+  } finally {
+    toast.dismiss(PROGRESS_TOAST);
+    if (useUpdates.getState().installation?.phase !== "restart") useUpdates.setState({ installation: null });
+  }
+}
+
+export function installUpdate(release: BookShelfRelease) {
+  if (useUpdates.getState().installation) return;
+  dismissRelease(release);
+  toast.dismiss(RELEASE_TOAST);
+  if (usesMobileUpdates()) {
+    void openReleasePage(release.url);
+  } else if (!isTauri() || import.meta.env.DEV) {
+    openManualUpdate(release);
+  } else if (useReader.getState().doc) {
+    toast(`Install BookShelf ${release.version}?`, {
+      id: "bookshelf-update-confirm",
+      description: "Your place in each book is saved.",
+      action: { label: "Install", onClick: () => void runInstall(release) },
+      cancel: { label: "Keep reading", onClick: () => {} },
+    });
+  } else {
+    void runInstall(release);
+  }
+}
+
 let dismissedVersion: string | null = null;
 
+function dismissRelease(release: BookShelfRelease) {
+  dismissedVersion = release.version;
+  writeStorage(DISMISSED_KEY, release.version);
+}
+
 function notifyRelease(release: BookShelfRelease, manual: boolean) {
+  if (useUpdates.getState().installation) return;
   if (!manual && release.version === (dismissedVersion ?? readStorage(DISMISSED_KEY))) return;
-  const dismiss = () => {
-    dismissedVersion = release.version;
-    writeStorage(DISMISSED_KEY, release.version);
+  const dismiss = () => dismissRelease(release);
+  const showRelease = () => {
+    dismiss();
+    void openReleasePage(release.url);
   };
-  toast(`BookShelf ${release.version} is available`, {
-    id: "bookshelf-update",
-    description: release.description || undefined,
-    duration: 15_000,
-    action: {
-      label: "What's new",
-      onClick: () => {
-        dismiss();
-        void openReleasePage(release.url);
-      },
-    },
-    cancel: { label: "Later", onClick: dismiss },
-    onDismiss: dismiss,
+  const title = `BookShelf ${release.version} is available`;
+  const options = { id: RELEASE_TOAST, duration: 15_000, onDismiss: dismiss };
+  if (usesMobileUpdates()) {
+    toast(title, {
+      ...options,
+      description: release.description || undefined,
+      action: { label: "What's new", onClick: showRelease },
+      cancel: { label: "Later", onClick: dismiss },
+    });
+    return;
+  }
+
+  toast(title, {
+    ...options,
+    description: createElement("div", null,
+      release.description || null,
+      createElement("div", { className: "mt-2 flex flex-wrap gap-2" },
+        createElement(Button, { size: "sm", variant: "primary", onClick: () => installUpdate(release) }, "Install"),
+        createElement(Button, { size: "sm", onClick: () => {
+          toast.dismiss(RELEASE_TOAST);
+          showRelease();
+        } }, "What's new"),
+        createElement(Button, { size: "sm", variant: "ghost", onClick: () => {
+          dismiss();
+          toast.dismiss(RELEASE_TOAST);
+        } }, "Later"),
+      ),
+    ),
   });
 }
 
@@ -183,7 +360,7 @@ async function requestLatestRelease() {
     const latest = compareVersions(tag_name, installed) > 0
       ? { version, url: html_url, description: typeof body === "string" ? describeRelease(body) : "" }
       : null;
-    useUpdates.setState({ latest, available: latest !== null });
+    useUpdates.setState({ latest, available: latest !== null, upToDate: latest === null });
     // Keep the indicator visible when a restart falls inside the throttle window.
     writeStorage(LATEST_KEY, latest ? JSON.stringify(latest) : null);
     if (latest) {
@@ -199,7 +376,7 @@ async function requestLatestRelease() {
 }
 
 export async function checkForUpdates({ manual = false } = {}): Promise<void> {
-  if (!isTauri() || navigator.onLine === false || (!manual && !useSettings.getState().values["app.checkUpdates"])) return;
+  if (navigator.onLine === false || (!manual && (!isTauri() || !useSettings.getState().values["app.checkUpdates"]))) return;
   if (activeCheck) {
     manualRequested ||= manual;
     return activeCheck;

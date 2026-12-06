@@ -15,6 +15,8 @@
     "dialog:allow-confirm",
     "dialog:allow-message",
     "window-state:default",
+    "updater:default",
+    "process:allow-restart",
     {
       "identifier": "opener:allow-open-url",
       "allow": [{ "url": "https://*" }, { "url": "http://*" }, { "url": "mailto:*" }, { "url": "tel:*" }]

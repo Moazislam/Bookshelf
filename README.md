@@ -98,6 +98,48 @@ The installers are not code-signed, so the first launch shows a warning:
 - **Linux:** no warning. Make the AppImage executable with `chmod +x`.
 - **Android:** download the `.apk` on your phone and open it. Android asks you to allow installs from your browser or file manager the first time.
 
+## Updates
+
+Desktop installs support in-app updates starting with BookShelf 0.4.0. If you use 0.3.x, download and install 0.4.0 manually once. To install a newer release, choose **Install** in the notification or **Install update** in **Settings → Updates**.
+
+Linux AppImage installs update in place. On `.deb`, `.rpm`, and Android installs, the update notification links to the GitHub release page for a manual download.
+
+### Sign desktop updates
+
+Generate a signing key once and keep a secure backup of the private key and its password.
+
+```bash
+pnpm tauri signer generate -w ~/.tauri/bookshelf-updater.key
+```
+
+Copy the contents of `bookshelf-updater.key.pub` into `plugins.updater.pubkey` in `src-tauri/tauri.conf.json`, replacing `REPLACE_WITH_UPDATER_PUBLIC_KEY`. In GitHub, add these repository secrets under **Settings → Secrets and variables → Actions**.
+
+- `TAURI_SIGNING_PRIVATE_KEY` contains the contents of `bookshelf-updater.key`.
+- `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` contains the password if you set one.
+
+Before publishing a tagged draft release, check that `latest.json` contains entries for Windows NSIS, macOS Apple Silicon and Intel, and Linux AppImage. To build a local installer without a signing key, pass `--config` with a JSON file containing `{"bundle":{"createUpdaterArtifacts":false}}`. See the [Tauri signing guide](https://v2.tauri.app/plugin/updater/#signing-updates).
+
+### Test an update locally
+
+1. Generate a separate temporary keypair, for example with `pnpm tauri signer generate -w ~/.tauri/bookshelf-updater-test.key`. Set `TAURI_SIGNING_PRIVATE_KEY` to the absolute path to the temporary private key and set `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` to its password.
+2. In a local JSON override for debug builds, set `version` to `0.4.0`, `plugins.updater.pubkey` to the temporary public key contents, and `plugins.updater.endpoints` to `["http://localhost:8765/latest.json"]`. Give both builds the same test-only `productName` and `identifier` to isolate them from your regular BookShelf installation.
+3. Run `pnpm tauri build --debug --config <override-path> --bundles <nsis|app|appimage>` using the bundle for your platform. Install the baseline NSIS bundle, or copy the baseline macOS `.app` or AppImage to a writable directory outside the build output. Then change the override's `version` to `0.4.1` and run the build again with the same key and app identity.
+4. In a test directory, copy the new `.exe`, `.app.tar.gz`, or `.AppImage`. Create `latest.json` with `version` set to `0.4.1` and a `platforms` entry for your machine (for example `windows-x86_64`, `darwin-aarch64`, or `linux-x86_64`). Set that entry's `url` to the local artifact URL and its `signature` to the contents of the matching `.sig` file. Run `python -m http.server 8765 --bind localhost` in that directory. See the [Tauri manifest format](https://v2.tauri.app/plugin/updater/#static-json-file).
+5. Open the baseline app's WebView inspector and run the following to simulate GitHub having announced the new version. The startup throttle lets BookShelf use the cached notification while the native updater fetches your local manifest.
+
+   ```js
+   localStorage.setItem("bookshelf.update.latest", JSON.stringify({
+     version: "0.4.1",
+     url: "https://github.com/Moazislam/Bookshelf/releases/tag/v0.4.1",
+     description: "Local update test",
+   }));
+   localStorage.setItem("bookshelf.update.lastCheck", String(Date.now()));
+   localStorage.removeItem("bookshelf.update.dismissed");
+   location.reload();
+   ```
+
+6. Choose **Install update** in **Settings → Updates** and check the download toast. Windows closes for the passive installer. On macOS or Linux, click **Restart to finish**. Verify that **Settings → Updates** shows `0.4.1` after launch.
+
 ## Android
 
 The same app runs on Android, with a phone layout below 768 px wide. That layout has bottom tabs, a slide-in sidebar, and tap the left or right edge to turn EPUB and comic pages. Every phone keeps its own library; there is no sync.
