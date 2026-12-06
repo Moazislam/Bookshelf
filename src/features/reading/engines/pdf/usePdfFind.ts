@@ -5,7 +5,7 @@ import {
   createOcrPageFindText, createPageFindText, findMatchesInPageOrder, findPageMatches, prepareFindQuery, type PdfFindMatch,
 } from "./findMatches";
 import { markPdfFindRevealed } from "./usePdfFindHighlights";
-import type { PdfOcrLineLoader } from "./usePdfOcrLines";
+import type { PdfIndexedTextLoader, PdfOcrLineLoader } from "./usePdfTextSources";
 
 type PageText = ReturnType<typeof createPageFindText>;
 type MatchesByPage = ReadonlyMap<number, readonly PdfFindMatch[]>;
@@ -29,19 +29,28 @@ function readNativePageText(pdf: PDFDocumentProxy, page: number) {
   return pending;
 }
 
-async function readPageText(pdf: PDFDocumentProxy, page: number, readOcrLines: PdfOcrLineLoader | undefined, signal: AbortSignal) {
+async function readPageText(
+  pdf: PDFDocumentProxy, page: number, readOcrLines: PdfOcrLineLoader | undefined,
+  readIndexedText: PdfIndexedTextLoader | undefined, signal: AbortSignal,
+) {
   const native = await readNativePageText(pdf, page);
-  if (signal.aborted || !readOcrLines || native.text.trim()) return native;
+  if (signal.aborted || native.text.trim()) return native;
 
-  let cache = ocrTextCaches.get(readOcrLines);
-  if (!cache) ocrTextCaches.set(readOcrLines, cache = new Map());
-  const cached = cache.get(page);
-  if (cached) return cached;
-  const lines = await readOcrLines(page);
-  if (signal.aborted) return native;
-  const source = createOcrPageFindText(lines);
-  cache.set(page, source);
-  return source;
+  if (readOcrLines) {
+    let cache = ocrTextCaches.get(readOcrLines);
+    if (!cache) ocrTextCaches.set(readOcrLines, cache = new Map());
+    const cached = cache.get(page);
+    if (cached) return cached;
+    const lines = await readOcrLines(page);
+    if (signal.aborted) return native;
+    if (lines.length) {
+      const source = createOcrPageFindText(lines);
+      cache.set(page, source);
+      return source;
+    }
+  }
+
+  return (await readIndexedText?.(page)) ?? native;
 }
 
 function waitForIdle(signal: AbortSignal) {
@@ -91,17 +100,29 @@ interface FindSelection {
   match: PdfFindMatch;
 }
 
+export interface PdfFindTarget {
+  key: string;
+  query: string;
+  locator?: string;
+}
+
+interface FindOptions {
+  readOcrLines?: PdfOcrLineLoader;
+  readIndexedText?: PdfIndexedTextLoader;
+  enabled?: boolean;
+  target?: PdfFindTarget;
+}
+
 export function usePdfFind(
   pdf: PDFDocumentProxy | null,
   currentPage: () => number,
   onNavigate: (page: number, recordHistory: boolean) => void,
-  readOcrLines?: PdfOcrLineLoader,
-  enabled = true,
+  { readOcrLines, readIndexedText, enabled = true, target }: FindOptions = {},
 ) {
   const [isOpen, setOpen] = useState(false);
   const [criteria, setRequest] = useState<FindRequest>({ query: "", matchCase: false, wholeWord: false });
   // Results and active matches are valid only for this text source and search.
-  const request = useMemo(() => ({ ...criteria }), [criteria, pdf, readOcrLines]);
+  const request = useMemo(() => ({ ...criteria }), [criteria, pdf, readOcrLines, readIndexedText]);
   const [results, setResults] = useState<FindResults>();
   const [selection, setSelection] = useState<FindSelection>();
   const [focusVersion, focusInput] = useState(0);
@@ -123,7 +144,7 @@ export function usePdfFind(
     if (selectedMatch.current?.request === request) markPdfFindRevealed(selectedMatch.current.match);
   }, [request]);
 
-  const open = useCallback((query?: string, locator?: string) => {
+  const open = useCallback((query?: string, locator?: string, recordHistory = true) => {
     setOpen(true);
     if (query === undefined) {
       focusInput((value) => value + 1);
@@ -132,9 +153,21 @@ export function usePdfFind(
     pending.current?.abort();
     const page = Number.parseInt(locator ?? "", 10);
     const targetPage = page >= 1 ? page : undefined;
-    if (targetPage !== undefined) navigation.current.onNavigate(targetPage, true);
+    if (targetPage !== undefined) navigation.current.onNavigate(targetPage, recordHistory);
     setRequest((current) => ({ ...current, query, targetPage }));
   }, []);
+
+  const openedRoute = useRef<string | undefined>(undefined);
+  const { key: routeKey, query: routeQuery, locator: routeLocator } = target ?? {};
+  useEffect(() => {
+    if (!routeKey) {
+      openedRoute.current = undefined;
+      return;
+    }
+    if (!pdf || !enabled || !routeQuery || openedRoute.current === routeKey) return;
+    openedRoute.current = routeKey;
+    open(routeQuery, routeLocator, false);
+  }, [pdf, enabled, routeKey, routeQuery, routeLocator, open]);
 
   const close = useCallback(() => {
     pending.current?.abort();
@@ -176,7 +209,7 @@ export function usePdfFind(
           const page = (firstPage - 1 + offset++) % pdf.numPages + 1;
           let source: PageText;
           try {
-            source = await readPageText(pdf, page, readOcrLines, signal);
+            source = await readPageText(pdf, page, readOcrLines, readIndexedText, signal);
           } catch (error) {
             if (!signal.aborted) console.warn("PDF find could not read page text", page, error);
             continue;
@@ -211,7 +244,7 @@ export function usePdfFind(
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [pdf, enabled, isOpen, request, query, readOcrLines, select]);
+  }, [pdf, enabled, isOpen, request, query, readOcrLines, readIndexedText, select]);
 
   const matchesByPage = isOpen && enabled && results?.request === request ? results.pages : EMPTY_MATCHES;
   const activeMatch = isOpen && enabled && selection?.request === request ? selection.match : undefined;

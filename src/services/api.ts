@@ -130,11 +130,13 @@ export const api = {
     call<{ jobId: string; total: number }>("import_paths", { paths, collectionId: collectionId ?? null }),
   finalizePdfImport: (
     id: string,
+    contentHash: string,
     meta: { title?: string; author?: string; description?: string; published?: string; pageCount: number },
     coverJpeg: number[] | null,
-  ) => call<Document>("finalize_pdf_import", { id, meta, coverJpeg }),
-  indexDocumentText: (id: string, chunks: TextChunk[], reset: boolean, done: boolean, ocr = false) =>
-    call<void>("index_document_text", { id, chunks, reset, done, ocr }),
+  ) => call<Document>("finalize_pdf_import", { id, contentHash, meta, coverJpeg }),
+  indexDocumentText: (id: string, contentHash: string, chunks: TextChunk[], reset: boolean, done: boolean, ocr = false) =>
+    call<void>("index_document_text", { id, contentHash, chunks, reset, done, ocr }),
+  getIndexedPdfText: (id: string) => call<Array<[string, string]>>("get_indexed_pdf_text", { id }),
   updateDocuments: (ids: string[], patch: DocumentPatch) => call<Document[]>("update_documents", { ids, patch }),
   removeDocuments: (ids: string[], deleteFiles: boolean) =>
     call<{ removed: number; trashed: number; failed: string[] }>("remove_documents", { ids, deleteFiles }),
@@ -227,7 +229,8 @@ export const api = {
   recordReadingSession: (s: { documentId: string; startedAt: number; endedAt: number; activeSeconds: number; pagesRead: number }) =>
     call<void>("record_reading_session", s),
   cacheGet: (documentId: string, key: string) => call<string | null>("cache_get", { documentId, key }),
-  cacheSet: (documentId: string, key: string, value: string) => call<void>("cache_set", { documentId, key, value }),
+  cacheSet: (documentId: string, key: string, value: string, contentHash?: string) =>
+    call<void>("cache_set", { documentId, key, value, contentHash }),
 
   // search & stats
   search: (query: string, limit = 20) => call<SearchResults>("search", { query, limit }),

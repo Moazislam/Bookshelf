@@ -26,6 +26,7 @@ import { listenAndroidVolumeKeys, setAndroidImmersive, setAndroidKeepScreenOn, s
 import { useLibrary } from "@/stores/library";
 import { useSettings } from "@/stores/settings";
 import { useReader, type ReaderEngine, type ReaderLocation } from "@/features/reading/store";
+import { flushReadingPosition, scheduleReadingPosition } from "@/features/reading/position";
 import { useReadingSession } from "@/features/reading/session";
 import { useSwipePaging } from "@/features/reading/useSwipePaging";
 import { LeftPanel, RightPanel, SidePanel, useSidePanelWidths, type LeftTab, type RightTab } from "@/features/reading/ReaderPanels";
@@ -47,7 +48,7 @@ import { relinkDocument } from "@/features/documents/actions";
 import { useShortcut } from "@/hooks";
 import { BackPriority, useBackHandler } from "@/hooks/useBackHandler";
 import { useReducedMotion } from "@/hooks/useReducedMotion";
-import { cn, debounce, isTypingTarget } from "@/utils";
+import { cn, isTypingTarget } from "@/utils";
 import type { Document as BookDocument } from "@/types";
 import { WindowControls, ownTitleBar } from "@/components/layout/WindowControls";
 
@@ -204,13 +205,6 @@ function PdfZoomControls({ state }: { state: PdfZoom }) {
 
 function ReaderMenuRow({ icon: Icon, children, onClick }: { icon: typeof PanelLeft; children: string; onClick: () => void }) {
   return <Button variant="ghost" className="h-12 w-full justify-start gap-3 px-3 text-sm text-fg" onClick={onClick}><Icon />{children}</Button>;
-}
-
-function savePosition(docId: string, locator: string, progress: number) {
-  const saved = api.saveReadingPosition(docId, locator, progress).catch(() => {});
-  const cur = useLibrary.getState().byId[docId];
-  if (cur) useLibrary.getState().upsertDocuments([{ ...cur, progress, openedAt: Date.now() }]);
-  return saved;
 }
 
 export function ReaderPage() {
@@ -400,6 +394,9 @@ function useAutoHideChrome(enabled: boolean, surface: RefObject<HTMLDivElement |
 function ReaderContent() {
   const { id } = useParams();
   const [params] = useSearchParams();
+  const { key: routeKey } = useLocation();
+  const routeQuery = params.get("q");
+  const routeLocator = params.get("loc");
   const navigate = useNavigate();
   const fromStore = useLibrary((s) => (id ? s.byId[id] : undefined));
   const loaded = useLibrary((s) => s.loaded);
@@ -540,13 +537,12 @@ function ReaderContent() {
       set({ highlights, bookmarks: bm });
       const hlId = params.get("hl");
       const hl = hlId ? highlights.find((h) => h.id === hlId) : undefined;
-      const q = params.get("q");
-      if (q) {
-        set({ findQuery: q });
+      if (routeQuery && d.format !== "pdf") {
+        set({ findQuery: routeQuery });
         setLeftTab("search");
         setPhonePanel("left");
       }
-      setInitial(params.get("loc") ?? (hl ? hl.locator : null) ?? pos?.locator ?? null);
+      setInitial(routeLocator ?? (hl ? hl.locator : null) ?? pos?.locator ?? null);
       if (hl) setTimeout(() => { if (alive) useReader.getState().engine?.goToHighlight(hl); }, 900);
       await api.markDocumentOpened(d.id);
       const fresh = await api.getDocument(d.id);
@@ -561,16 +557,11 @@ function ReaderContent() {
   useReadingSession(doc && doc.id === id && !doc.missing ? doc.id : undefined);
 
   // Persist position (debounced) and keep progress in the library store fresh.
-  const save = useRef(debounce(savePosition, 800));
   useEffect(() => {
-    if (readerReady && doc && location) save.current(doc.id, location.locator, location.progress);
+    if (readerReady && doc && location) scheduleReadingPosition(doc.id, location.locator, location.progress);
   }, [doc, location, readerReady]);
   useEffect(() => {
-    const flushOnExit = () => {
-      save.current.cancel();
-      const { doc: current, location: loc } = useReader.getState();
-      if (current && current.id === id && loc) return savePosition(current.id, loc.locator, loc.progress);
-    };
+    const flushOnExit = () => id ? flushReadingPosition(id).catch(() => {}) : undefined;
     window.addEventListener("beforeunload", flushOnExit);
     return () => {
       window.removeEventListener("beforeunload", flushOnExit);
@@ -885,7 +876,10 @@ function ReaderContent() {
           <div className="absolute inset-0 overflow-clip">
             <div ref={surface} className="relative h-full">
               <Suspense fallback={<EngineLoading />}>
-                {doc.format === "pdf" ? <PdfEngine key={doc.id} doc={doc} initial={initial ?? null} presenting={presenting} /> : <Engine key={doc.id} doc={doc} initial={initial ?? null} />}
+                {doc.format === "pdf" ? (
+                  <PdfEngine key={doc.id} doc={doc} initial={initial ?? null} presenting={presenting}
+                    findTarget={routeQuery ? { key: routeKey, query: routeQuery, locator: routeLocator ?? undefined } : undefined} />
+                ) : <Engine key={doc.id} doc={doc} initial={initial ?? null} />}
               </Suspense>
             </div>
           </div>

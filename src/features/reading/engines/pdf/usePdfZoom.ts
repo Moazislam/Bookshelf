@@ -1,4 +1,5 @@
 import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { PDF_DOUBLE_TAP_MS } from "./gestureTiming";
 import { anchorScroll, clampZoom, CSS_PIXELS_PER_POINT, nextStep, type Point, type ZoomAnchor, type ZoomMode } from "./zoomMath";
 
 const GESTURE_IDLE = 250;
@@ -352,7 +353,7 @@ export function usePdfZoom(options: Options) {
         return;
       }
       const last = state.lastTap;
-      if (last?.page === start.page && now - last.time <= TAP_INTERVAL && distance(last.point, point) <= TAP_SLOP * 2) {
+      if (last?.page === start.page && now - last.time <= PDF_DOUBLE_TAP_MS && distance(last.point, point) <= TAP_SLOP * 2) {
         event.preventDefault();
         state.touchZoomTime = now;
         state.lastTap = null;

@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "camelCase")]
 pub struct Document {
     pub id: String,
+    pub content_hash: String,
     pub path: String,
     pub format: String,
     pub file_name: String,

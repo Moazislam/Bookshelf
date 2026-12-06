@@ -2,7 +2,8 @@
 //! guarantees around never deleting documents implicitly.
 
 use crate::commands::collections::{creates_cycle, delete_collection_inner};
-use crate::commands::documents::{ImportOptions, ImportOutcome, get_doc, get_ocr_lines_inner, import_one, index_document_text_inner};
+use crate::commands::documents::get_indexed_pdf_text_inner;
+use crate::commands::documents::{ImportOptions, ImportOutcome, PdfMeta, finalize_pdf_import_inner, get_doc, get_ocr_lines_inner, import_one, index_document_text_inner, relink_document_inner, require_document_hash};
 use crate::models::{OcrLine, TextChunk};
 use crate::commands::search::search_inner;
 use crate::database::Db;
@@ -173,6 +174,7 @@ fn ocr_lines_migration_preserves_documents_highlights_and_search() {
         assert_eq!(conn.query_row(query, [], |r| r.get::<_, i64>(0)).unwrap(), 1, "{query}");
     }
     assert!(get_ocr_lines_inner(&conn, "d1", None).unwrap().is_empty());
+    assert_eq!(get_indexed_pdf_text_inner(&conn, "d1").unwrap(), vec![("2".into(), "Searchable text".into())]);
 }
 
 #[test]
@@ -218,6 +220,103 @@ fn moved_file_is_relinked_on_reimport() {
     std::fs::rename(&a, &b).unwrap();
     assert!(matches!(import_one(&mut conn, &covers, &b, &no_copy()).unwrap(), ImportOutcome::Relinked(r) if r == id));
     assert!(get_doc(&conn, &id).unwrap().path.ends_with("b.txt"));
+}
+
+fn relink(conn: &mut rusqlite::Connection, id: &str, file: &std::path::Path, force: bool) -> crate::commands::documents::RelinkResult {
+    let (path, format) = crate::filesystem::paths::validate_document_path(&file.to_string_lossy()).unwrap();
+    let hash = crate::document_processing::hash::file_hash(&path).unwrap();
+    relink_document_inner(conn, id, &path, format, &hash, force).unwrap()
+}
+
+#[test]
+fn forced_pdf_relink_clears_index_but_preserves_reading_state() {
+    let dir = tempfile::tempdir().unwrap();
+    let pdf = write_file(dir.path(), "original.pdf", "%PDF-1.4 original pages");
+    let replacement = write_file(dir.path(), "replacement.pdf", "%PDF-1.4 different pages");
+    let db = Db::open_in_memory().unwrap();
+    let mut conn = db.conn();
+    let ImportOutcome::Imported { id, .. } = import_one(&mut conn, dir.path(), &pdf, &no_copy()).unwrap() else { panic!() };
+    index_document_text_inner(&mut conn, &id, &[ocr_chunk(2, "stale OCR text")], true, true, Some(true)).unwrap();
+    for statement in [
+        "UPDATE documents SET metadata_ready=1, page_count=9, missing=1 WHERE id=?1",
+        "INSERT INTO highlights (id, document_id, locator, anchor, text, created_at, updated_at) VALUES ('h1',?1,'2','{}','quote',0,0)",
+        "INSERT INTO notes (id, document_id, highlight_id, body, created_at, updated_at) VALUES ('n1',?1,'h1','note body',0,0)",
+        "INSERT INTO bookmarks (id, document_id, locator, label, created_at) VALUES ('b1',?1,'2','Page 2',0)",
+        "INSERT INTO reading_positions VALUES (?1,'2',0.5,0)",
+        "INSERT INTO document_cache VALUES (?1,'ocr.progress','{\"next\":3}')",
+    ] {
+        conn.execute(statement, [&id]).unwrap();
+    }
+    let cover_name = format!("{id}.jpg");
+    let existing_cover = write_file(dir.path(), &cover_name, "existing cover");
+    conn.execute("UPDATE documents SET cover_path=?1 WHERE id=?2", params![cover_name, id]).unwrap();
+    let matching = dir.path().join("moved.pdf");
+    std::fs::rename(&pdf, &matching).unwrap();
+    let relinked = relink(&mut conn, &id, &matching, false);
+    assert!(relinked.hash_matches);
+    let matched_doc = relinked.document.unwrap();
+    assert_eq!(matched_doc.text_source.as_deref(), Some("ocr"));
+    require_document_hash(&conn, &id, &matched_doc.content_hash).unwrap();
+
+    let unconfirmed = relink(&mut conn, &id, &replacement, false);
+    assert!(!unconfirmed.hash_matches);
+    assert!(unconfirmed.document.is_none());
+    assert_eq!(get_ocr_lines_inner(&conn, &id, Some(2)).unwrap(), vec![ocr_line("stale OCR text")]);
+    assert_eq!(search_inner(&conn, "stale", 10).unwrap().content.len(), 1);
+
+    let relinked = relink(&mut conn, &id, &replacement, true);
+    assert!(!relinked.hash_matches);
+    let doc = relinked.document.unwrap();
+    assert_eq!(doc.id, id);
+    assert!(require_document_hash(&conn, &id, &matched_doc.content_hash).is_err());
+    require_document_hash(&conn, &id, &doc.content_hash).unwrap();
+    assert!(doc.path.ends_with("replacement.pdf"));
+    assert!(!doc.missing);
+    assert!(!doc.metadata_ready && !doc.text_indexed);
+    assert_eq!(doc.text_source, None);
+    assert_eq!(doc.page_count, None);
+    assert!(get_ocr_lines_inner(&conn, &id, None).unwrap().is_empty());
+    assert!(search_inner(&conn, "stale", 10).unwrap().content.is_empty());
+    let cache_count: i64 = conn.query_row("SELECT count(*) FROM document_cache WHERE document_id=?1", [&id], |r| r.get(0)).unwrap();
+    assert_eq!(cache_count, 0);
+    for query in [
+        "SELECT count(*) FROM highlights WHERE id='h1' AND document_id=?1 AND locator='2' AND text='quote'",
+        "SELECT count(*) FROM notes WHERE id='n1' AND document_id=?1 AND highlight_id='h1' AND body='note body'",
+        "SELECT count(*) FROM bookmarks WHERE id='b1' AND document_id=?1 AND locator='2'",
+        "SELECT count(*) FROM reading_positions WHERE document_id=?1 AND locator='2' AND progress=0.5",
+    ] {
+        assert_eq!(conn.query_row(query, [&id], |r| r.get::<_, i64>(0)).unwrap(), 1, "{query}");
+    }
+
+    let mut generated_cover = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new(&mut generated_cover)
+        .encode(&[0, 0, 0], 1, 1, image::ExtendedColorType::Rgb8)
+        .unwrap();
+    let meta = || PdfMeta { title: None, author: None, description: None, published: None, page_count: 3 };
+    assert!(finalize_pdf_import_inner(&conn, dir.path(), &id, &matched_doc.content_hash, meta(), None).is_err());
+    let processed = finalize_pdf_import_inner(&conn, dir.path(), &id, &doc.content_hash, meta(), Some(&generated_cover)).unwrap();
+    assert_eq!(processed.page_count, Some(3));
+    assert!(processed.metadata_ready);
+    assert_eq!(std::fs::read(existing_cover).unwrap(), b"existing cover");
+}
+
+#[test]
+fn forced_text_relink_reindexes_replacement_contents() {
+    let dir = tempfile::tempdir().unwrap();
+    let original = write_file(dir.path(), "original.txt", "oldword");
+    let replacement = write_file(dir.path(), "replacement.txt", "newword");
+    let db = Db::open_in_memory().unwrap();
+    let mut conn = db.conn();
+    let ImportOutcome::Imported { id, .. } = import_one(&mut conn, dir.path(), &original, &no_copy()).unwrap() else { panic!() };
+
+    let relinked = relink(&mut conn, &id, &replacement, true);
+    let doc = relinked.document.unwrap();
+    assert!(doc.metadata_ready && doc.text_indexed);
+    assert_eq!(doc.text_source.as_deref(), Some("native"));
+    assert!(search_inner(&conn, "oldword", 10).unwrap().content.is_empty());
+    let found = search_inner(&conn, "newword", 10).unwrap().content;
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].document_id, id);
 }
 
 #[test]
@@ -396,6 +495,7 @@ fn ocr_lines_round_trip_by_page_and_reset_with_indexed_text() {
     assert_eq!(get_ocr_lines_inner(&conn, "d1", Some(2)).unwrap(), vec![ocr_line("first")]);
     assert_eq!(get_ocr_lines_inner(&conn, "d1", Some(4)).unwrap(), vec![ocr_line("second")]);
     assert_eq!(get_ocr_lines_inner(&conn, "d1", None).unwrap(), vec![ocr_line("first")]);
+    assert!(get_indexed_pdf_text_inner(&conn, "d1").unwrap().is_empty());
 
     index_document_text_inner(&mut conn, "d1", &[], true, false, Some(true)).unwrap();
     assert!(get_ocr_lines_inner(&conn, "d1", None).unwrap().is_empty());

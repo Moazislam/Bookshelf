@@ -17,8 +17,8 @@ import { clampZoom, CSS_PIXELS_PER_POINT, trimScrollPadding, type Point, type Zo
 import { createPdfRows, getFitScale, getPdfRowGeometry, getPdfRowSize, getPdfRowSizes } from "./pdf/spreadLayout";
 import { rotatePdfPoint, rotatePdfRect } from "./pdf/rotation";
 import { PdfFindBar } from "./pdf/PdfFindBar";
-import { usePdfFind } from "./pdf/usePdfFind";
-import { usePdfOcrLines } from "./pdf/usePdfOcrLines";
+import { usePdfFind, type PdfFindTarget } from "./pdf/usePdfFind";
+import { usePdfTextSources } from "./pdf/usePdfTextSources";
 import { pushPdfHistory, stepPdfHistory, type PdfHistory } from "./pdf/pdfHistory";
 import { pdfSelectionOffsets } from "./pdf/selectionQuote";
 import { usePdfPrint } from "./pdf/usePdfPrint";
@@ -87,7 +87,12 @@ function mergeRects(rects: Rect[]): Rect[] {
   return out;
 }
 
-export function PdfEngine({ doc, initial, presenting = false }: { doc: Document; initial: string | null; presenting?: boolean }) {
+export function PdfEngine({ doc, initial, presenting = false, findTarget }: {
+  doc: Document;
+  initial: string | null;
+  presenting?: boolean;
+  findTarget?: PdfFindTarget;
+}) {
   const set = useReader((s) => s.set);
   const highlights = useReader((s) => s.highlights);
   const active = useReader((s) => s.activeHighlight);
@@ -624,8 +629,10 @@ export function PdfEngine({ doc, initial, presenting = false }: { doc: Document;
     if (record) navigate(page, 0, undefined, true);
     else if (currentPage() !== page) scrollToPage(page);
   }, [navigate, currentPage, scrollToPage]);
-  const readOcrLines = usePdfOcrLines(pdf, doc);
-  const find = usePdfFind(pdf, currentPage, findNavigate, readOcrLines, !presenting);
+  const { readOcrLines, readIndexedText } = usePdfTextSources(pdf, doc);
+  const find = usePdfFind(pdf, currentPage, findNavigate, {
+    readOcrLines, readIndexedText, enabled: !presenting && box.w > 0, target: findTarget,
+  });
   const closeFind = find.close;
   const stopFollowing = find.stopFollowing;
   const stepHistory = useCallback((direction: -1 | 1) => {

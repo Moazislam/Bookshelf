@@ -18,6 +18,7 @@ interface UpdatesState {
   available: boolean;
   currentVersion: string | null;
   checking: boolean;
+  checkError: string | null;
   upToDate: boolean;
   installation: Installation | null;
 }
@@ -28,6 +29,7 @@ export const useUpdates = create<UpdatesState>(() => ({
   available: false,
   currentVersion: null,
   checking: false,
+  checkError: null,
   upToDate: false,
   installation: null,
 }));

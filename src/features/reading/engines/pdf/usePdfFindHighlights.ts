@@ -17,8 +17,9 @@ interface FindRect {
   current: boolean;
 }
 
-function rangesForMatch(divs: readonly HTMLElement[], { start, end }: PdfFindMatch) {
+function rangesForMatch(divs: readonly HTMLElement[], { start, end, unpositioned }: PdfFindMatch) {
   const ranges: Range[] = [];
+  if (unpositioned) return ranges;
   for (let item = start.item; item <= end.item; item++) {
     const node = divs[item]?.firstChild;
     if (!(node instanceof Text) || !node.isConnected) continue;

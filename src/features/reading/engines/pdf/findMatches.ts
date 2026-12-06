@@ -26,12 +26,14 @@ export interface PdfFindMatch {
   page: number;
   start: PdfFindPosition;
   end: PdfFindPosition;
+  unpositioned?: true;
 }
 
 interface PageText {
   text: string;
   runs: TextRun[];
   normalized: { sensitive?: NormalizedText; insensitive?: NormalizedText };
+  unpositioned?: true;
 }
 
 interface FindOptions {
@@ -56,6 +58,10 @@ export function createPageFindText(items: readonly (TextItem | { type: string })
 export function createOcrPageFindText(lines: readonly OcrLine[]): PageText {
   // Each sorted fragment has one rendered span. Separators are searchable as spaces.
   return createPageFindText(sortOcrLines(lines).map(({ text }) => ({ str: text, hasEOL: true })));
+}
+
+export function createIndexedPageFindText(text: string): PageText {
+  return { ...createPageFindText([{ str: text, hasEOL: false }]), unpositioned: true };
 }
 
 export function findMatchesInPageOrder(pages: ReadonlyMap<number, readonly PdfFindMatch[]>) {
@@ -131,7 +137,9 @@ export function findPageMatches(source: PageText, page: number, query: ReturnTyp
     if (!query.wholeWord || (!wordCharacter(previousCodePoint(value, index)) && !wordCharacter(value.codePointAt(end)))) {
       const startOffset = originalOffset(changes, index, false);
       const endOffset = originalOffset(changes, end - 1, true);
-      matches.push({ page, start: textPosition(source.runs, startOffset, false), end: textPosition(source.runs, endOffset, true) });
+      const match: PdfFindMatch = { page, start: textPosition(source.runs, startOffset, false), end: textPosition(source.runs, endOffset, true) };
+      if (source.unpositioned) match.unpositioned = true;
+      matches.push(match);
       // A ligature occupies one printed glyph even when it expands to several letters.
       while (index + 1 < value.length && originalOffset(changes, index + 1, false) === startOffset) index++;
       index = value.indexOf(query.value, Math.max(index + 1, end));
