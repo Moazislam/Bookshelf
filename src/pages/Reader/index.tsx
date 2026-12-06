@@ -174,7 +174,7 @@ function PdfZoomControls({ state }: { state: PdfZoom }) {
   const presets = [0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4, 8, 16];
   const custom = typeof state.zoom === "number" && !presets.includes(state.zoom);
   return (
-    <div className="flex items-center gap-0.5">
+    <div data-tour="reader-zoom" className="flex items-center gap-0.5">
       <IconButton label="Zoom out" shortcut="Ctrl+-" onClick={() => engine?.zoom?.(-1)}><ZoomOut /></IconButton>
       <Select
         value={custom ? "custom" : state.zoom}
@@ -520,7 +520,7 @@ export function ReaderPage() {
     <div className={cn("flex h-full flex-col bg-bg", phoneChrome)} style={readingStyle} onMouseMove={(e) => fullscreen && setChromeHidden(e.clientY > 70)}>
       <header className={cn("z-20 flex min-h-12 shrink-0 items-center gap-1 border-b border-border bg-bg px-2 pt-safe-t transition-[transform,opacity] max-md:motion-reduce:transition-none", phoneChrome, immersive && "hidden", fullscreen && "absolute inset-x-0 top-0 shadow-md", fullscreen && chromeHidden && "pointer-events-none -translate-y-full opacity-0")}>
         <IconButton label="Back" onClick={back}><ArrowLeft /></IconButton>
-        {!phone && <IconButton label="Contents & bookmarks" shortcut="Ctrl+[" active={leftOpen} onClick={() => showLeft(!shownLeft)}><PanelLeft /></IconButton>}
+        {!phone && <IconButton data-tour="reader-contents" label="Contents & bookmarks" shortcut="Ctrl+[" active={leftOpen} onClick={() => showLeft(!shownLeft)}><PanelLeft /></IconButton>}
         <div className="mx-2 min-w-0 flex-1">
           <div className="truncate text-[13px] font-semibold leading-tight">{doc.title}</div>
           <div className="truncate text-[12px] text-muted max-md:text-(color:--reading-fg) max-md:opacity-70">{[doc.author, location?.label].filter(Boolean).join(" · ")}</div>
@@ -534,7 +534,7 @@ export function ReaderPage() {
               <IconButton label="Next" onClick={() => engine?.next()}><ChevronRight /></IconButton>
               <IconButton label="Find in document" shortcut="Ctrl+F" onClick={openFind}><Search /></IconButton>
             </span>
-            <ResponsivePopover title="Display settings" trigger={<Button variant="ghost" size="icon" aria-label="Display settings"><Type /></Button>} align="end" className="p-4">
+            <ResponsivePopover title="Display settings" trigger={<Button data-tour="reader-display" variant="ghost" size="icon" aria-label="Display settings"><Type /></Button>} align="end" className="p-4">
               <TypographyPopover format={doc.format} />
             </ResponsivePopover>
           </>
@@ -547,7 +547,7 @@ export function ReaderPage() {
             open={menu !== null}
             onOpenChange={(open) => setMenu(open ? "actions" : null)}
             title={menu === "display" ? "Display settings" : "Reader controls"}
-            trigger={<Button variant="ghost" size="icon" aria-label="Reader controls"><Ellipsis /></Button>}
+            trigger={<Button data-tour="reader-controls" variant="ghost" size="icon" aria-label="Reader controls"><Ellipsis /></Button>}
           >
             {menu === "display" ? (
               <>
@@ -585,7 +585,7 @@ export function ReaderPage() {
         <SidePanel side="left" open={shownLeft && !fullscreen && !immersive} onClose={() => showLeft(false)} storageKey="bookshelf.reader.leftWidth">
           <LeftPanel tab={leftTab} setTab={setLeftTab} />
         </SidePanel>
-        <main ref={surface} className="relative min-w-0 flex-1">
+        <main ref={surface} data-tour="reader-surface" className="relative min-w-0 flex-1">
           <Suspense fallback={<EngineLoading />}>
             <Engine key={doc.id} doc={doc} initial={initial ?? null} />
           </Suspense>

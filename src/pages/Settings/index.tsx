@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { open, save, ask } from "@tauri-apps/plugin-dialog";
-import { Archive, BookOpen, Check, Database, FolderOpen, Keyboard, Library, Palette, RefreshCw, RotateCcw, Upload, Download, Wrench } from "lucide-react";
+import { Archive, BookOpen, Check, Database, FolderOpen, Keyboard, Library, Palette, RefreshCw, RotateCcw, Upload, Download, Wrench, CircleQuestionMark } from "lucide-react";
 import { toast } from "sonner";
 import { api, errorMessage, isMobile } from "@/services/api";
 import { isAndroidApp } from "@/services/androidSystem";
@@ -16,6 +16,7 @@ import { LanguagePicker } from "@/features/ocr/OcrDialog";
 import { Button, Input, Kbd, SegmentedControl, Select, Slider, Spinner, Switch } from "@/components/ui";
 import { highlightsToMarkdown, notesToMarkdown } from "@/features/annotations/export";
 import { cn, formatBytes } from "@/utils";
+import { rearmReaderTour, replayLibraryTour } from "@/features/tour/useTour";
 
 const SECTIONS = [
   { id: "appearance", label: "Appearance", icon: Palette },
@@ -24,6 +25,7 @@ const SECTIONS = [
   { id: "data", label: "Data & backup", icon: Database },
   { id: "shortcuts", label: "Keyboard shortcuts", icon: Keyboard },
   { id: "updates", label: "Updates", icon: RefreshCw },
+  { id: "help", label: "Help", icon: CircleQuestionMark },
 ] as const;
 
 function Row({ label, description, children }: { label: string; description?: string; children: React.ReactNode }) {
@@ -525,6 +527,19 @@ function Updates() {
   );
 }
 
+function Help() {
+  return (
+    <Group title="Help">
+      <Row label="Show the tour again" description="A short walkthrough of the library.">
+        <Button size="sm" onClick={replayLibraryTour}>Show the tour again</Button>
+      </Row>
+      <Row label="Show the reader tour again" description="Plays the next time you open a book.">
+        <Button size="sm" onClick={() => { rearmReaderTour(); toast("The reader tour will play the next time you open a book."); }}>Show the reader tour again</Button>
+      </Row>
+    </Group>
+  );
+}
+
 export function SettingsPage() {
   useBreadcrumbs([{ label: "Settings" }]);
   const [section, setSection] = useState<(typeof SECTIONS)[number]["id"]>("appearance");
@@ -559,6 +574,7 @@ export function SettingsPage() {
         {section === "data" && <Data />}
         {section === "shortcuts" && <Shortcuts />}
         {section === "updates" && <Updates />}
+        {section === "help" && <Help />}
       </div>
     </div>
   );

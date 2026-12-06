@@ -62,6 +62,9 @@ export interface Settings {
   "shortcuts": Record<string, string>;
   "profile.name": string;
   "app.checkUpdates": boolean;
+  /** Optional guided tour: "new" until the user takes or skips it. */
+  "app.tourState": "new" | "skipped" | "done";
+  "app.readerTourSeen": boolean;
 }
 
 export const DEFAULT_SHORTCUTS: Record<string, string> = {
@@ -119,6 +122,8 @@ export const DEFAULT_SETTINGS: Settings = {
   shortcuts: DEFAULT_SHORTCUTS,
   "profile.name": "",
   "app.checkUpdates": true,
+  "app.tourState": "new",
+  "app.readerTourSeen": false,
 };
 
 interface SettingsState {

@@ -121,6 +121,7 @@ export function TopBar() {
       </nav>
 
       <button
+        data-tour="search"
         onClick={() => setSearchOpen(true)}
         className="mx-auto flex h-8.5 w-full min-w-0 max-w-[420px] flex-1 items-center sm:flex-none gap-2 rounded-md border border-border bg-surface px-3 text-[13px] text-subtle shadow-sm transition-colors hover:border-border-strong max-md:h-11 max-md:active:bg-bg-subtle max-md:motion-reduce:transition-none"
       >

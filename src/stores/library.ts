@@ -5,6 +5,8 @@ import { toast } from "sonner";
 
 interface LibraryState {
   loaded: boolean;
+  /** The initial load failed, so `documents` says nothing about whether the library is empty. */
+  loadFailed: boolean;
   documents: Document[];
   byId: Record<string, Document>;
   collections: Collection[];
@@ -21,6 +23,7 @@ const index = (docs: Document[]) => Object.fromEntries(docs.map((d) => [d.id, d]
 
 export const useLibrary = create<LibraryState>((set, get) => ({
   loaded: false,
+  loadFailed: false,
   documents: [],
   byId: {},
   collections: [],
@@ -29,9 +32,9 @@ export const useLibrary = create<LibraryState>((set, get) => ({
   loadAll: async () => {
     try {
       const [documents, collections, tags] = await Promise.all([api.listDocuments(), api.listCollections(), api.listTags()]);
-      set({ documents, byId: index(documents), collections, tags, loaded: true });
+      set({ documents, byId: index(documents), collections, tags, loaded: true, loadFailed: false });
     } catch (e) {
-      set({ loaded: true });
+      set({ loaded: true, loadFailed: true });
       toast.error("Could not load your library", { description: errorMessage(e) });
     }
   },
