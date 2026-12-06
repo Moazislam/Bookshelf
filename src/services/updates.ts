@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui";
 import { useReader } from "@/features/reading/store";
 import { api, errorMessage, isMobile, isTauri } from "@/services/api";
+import { isAndroidApp } from "@/services/androidSystem";
 import { useSettings } from "@/stores/settings";
 import { useUpdates, type BookShelfRelease } from "@/stores/updates";
 import { version as browserVersion } from "../../package.json";
@@ -21,6 +22,11 @@ const CHECK_INTERVAL = 24 * 60 * 60 * 1_000;
 const RELEASE_TOAST = "bookshelf-update";
 const PROGRESS_TOAST = "bookshelf-update-progress";
 const RESTART_TOAST = "bookshelf-update-restart";
+const PERMISSION_TOAST = "bookshelf-update-permission";
+const APK_PATH = "/Moazislam/Bookshelf/releases/download/";
+// Build-time opt-in for emulator testing: a JSON release payload used instead of the GitHub API.
+// Unset in normal builds, so the production bundle never reads it.
+const TEST_RELEASE = import.meta.env.VITE_BOOKSHELF_TEST_RELEASE as string | undefined;
 const SEMVER = /^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
 
 export function usesMobileUpdates() {
@@ -57,6 +63,58 @@ export function compareVersions(a: string, b: string): number {
     return x > y ? 1 : -1;
   }
   return Math.sign(leftParts.length - rightParts.length);
+}
+
+export interface ApkAsset {
+  url: string;
+  sha256: string;
+  fileName: string;
+}
+
+/** `"sha256:<hex>"` from a GitHub asset's `digest` field, as lowercase hex. */
+export function parseDigest(digest: unknown): string | null {
+  if (typeof digest !== "string") return null;
+  const match = /^sha256:([0-9a-f]{64})$/i.exec(digest.trim());
+  return match ? match[1].toLowerCase() : null;
+}
+
+function isApkUrl(value: unknown): value is string {
+  if (typeof value !== "string") return false;
+  try {
+    const url = new URL(value);
+    if (url.protocol !== "https:" || url.username || url.password) return false;
+    return TEST_RELEASE !== undefined || (url.origin === "https://github.com" && url.pathname.startsWith(APK_PATH));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The signed release APK for `version`. Matches the exact name, so `*-debug.apk` and any other
+ * asset can never be chosen; without a digest there is nothing to verify, so it is skipped too.
+ */
+export function pickApkAsset(assets: unknown, version: string): ApkAsset | null {
+  if (!Array.isArray(assets)) return null;
+  const fileName = `BookShelf_v${version}_android.apk`;
+  for (const asset of assets) {
+    if (asset?.name !== fileName) continue;
+    const sha256 = parseDigest(asset.digest);
+    if (sha256 && isApkUrl(asset.browser_download_url)) return { url: asset.browser_download_url, sha256, fileName };
+  }
+  return null;
+}
+
+/** Cached APKs the running version already includes (or that are not release APKs at all). */
+export function staleApks(files: string[], currentVersion: string): string[] {
+  return files.filter((file) => {
+    const version = /^BookShelf_v(.+)_android\.apk$/.exec(file)?.[1];
+    if (!version) return true;
+    try {
+      return compareVersions(currentVersion, version) >= 0;
+    } catch {
+      return true;
+    }
+  });
 }
 
 function readStorage(key: string): string | null {
@@ -180,6 +238,106 @@ async function checkInstaller() {
   }
 }
 
+let androidSelfUpdate = false;
+let androidReady: Promise<boolean> | undefined;
+
+/** True for a release-signed Android build; a debug build can't be replaced by the release APK. */
+export function canSelfUpdateOnAndroid() {
+  androidReady ??= (isAndroidApp() ? api.androidAppInfo() : Promise.reject(new Error("Not Android")))
+    .then((info) => (androidSelfUpdate = !info.debuggable))
+    .catch((error) => {
+      if (isAndroidApp()) console.warn("Could not read the Android build type", error);
+      return false;
+    });
+  return androidReady;
+}
+
+async function cleanupAndroidUpdates() {
+  try {
+    const [files, current] = await Promise.all([api.androidListUpdates(), getCurrentVersion()]);
+    const stale = staleApks(files, current);
+    if (stale.length) await api.androidDeleteUpdates(stale);
+  } catch (error) {
+    console.warn("Could not clean up downloaded BookShelf updates", error);
+  }
+}
+
+function confirmInstallPermission() {
+  return new Promise<boolean>((resolve) => {
+    toast("Allow BookShelf to install updates?", {
+      id: PERMISSION_TOAST,
+      duration: Infinity,
+      description: "Android will ask you to allow BookShelf to install updates. You only need to do this once.",
+      action: { label: "Continue", onClick: () => resolve(true) },
+      cancel: { label: "Cancel", onClick: () => resolve(false) },
+      onDismiss: () => resolve(false),
+    });
+  });
+}
+
+async function runAndroidInstall(release: BookShelfRelease) {
+  if (useUpdates.getState().installation) return;
+  useUpdates.setState({ installation: { phase: "preparing" } });
+  toast.loading("Preparing update…", { id: PROGRESS_TOAST, dismissible: false });
+  let stopProgress: (() => void) | undefined;
+
+  try {
+    // Read the asset from a fresh release rather than the cached notification, which has no digest.
+    const latest = await fetchRelease();
+    const asset = typeof latest.tag_name === "string" && latest.tag_name.replace(/^v/, "") === release.version
+      ? pickApkAsset(latest.assets, release.version)
+      : null;
+    const info = await api.androidAppInfo();
+    if (!asset || info.debuggable) {
+      openManualUpdate(release);
+      return;
+    }
+
+    const progressToast = { id: PROGRESS_TOAST, dismissible: false };
+    let lastPercentage: number | null | undefined;
+    const showDownload = (percentage: number | null) => {
+      if (lastPercentage === percentage) return;
+      lastPercentage = percentage;
+      useUpdates.setState({ installation: { phase: "downloading", percentage } });
+      const progress = percentage === null ? "" : ` ${percentage}%`;
+      toast.loading(`Downloading BookShelf ${release.version}…${progress}`, progressToast);
+    };
+
+    // Android can replace the app as soon as the installer is confirmed.
+    await saveActiveReadingPosition();
+    showDownload(null);
+    let accepting = true;
+    const unlisten = await api.onAndroidUpdateProgress(({ downloaded, total }) => {
+      if (accepting && total) showDownload(Math.min(100, Math.floor(downloaded / total * 100)));
+    });
+    stopProgress = () => {
+      accepting = false;
+      unlisten();
+    };
+    const { path } = await api.androidDownloadApk(asset);
+    stopProgress();
+    stopProgress = undefined;
+
+    if (!info.canInstall) {
+      toast.dismiss(PROGRESS_TOAST);
+      if (!await confirmInstallPermission()) return;
+    }
+    useUpdates.setState({ installation: { phase: "installing" } });
+    toast.loading(`Installing BookShelf ${release.version}…`, {
+      ...progressToast,
+      description: "Android will now install the update. Your library and reading positions are kept.",
+    });
+    await api.androidInstallApk(path);
+  } catch (error) {
+    reportUpdateFailure(error, release);
+  } finally {
+    stopProgress?.();
+    toast.dismiss(PROGRESS_TOAST);
+    toast.dismiss(PERMISSION_TOAST);
+    useUpdates.setState({ installation: null });
+  }
+}
+
 export async function restartToFinishUpdate() {
   if (usesMobileUpdates()) return;
   const { installation } = useUpdates.getState();
@@ -269,21 +427,27 @@ async function runInstall(release: BookShelfRelease) {
   }
 }
 
+function confirmInstall(release: BookShelfRelease, run: (release: BookShelfRelease) => Promise<void>) {
+  toast(`Install BookShelf ${release.version}?`, {
+    id: "bookshelf-update-confirm",
+    description: "Your place in each book is saved.",
+    action: { label: "Install", onClick: () => void run(release) },
+    cancel: { label: "Keep reading", onClick: () => {} },
+  });
+}
+
 export function installUpdate(release: BookShelfRelease) {
   if (useUpdates.getState().installation) return;
   dismissRelease(release);
   toast.dismiss(RELEASE_TOAST);
   if (usesMobileUpdates()) {
-    void openReleasePage(release.url);
+    if (!androidSelfUpdate) void openReleasePage(release.url);
+    else if (useReader.getState().doc) confirmInstall(release, runAndroidInstall);
+    else void runAndroidInstall(release);
   } else if (!isTauri() || import.meta.env.DEV) {
     openManualUpdate(release);
   } else if (useReader.getState().doc) {
-    toast(`Install BookShelf ${release.version}?`, {
-      id: "bookshelf-update-confirm",
-      description: "Your place in each book is saved.",
-      action: { label: "Install", onClick: () => void runInstall(release) },
-      cancel: { label: "Keep reading", onClick: () => {} },
-    });
+    confirmInstall(release, runInstall);
   } else {
     void runInstall(release);
   }
@@ -306,7 +470,7 @@ function notifyRelease(release: BookShelfRelease, manual: boolean) {
   };
   const title = `BookShelf ${release.version} is available`;
   const options = { id: RELEASE_TOAST, duration: 15_000, onDismiss: dismiss };
-  if (usesMobileUpdates()) {
+  if (usesMobileUpdates() && !androidSelfUpdate) {
     toast(title, {
       ...options,
       description: release.description || undefined,
@@ -335,6 +499,17 @@ function notifyRelease(release: BookShelfRelease, manual: boolean) {
   });
 }
 
+async function fetchRelease() {
+  if (TEST_RELEASE) return JSON.parse(TEST_RELEASE);
+  const response = await fetch(RELEASE_ENDPOINT, {
+    headers: { Accept: "application/vnd.github+json" },
+    credentials: "omit",
+    referrerPolicy: "no-referrer",
+  });
+  if (!response.ok) throw new Error(`GitHub returned HTTP ${response.status}`);
+  return response.json();
+}
+
 let activeCheck: Promise<void> | undefined;
 let manualRequested = false;
 
@@ -346,13 +521,7 @@ async function requestLatestRelease() {
     // Count requests that fail, too, so restarting cannot exhaust the API limit.
     writeStorage(LAST_CHECK_KEY, String(checkedAt));
     useUpdates.setState({ checkedAt });
-    const response = await fetch(RELEASE_ENDPOINT, {
-      headers: { Accept: "application/vnd.github+json" },
-      credentials: "omit",
-      referrerPolicy: "no-referrer",
-    });
-    if (!response.ok) throw new Error(`GitHub returned HTTP ${response.status}`);
-    const { tag_name, html_url, body, draft, prerelease } = await response.json();
+    const { tag_name, html_url, body, draft, prerelease } = await fetchRelease();
     if (draft === true || prerelease === true) return;
     if (typeof tag_name !== "string" || !isReleaseUrl(html_url)) throw new Error("Invalid GitHub release response");
 
@@ -397,6 +566,10 @@ export function startUpdateChecker() {
   if (started || !isTauri()) return;
   started = true;
   void restoreUpdateState();
+  if (usesMobileUpdates()) {
+    void canSelfUpdateOnAndroid();
+    void cleanupAndroidUpdates();
+  }
   window.setTimeout(() => {
     void checkForUpdates();
     window.setInterval(() => void checkForUpdates(), CHECK_INTERVAL);
