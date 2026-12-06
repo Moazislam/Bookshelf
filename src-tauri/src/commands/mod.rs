@@ -1,6 +1,7 @@
 pub mod annotations;
 pub mod collections;
 pub mod documents;
+pub mod languages;
 pub mod ocr;
 pub mod reading;
 pub mod search;

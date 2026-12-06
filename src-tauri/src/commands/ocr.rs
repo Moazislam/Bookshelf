@@ -80,7 +80,7 @@ mod native {
     use super::*;
     use crate::commands::documents::get_doc;
     use crate::document_processing::cbz;
-    use crate::ocr::download::{delete_pack, download_pack, installed};
+    use crate::downloads::{delete_files, download_files, installed};
     use crate::ocr::engine::{recognition_packs, unsupported_reason};
     use crate::ocr::models::{ModelPack, PACKS};
     use crate::state::{AppState, OcrState};
@@ -143,7 +143,7 @@ mod native {
                 .map(|pack| PackStatus {
                     id: pack.id,
                     size_bytes: pack.files.iter().map(|file| file.size).sum(),
-                    installed: installed(&dir, pack),
+                    installed: installed(&dir, pack.files),
                 })
                 .collect();
             let installed_packs = packs
@@ -166,7 +166,7 @@ mod native {
         blocking(move || {
             let state = app.state::<OcrState>();
             let _guard = state.lock_models()?;
-            download_pack(&models_dir(&app), pack, |received, total| {
+            download_files(&models_dir(&app), pack.files, |received, total| {
                 let _ = app.emit(
                     "ocr-model-progress",
                     ModelProgress {
@@ -192,7 +192,7 @@ mod native {
             {
                 *engine = None;
             }
-            delete_pack(&models_dir(&app), pack)
+            delete_files(&models_dir(&app), pack.files)
         })
         .await
     }

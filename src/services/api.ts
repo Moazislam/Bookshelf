@@ -42,6 +42,20 @@ export interface OcrStatus {
   packs: OcrModelPack[];
 }
 
+export interface LanguagePack {
+  id: string;
+  kind: "translation" | "dictionary";
+  label: string;
+  sizeBytes: number;
+  installed: boolean;
+}
+
+export interface LanguagePackProgress {
+  pack: string;
+  received: number;
+  total: number;
+}
+
 interface OcrModelProgress {
   pack: string;
   received: number;
@@ -123,6 +137,11 @@ export const api = {
   // OCR
   getOcrLines: (id: string, page: number) => call<OcrLine[]>("get_ocr_lines", { id, page }),
   hasOcrLines: async (id: string) => (await call<OcrLine[]>("get_ocr_lines", { id })).length > 0,
+  languageStatus: () => call<LanguagePack[]>("language_status"),
+  languageDownload: (id: string) => call<void>("language_download", { id }),
+  languageDelete: (id: string) => call<void>("language_delete", { id }),
+  onLanguagePackProgress: (onProgress: (progress: LanguagePackProgress) => void) =>
+    listen<LanguagePackProgress>("language-pack-progress", ({ payload }) => onProgress(payload)),
   ocrStatus: () => call<OcrStatus>("ocr_status"),
   ocrDownloadModels: (pack: string) => call<void>("ocr_download_models", { pack }),
   ocrDeleteModels: (pack: string) => call<void>("ocr_delete_models", { pack }),

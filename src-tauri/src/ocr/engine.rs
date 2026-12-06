@@ -1,4 +1,4 @@
-use super::download::installed;
+use crate::downloads::installed;
 use super::models::{DETECTION, PACKS, pack_for_language};
 use crate::commands::ocr::{OcrLine, OcrPage};
 use crate::error::{AppError, AppResult};
@@ -84,7 +84,7 @@ impl Engine {
                 .iter()
                 .find(|pack| pack.id == *id)
                 .ok_or_else(|| AppError::Invalid(format!("Unknown OCR pack {id}")))?;
-            if !installed(dir, pack) || !dir.join(DETECTION.id).is_file() {
+            if !installed(dir, pack.files) || !dir.join(DETECTION.id).is_file() {
                 return Err(AppError::NotFound(format!(
                     "OCR models are missing for {id}"
                 )));
@@ -305,7 +305,7 @@ mod tests {
         };
         let dir = Path::new(&dir);
         let core = PACKS.iter().find(|pack| pack.id == "core").unwrap();
-        if !installed(dir, core) {
+        if !installed(dir, core.files) {
             eprintln!("Skipping OCR inference: the core pack is missing from {dir:?}");
             return;
         }
