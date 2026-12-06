@@ -125,6 +125,10 @@
   pointer-events: auto;
   cursor: pointer;
 }
+/* Let Android hit-test the selected text when it rebuilds the Copy/Share toolbar. */
+.pdf-scroll.pdf-text-selecting .annotationLayer :is(.linkAnnotation > a[href], .popupTriggerArea, .popup) {
+  pointer-events: none;
+}
 .annotationLayer .linkAnnotation > a:hover { background-color: rgb(255 255 0 / 0.2); }
 .annotationLayer :is(.linkAnnotation > a, .popupTriggerArea):focus-visible { outline: 2px solid var(--accent); }
 .annotationLayer .annotationTextContent,

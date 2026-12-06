@@ -54,7 +54,7 @@ export function createPageFindText(items: readonly (TextItem | { type: string })
 }
 
 export function createOcrPageFindText(lines: readonly OcrLine[]): PageText {
-  // Each sorted line has one rendered span. Separators are searchable as spaces.
+  // Each sorted fragment has one rendered span. Separators are searchable as spaces.
   return createPageFindText(sortOcrLines(lines).map(({ text }) => ({ str: text, hasEOL: true })));
 }
 

@@ -7,19 +7,30 @@ import { useReader } from "./store";
  * the selection inside `root` has settled. The tap that clears a selection sends no click
  * either, so a selection that collapses also drops the pending one; a tap on a popover
  * button has already run its click by the time the delay ends.
+ * An optional `syncSelection` updates the root immediately on any pointer type.
  */
 export function useTouchSelection(
   enabled: boolean,
   getRoot: () => HTMLElement | null | undefined,
   capture: (selection: Selection, root: HTMLElement) => void,
+  syncSelection?: (selection: Selection | null, root: HTMLElement) => void,
 ) {
   const latest = useRef({ getRoot, capture });
   latest.current = { getRoot, capture };
 
   useEffect(() => {
-    if (!enabled || !window.matchMedia("(pointer: coarse)").matches) return;
+    if (!enabled) return;
+    const touch = window.matchMedia("(pointer: coarse)").matches;
+    if (!touch && !syncSelection) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    const sync = () => {
+      if (!syncSelection) return;
+      const root = latest.current.getRoot();
+      if (root) syncSelection(window.getSelection(), root);
+    };
     const onChange = () => {
+      sync();
+      if (!touch) return;
       clearTimeout(timer);
       timer = setTimeout(() => {
         const selection = window.getSelection();
@@ -39,11 +50,14 @@ export function useTouchSelection(
       if (selection && !selection.isCollapsed && latest.current.getRoot()?.contains(event.target as Node)) selection.removeAllRanges();
     };
     document.addEventListener("selectionchange", onChange);
-    document.addEventListener("click", onClick, true);
+    if (touch) document.addEventListener("click", onClick, true);
+    sync();
     return () => {
       clearTimeout(timer);
       document.removeEventListener("selectionchange", onChange);
-      document.removeEventListener("click", onClick, true);
+      if (touch) document.removeEventListener("click", onClick, true);
+      const root = latest.current.getRoot();
+      if (root) syncSelection?.(null, root);
     };
-  }, [enabled]);
+  }, [enabled, syncSelection]);
 }
