@@ -144,6 +144,8 @@ export function PageScrubber() {
   const goToPage = useReader((s) => s.engine?.goToPage);
   const doc = useReader((s) => s.doc);
   const pdf = useReader((s) => s.pdf);
+  // The selection bar docks over the lower reader on phones; keep the track out of its way.
+  const selecting = useReader((s) => s.selection !== null);
   const chapters = usePdfChapterTicks();
   const page = location?.page;
   const total = location?.total;
@@ -241,14 +243,16 @@ export function PageScrubber() {
   const shown = dragPage ?? page;
   const y = ((shown - 1) / (total - 1)) * Math.max(0, trackH - THUMB_H);
   const dragging = dragPage !== null;
+  const shownTrack = (visible || dragging) && !selecting;
   const preview = dragging && (doc?.format === "cbz" || (doc?.format === "pdf" && pdf));
   const previewY = Math.min(Math.max(0, y + (THUMB_H - PREVIEW_H) / 2), Math.max(0, trackH - PREVIEW_H));
 
   return (
     <div
       className={cn(
-        "absolute inset-y-3 right-0 z-30 w-9 touch-none select-none transition-opacity duration-(--motion-normal) ease-(--motion-ease) md:right-2.5",
-        visible || dragging ? "opacity-100" : "pointer-events-none opacity-0",
+        // --reader-chrome-top: the full-screen toolbar while it is revealed over the reader.
+        "absolute bottom-3 right-0 top-[calc(0.75rem+var(--reader-chrome-top,0px))] z-30 w-9 touch-none select-none transition-opacity duration-(--motion-normal) ease-(--motion-ease) md:right-2.5",
+        shownTrack ? "opacity-100" : "pointer-events-none opacity-0",
       )}
       role="slider"
       aria-label="Page"
@@ -256,7 +260,7 @@ export function PageScrubber() {
       aria-valuemax={total}
       aria-valuenow={shown}
       aria-valuetext={`${shown} of ${total}`}
-      aria-hidden={!visible && !dragging}
+      aria-hidden={!shownTrack}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={endDrag}

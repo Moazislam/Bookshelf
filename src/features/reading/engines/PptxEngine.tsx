@@ -187,8 +187,10 @@ function SlideReader({ deck, initial, hasCover }: { deck: PptxDeck; initial: str
     <PptxSlide key={slide} deck={deck} page={slide} onRender={() => setRendered(true)} />
   );
 
+  // data-reader-presentation: the reader skips its page-turn transform while this fixed root is
+  // inside the animated surface, since a transformed ancestor would re-anchor it.
   return (
-    <div ref={presentationRef} className={cn("flex h-full flex-col bg-bg-subtle", presenting && "fixed inset-0 z-[80] bg-black text-white")}>
+    <div ref={presentationRef} data-reader-presentation={presenting ? "" : undefined} className={cn("flex h-full flex-col bg-bg-subtle", presenting && "fixed inset-0 z-[80] bg-black text-white")}>
       <div ref={viewport} onScroll={onScroll} className={cn("min-h-0 flex-1", scroll ? "overflow-y-auto" : "overflow-hidden")}>
         {scroll ? (
           <div
@@ -207,7 +209,7 @@ function SlideReader({ deck, initial, hasCover }: { deck: PptxDeck; initial: str
           </div>
         )}
       </div>
-      <div className={cn("flex shrink-0 flex-wrap items-start gap-2 px-3 py-2", presenting && "absolute inset-x-0 bottom-0 h-10 flex-row-reverse")}>
+      <div className={cn("flex shrink-0 flex-wrap items-start gap-2 px-3 py-2", presenting && "absolute inset-x-0 bottom-0 flex-row-reverse pb-[max(0.5rem,env(safe-area-inset-bottom,0px))] pl-[max(0.75rem,env(safe-area-inset-left,0px))] pr-[max(0.75rem,env(safe-area-inset-right,0px))]")}>
         {presenting ? (
           <Button size="sm" onClick={leavePresentation}>Exit presentation</Button>
         ) : (

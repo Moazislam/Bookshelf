@@ -28,7 +28,7 @@ import { useSettings } from "@/stores/settings";
 import { useReader, type ReaderEngine, type ReaderLocation } from "@/features/reading/store";
 import { useReadingSession } from "@/features/reading/session";
 import { useSwipePaging } from "@/features/reading/useSwipePaging";
-import { LeftPanel, RightPanel, SidePanel, type LeftTab, type RightTab } from "@/features/reading/ReaderPanels";
+import { LeftPanel, RightPanel, SidePanel, useSidePanelWidths, type LeftTab, type RightTab } from "@/features/reading/ReaderPanels";
 import { HighlightMotion, HighlightPopover, SelectionPopover } from "@/features/reading/AnnotationPopovers";
 import { ChapterProgressTicks, PageScrubber } from "@/features/reading/PageScrubber";
 import { PdfEngine, type ZoomMode } from "@/features/reading/engines/PdfEngine";
@@ -266,6 +266,8 @@ function usePageTurnMotion(surface: RefObject<HTMLDivElement | null>, mode: "sli
       const { direction, from } = pending;
       if (epub ? location.locator === from.locator : location.page === from.page) return;
       pending = undefined;
+      // A fixed presentation root inside the surface would re-anchor to a transformed ancestor.
+      if (host.querySelector("[data-reader-presentation]")) return;
       frame = requestAnimationFrame(() => {
         const bookBody = epub ? host.querySelector("iframe")?.contentDocument?.body : undefined;
         const content = bookBody ?? host;
@@ -293,6 +295,19 @@ function usePageTurnMotion(surface: RefObject<HTMLDivElement | null>, mode: "sli
   }, [surface, mode, epub]);
 }
 
+/** Height of an element that can mount late or toggle `hidden` (which measures 0). */
+function useMeasuredHeight() {
+  const [height, setHeight] = useState(0);
+  const ref = useCallback((element: HTMLElement | null) => {
+    if (!element) return;
+    setHeight(element.offsetHeight);
+    const observer = new ResizeObserver(() => setHeight(element.offsetHeight));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  return [ref, height] as const;
+}
+
 const openOverlay = "dialog[open], :is([role='dialog'], [role='alertdialog'], [role='menu']):not([data-state='closed']), [data-reader-annotation]";
 
 function useAutoHideChrome(enabled: boolean, surface: RefObject<HTMLDivElement | null>) {
@@ -310,8 +325,10 @@ function useAutoHideChrome(enabled: boolean, surface: RefObject<HTMLDivElement |
     const arm = () => {
       clearTimeout(idle);
       if (!blocked) idle = setTimeout(() => {
-        // A native select menu does not create a detectable dialog in the document.
-        if (!(document.activeElement instanceof HTMLSelectElement)) setVisibility(true);
+        // A native select menu does not create a detectable dialog in the document, and the
+        // focused page field must stay visible; focusout re-arms the timer.
+        const focused = document.activeElement;
+        if (!(focused instanceof HTMLSelectElement) && !focused?.closest("[data-reader-footer]")) setVisibility(true);
       }, 3000);
     };
     const reveal = () => {
@@ -422,6 +439,11 @@ function ReaderContent() {
 
   const shownLeft = phone ? phonePanel === "left" : leftOpen;
   const shownRight = phone ? phonePanel === "right" : rightOpen;
+  const leftPanelOpen = shownLeft && !fullscreen && !immersive && !presenting;
+  const rightPanelOpen = shownRight && !fullscreen && !immersive && !presenting;
+  const panelWidths = useSidePanelWidths(leftPanelOpen, rightPanelOpen);
+  const [headerRef, headerHeight] = useMeasuredHeight();
+  const [footerRef, footerHeight] = useMeasuredHeight();
   const showLeft = (open: boolean) => phone ? setPhonePanel(open ? "left" : null) : setLeftOpen(open);
   const showRight = (open: boolean) => phone ? setPhonePanel(open ? "right" : null) : setRightOpen(open);
 
@@ -560,7 +582,9 @@ function ReaderContent() {
     return t && b.locator === t.locator;
   });
 
-  useEffect(() => () => ribbonAnimation.current?.cancel(), [id, reducedMotion]);
+  // The running ribbon animation owns the icon's opacity: stop it once the page it marked is gone.
+  const bookmarkLocator = engine?.bookmarkTarget()?.locator;
+  useEffect(() => () => ribbonAnimation.current?.cancel(), [id, reducedMotion, bookmarkLocator]);
   const toggleBookmark = useCallback(async () => {
     if (!doc || !engine) return;
     const t = engine.bookmarkTarget();
@@ -750,7 +774,13 @@ function ReaderContent() {
   const Engine = { pdf: PdfEngine, epub: EpubEngine, txt: TextEngine, md: TextEngine, cbz: ComicEngine, docx: DocxEngine, pptx: PptxEngine }[doc.format];
   const progress = location?.progress ?? doc.progress;
   const palette = phone && readingTheme !== "auto" ? readingPalette(readingTheme) : undefined;
-  const readingStyle = palette ? { "--reading-bg": palette.bg, "--reading-fg": palette.fg } as CSSProperties : undefined;
+  const readingStyle = {
+    ...(palette && { "--reading-bg": palette.bg, "--reading-fg": palette.fg }),
+    // Full screen reveals the toolbar over the reader: PDF Find and the scrubber move below it.
+    "--reader-chrome-top": `${fullscreen && !chromeHidden ? headerHeight : 0}px`,
+    // Phones dock the selection bar above the footer (0 while the footer is hidden).
+    "--reader-footer-h": `${footerHeight}px`,
+  } as CSSProperties;
   const phoneChrome = "max-md:bg-(--reading-bg) max-md:text-(color:--reading-fg)";
   const selectMenuAction = (action: () => void) => {
     setMenu(null);
@@ -774,8 +804,8 @@ function ReaderContent() {
   };
 
   return (
-    <div className={cn("flex h-full flex-col bg-bg", phoneChrome)} style={readingStyle} onMouseMove={(e) => fullscreen && setChromeHidden(e.clientY > 70)}>
-      <header className={cn("z-20 flex min-h-12 shrink-0 items-center gap-1 border-b border-border bg-bg px-2 pt-safe-t transition-[transform,translate,opacity] duration-(--motion-fast) ease-(--motion-ease) max-md:min-h-10 max-md:[&_button]:size-10 max-md:[&_button_svg]:size-4", phoneChrome, (immersive || presenting) && "hidden", fullscreen && "absolute inset-x-0 top-0 shadow-md", fullscreen && chromeHidden && "pointer-events-none -translate-y-full opacity-0", idleChromeHidden && "pointer-events-none opacity-0 has-[:focus-visible]:pointer-events-auto has-[:focus-visible]:opacity-100")}>
+    <div className={cn("flex h-full flex-col bg-bg", phoneChrome)} style={readingStyle} onMouseMove={(e) => fullscreen && setChromeHidden(e.clientY > 70 && !(e.target instanceof Element && e.target.closest("header, [role='search']")))}>
+      <header ref={headerRef} className={cn("z-20 flex min-h-12 shrink-0 items-center gap-1 border-b border-border bg-bg px-2 pt-safe-t transition-[transform,translate,opacity] duration-(--motion-fast) ease-(--motion-ease) max-md:min-h-10 max-md:[&_button]:size-10 max-md:[&_button_svg]:size-4", phoneChrome, (immersive || presenting) && "hidden", fullscreen && "absolute inset-x-0 top-0 shadow-md", fullscreen && chromeHidden && "pointer-events-none -translate-y-full opacity-0", idleChromeHidden && "pointer-events-none opacity-0 has-[:focus-visible]:pointer-events-auto has-[:focus-visible]:opacity-100")}>
         <IconButton label="Back" onClick={back}><ArrowLeft /></IconButton>
         {doc.format === "pdf" && <PdfHistoryControls history={engine?.history} />}
         {!phone && <IconButton data-tour="reader-contents" label="Contents & bookmarks" shortcut="Ctrl+[" active={leftOpen} onClick={() => showLeft(!shownLeft)}><PanelLeft /></IconButton>}
@@ -843,8 +873,8 @@ function ReaderContent() {
         )}
       </header>
 
-      <div className="relative flex min-h-0 flex-1">
-        <SidePanel side="left" open={shownLeft && !fullscreen && !immersive && !presenting} onClose={() => showLeft(false)} storageKey="bookshelf.reader.leftWidth">
+      <div ref={panelWidths.rowRef} className="relative flex min-h-0 flex-1">
+        <SidePanel side="left" open={leftPanelOpen} onClose={() => showLeft(false)} {...panelWidths.left}>
           <LeftPanel tab={leftTab} setTab={setLeftTab} onPickSearchResult={() => { if (phone) showLeft(false); }} />
         </SidePanel>
         <main data-tour="reader-surface" className="relative min-w-0 flex-1">
@@ -857,12 +887,12 @@ function ReaderContent() {
           </div>
           {!immersive && !presenting && <PageScrubber key={doc.id} />}
         </main>
-        <SidePanel side="right" open={shownRight && !fullscreen && !immersive && !presenting} onClose={() => showRight(false)} storageKey="bookshelf.reader.rightWidth">
+        <SidePanel side="right" open={rightPanelOpen} onClose={() => showRight(false)} {...panelWidths.right}>
           <RightPanel tab={rightTab} setTab={setRightTab} openNoteId={openNoteId} setOpenNoteId={setOpenNoteId} />
         </SidePanel>
       </div>
 
-      <footer className={cn("flex min-h-7 shrink-0 items-center gap-3 border-t border-border bg-bg px-4 pb-safe-b text-[11px] tabular-nums text-subtle transition-opacity duration-(--motion-fast) ease-(--motion-ease)", phoneChrome, (fullscreen || immersive || presenting) && "hidden", idleChromeHidden && "pointer-events-none opacity-0")}>
+      <footer ref={footerRef} data-reader-footer="" className={cn("flex min-h-7 shrink-0 items-center gap-3 border-t border-border bg-bg px-4 pb-safe-b text-[11px] tabular-nums text-subtle transition-opacity duration-(--motion-fast) ease-(--motion-ease)", phoneChrome, (fullscreen || immersive || presenting) && "hidden", idleChromeHidden && "pointer-events-none opacity-0")}>
         {doc.format === "pdf" && engine && location?.page && location.total ? (
           <PdfPageBox page={location.page} total={location.total} jump={(page) => engine.goTo(String(page))} />
         ) : <span>{location?.page && location.total && doc.format !== "epub" ? `${location.page} / ${location.total}` : location?.label}</span>}

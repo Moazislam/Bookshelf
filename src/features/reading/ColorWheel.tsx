@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { BackPriority, useBackHandler } from "@/hooks/useBackHandler";
 import { Button } from "@/components/ui";
+import { placeFloatingPanel } from "./readerLayout";
 
 type Hsv = { h: number; s: number; v: number };
 
@@ -23,6 +24,16 @@ export function hexToHsv(hex: string): Hsv {
 
 const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
 const MIN_BRIGHTNESS = 0.35;
+
+function safeAreaInsets() {
+  const probe = document.createElement("div");
+  probe.style.cssText = "position:fixed;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)";
+  document.body.append(probe);
+  const style = getComputedStyle(probe);
+  const insets = { top: parseFloat(style.paddingTop) || 0, right: parseFloat(style.paddingRight) || 0, bottom: parseFloat(style.paddingBottom) || 0, left: parseFloat(style.paddingLeft) || 0 };
+  probe.remove();
+  return insets;
+}
 
 /** Drag handler for a custom control that must not move focus or the text selection. */
 function useDrag(update: (event: PointerEvent<HTMLDivElement>) => void) {
@@ -63,17 +74,9 @@ export function ColorWheel({ initial, inline = false, action = "Highlight", onPi
     const anchor = el?.parentElement?.getBoundingClientRect();
     if (!el || !anchor) return;
     const box = el.getBoundingClientRect();
-    const spaceAbove = anchor.top - 16;
-    const spaceBelow = window.innerHeight - anchor.bottom - 16;
-    const above = spaceAbove >= box.height || spaceAbove >= spaceBelow;
-    const left = anchor.left + anchor.width / 2 - box.width / 2;
-    // In a short window neither side fits: keep the panel on screen, over the bar if need be.
-    const top = above ? anchor.top - 8 - box.height : anchor.bottom + 8;
-    setPlace({
-      above,
-      dx: clamp(left, 8, window.innerWidth - box.width - 8) - left,
-      dy: clamp(top, 8, Math.max(8, window.innerHeight - box.height - 8)) - top,
-    });
+    // In a short window neither side fits: keep the panel on screen, over the bar if need be,
+    // and clear the status bar, cutouts and gesture area of edge-to-edge Android.
+    setPlace(placeFloatingPanel(anchor, box, { width: window.innerWidth, height: window.innerHeight }, safeAreaInsets()));
   }, [inline]);
 
   const wheel = useDrag((event) => {
@@ -110,7 +113,7 @@ export function ColorWheel({ initial, inline = false, action = "Highlight", onPi
       onMouseDown={(event) => event.preventDefault()}
       className={inline
         ? "mx-auto mt-2 w-[212px] basis-full select-none rounded-xl border border-border p-3"
-        : "absolute left-1/2 z-10 w-[212px] select-none rounded-xl border border-border bg-surface p-3 motion-safe:animate-scale-in"}
+        : "absolute left-1/2 z-10 max-h-[calc(100dvh-1rem-env(safe-area-inset-top,0px)-env(safe-area-inset-bottom,0px))] w-[212px] select-none overflow-y-auto overscroll-contain rounded-xl border border-border bg-surface p-3 motion-safe:animate-scale-in"}
       style={inline ? undefined : {
         visibility: place ? undefined : "hidden",
         // The shadow falls away from the colour bar; a downward one would dim the dots below.
