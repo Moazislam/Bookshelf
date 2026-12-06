@@ -1,13 +1,13 @@
 import { useState } from "react";
-import { ArrowLeft, ArrowRight, Presentation, Printer, RotateCcw, RotateCw } from "lucide-react";
+import { Presentation, Printer, Redo2, RotateCcw, RotateCw, Undo2 } from "lucide-react";
 import { Button, IconButton, Switch } from "@/components/ui";
 import { useSettings } from "@/stores/settings";
 import type { ReaderEngine } from "../../store";
 
 export function PdfHistoryControls({ history }: { history: ReaderEngine["history"] }) {
   return <>
-    {history?.back && <IconButton label="Previous PDF position" shortcut="Alt+←" onClick={history.back}><ArrowLeft /></IconButton>}
-    {history?.forward && <IconButton label="Next PDF position" shortcut="Alt+→" onClick={history.forward}><ArrowRight /></IconButton>}
+    {history?.back && <IconButton label="Back to previous position" shortcut="Alt+←" onClick={history.back}><Undo2 /></IconButton>}
+    {history?.forward && <IconButton label="Forward again" shortcut="Alt+→" onClick={history.forward}><Redo2 /></IconButton>}
   </>;
 }
 

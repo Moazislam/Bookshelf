@@ -268,7 +268,11 @@ export function PdfEngine({ doc, initial, presenting = false }: { doc: Document;
   });
 
   const widthOf = (width: number, count: number) => width * scale + Math.max(0, count - 1) * GAP;
-  const contentWidth = Math.max(box.w, (layout === "single" ? widthOf(singleSize.w, singlePages.length) : Math.max(0, ...rowSizes.map(([count, size]) => widthOf(size.w, count)))) + pad * 2);
+  const neededWidth = (layout === "single" ? widthOf(singleSize.w, singlePages.length) : Math.max(0, ...rowSizes.map(([count, size]) => widthOf(size.w, count)))) + pad * 2;
+  // clientWidth is rounded: on a scaled display the real width can be a fraction less
+  // (a 10px scrollbar is 10.4px at 125%). Content that fits leaves 1px slack, or a
+  // horizontal scrollbar appears that scrolls by one device pixel.
+  const contentWidth = neededWidth - box.w < 1 ? box.w - 1 : neededWidth;
   const geometryOf = useCallback((index: number) => getPdfRowGeometry(rowLayout.pagesAt(index), displaySizeOf, scale, GAP, contentWidth), [rowLayout, displaySizeOf, scale, contentWidth]);
   const singleTop = presenting ? Math.max(0, (box.h - singleSize.h * scale) / 2) : pad;
   const contentHeight = () => Math.max(
