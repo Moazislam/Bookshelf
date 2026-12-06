@@ -1,12 +1,14 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { BookmarkPlus, ChevronDown, Pencil, Plus, ScanText, Search, StickyNote, Trash, X } from "lucide-react";
 import { toast } from "sonner";
 import { api, errorMessage } from "@/services/api";
 import { needsOcr, useOcr } from "@/services/ocr";
 import { useReader, HL_SWATCH, type TocItem } from "./store";
+import { jumpToHighlight } from "./AnnotationPopovers";
 import { PdfThumbnails } from "./engines/PdfEngine";
 import { ComicThumbnails } from "./engines/ComicEngine";
 import { Button, EmptyState, Input, Progress, Spinner } from "@/components/ui";
+import { Sheet, usePhoneLayout } from "@/components/ui/Sheet";
 import { NoteEditor } from "@/components/notes/NoteEditor";
 import { TagChip } from "@/components/library/TagPicker";
 import { useDocDialogs } from "@/components/library/DocumentDialogs";
@@ -22,7 +24,28 @@ const PptxThumbnails = lazy(() => import("./engines/pptx/PptxThumbnails"));
 // Resizable side panel
 // ---------------------------------------------------------------------------
 
-export function SidePanel({ side, open, onClose, children, storageKey }: { side: "left" | "right"; open: boolean; onClose: () => void; children: React.ReactNode; storageKey: string }) {
+type SidePanelProps = { side: "left" | "right"; open: boolean; onClose: () => void; children: React.ReactNode; storageKey: string };
+
+const panelTitles = { left: "Navigate document", right: "Document details" };
+
+export function SidePanel(props: SidePanelProps) {
+  const phone = usePhoneLayout();
+  if (!phone) return <DesktopSidePanel {...props} />;
+  return (
+    <Sheet
+      open={props.open}
+      onOpenChange={(open) => { if (!open) props.onClose(); }}
+      title={panelTitles[props.side]}
+      backPriority={BackPriority.readerPanel}
+      className="h-[min(35rem,80vh)] supports-[height:100dvh]:h-[min(35rem,80dvh)]"
+      bodyClassName="flex flex-1 flex-col overflow-hidden"
+    >
+      {props.children}
+    </Sheet>
+  );
+}
+
+function DesktopSidePanel({ side, open, onClose, children, storageKey }: SidePanelProps) {
   const [width, setWidth] = useState(() => {
     try {
       return Number(localStorage.getItem(storageKey)) || (side === "left" ? 280 : 340);
@@ -30,6 +53,8 @@ export function SidePanel({ side, open, onClose, children, storageKey }: { side:
       return side === "left" ? 280 : 340;
     }
   });
+  const [present, setPresent] = useState(open);
+  if (open && !present) setPresent(true);
   const dragging = useRef(false);
   useBackHandler(open, onClose, BackPriority.readerPanel);
   const onPointerDown = (e: React.PointerEvent) => {
@@ -56,51 +81,73 @@ export function SidePanel({ side, open, onClose, children, storageKey }: { side:
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
   };
-  if (!open) return null;
+  if (!present && !open) return null;
   return (
-    <>
-      <div className="absolute inset-0 z-30 bg-black/30 md:hidden" aria-hidden="true" onClick={onClose} />
-      <aside
-        className={cn(
-          "relative flex h-full shrink-0 flex-col bg-sidebar",
-          side === "left" ? "border-r border-border" : "border-l border-border",
-          // Phones: float over the page instead of squeezing it.
-          "max-md:absolute max-md:inset-y-0 max-md:z-40 max-md:w-[88vw]! max-md:shadow-lg",
-          side === "left" ? "max-md:left-0" : "max-md:right-0",
-        )}
-        style={{ width }}
-      >
-        <div className="flex items-center justify-between border-b border-border px-2 pl-3 md:hidden">
-          <span className="text-sm font-semibold">{side === "left" ? "Navigate document" : "Document details"}</span>
-          <Button variant="ghost" size="icon" onClick={onClose} aria-label="Close reader panel"><X /></Button>
-        </div>
-        {children}
-        <div
-          onPointerDown={onPointerDown}
-          role="separator"
-          aria-orientation="vertical"
-          aria-label="Resize panel"
-          className={cn("absolute inset-y-0 z-10 hidden w-1.5 cursor-col-resize hover:bg-accent/30 active:bg-accent/40 md:block", side === "left" ? "-right-[3px]" : "-left-[3px]")}
-        />
-      </aside>
-    </>
+    <aside
+      aria-label={panelTitles[side]}
+      inert={!open}
+      className={cn(
+        "flex h-full shrink-0 flex-col bg-sidebar",
+        side === "left" ? "border-r border-border" : "border-l border-border",
+        // Release the reader's layout space before the closing panel animates over it.
+        open
+          ? "relative animate-[reader-panel-in_var(--motion-normal)_var(--motion-ease)]"
+          : "pointer-events-none absolute inset-y-0 z-10 animate-[reader-panel-out_var(--motion-fast)_var(--motion-ease)_forwards]",
+        !open && (side === "left" ? "left-0" : "right-0"),
+      )}
+      style={{ width, "--reader-panel-offset": side === "left" ? "-16px" : "16px" } as CSSProperties}
+      onAnimationEnd={(event) => {
+        if (!open && event.target === event.currentTarget && event.animationName === "reader-panel-out") setPresent(false);
+      }}
+    >
+      {children}
+      <div
+        onPointerDown={onPointerDown}
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Resize panel"
+        className={cn("absolute inset-y-0 z-10 w-1.5 cursor-col-resize hover:bg-accent/30 active:bg-accent/40", side === "left" ? "-right-[3px]" : "-left-[3px]")}
+      />
+    </aside>
   );
 }
 
 function PanelTabs<T extends string>({ value, onChange, tabs }: { value: T; onChange: (v: T) => void; tabs: { value: T; label: string; count?: number }[] }) {
+  const row = useRef<HTMLDivElement>(null);
+  const underline = useRef<HTMLSpanElement>(null);
+  const active = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    const indicator = underline.current;
+    const button = active.current;
+    if (!indicator || !button || !row.current) return;
+    const placeUnderline = () => {
+      // Use the scrollable row's coordinates so the underline moves with the tabs.
+      if (indicator.style.transform) indicator.classList.add("transition-transform");
+      indicator.style.transform = `translateX(${button.offsetLeft + 8}px) scaleX(${Math.max(0, button.offsetWidth - 16) / 100})`;
+    };
+    placeUnderline();
+    const observer = new ResizeObserver(placeUnderline);
+    row.current.querySelectorAll("button").forEach((tab) => observer.observe(tab));
+    return () => observer.disconnect();
+  }, [value]);
+
   return (
-    <div className="flex shrink-0 gap-0.5 overflow-x-auto border-b border-border px-1.5 pt-2 [scrollbar-width:none]">
-      {tabs.map((t) => (
-        <button
-          key={t.value}
-          onClick={() => onChange(t.value)}
-          className={cn("relative h-11 shrink-0 rounded-t-md px-2 text-[13px] font-medium transition-colors max-md:active:bg-bg-subtle md:h-8", value === t.value ? "text-fg" : "text-subtle hover:text-muted")}
-        >
-          {t.label}
-          {t.count ? <span className="ml-1.5 text-[11px] text-subtle">{t.count}</span> : null}
-          {value === t.value && <span className="absolute inset-x-2 -bottom-px h-0.5 rounded-full bg-accent" />}
-        </button>
-      ))}
+    <div className="shrink-0 overflow-x-auto border-b border-border [scrollbar-width:none]">
+      <div ref={row} className="relative inline-flex min-w-full items-center gap-0.5 px-1.5 pt-2 align-top">
+        {tabs.map((t) => (
+          <button
+            key={t.value}
+            ref={value === t.value ? active : undefined}
+            aria-pressed={value === t.value}
+            onClick={() => onChange(t.value)}
+            className={cn("relative h-11 shrink-0 rounded-t-md px-2 text-[13px] font-medium max-md:active:bg-bg-subtle md:h-8", value === t.value ? "text-fg" : "text-subtle hover:text-muted")}
+          >
+            {t.label}
+            {t.count ? <span className="ml-1.5 text-[11px] text-subtle">{t.count}</span> : null}
+          </button>
+        ))}
+        <span ref={underline} aria-hidden="true" className="pointer-events-none absolute bottom-0 left-0 h-0.5 w-[100px] origin-left rounded-full bg-accent duration-(--motion-normal) ease-(--motion-ease)" />
+      </div>
     </div>
   );
 }
@@ -350,7 +397,6 @@ export function LeftPanel({ tab, setTab, onPickSearchResult }: { tab: LeftTab; s
 
 function HighlightsTab() {
   const highlights = useReader((s) => s.highlights);
-  const engine = useReader((s) => s.engine);
   const doc = useReader((s) => s.doc)!;
   const [filter, setFilter] = useState<HighlightColor | "all">("all");
   const shown = filter === "all" ? highlights : highlights.filter((h) => h.color === filter);
@@ -372,7 +418,7 @@ function HighlightsTab() {
           {shown.map((h) => (
             <li key={h.id}>
               <button
-                onClick={() => engine?.goToHighlight(h)}
+                onClick={() => jumpToHighlight(h)}
                 className="group flex w-full gap-2.5 rounded-md px-2.5 py-2 text-left hover:bg-bg-subtle"
               >
                 <span className="mt-0.5 w-[3px] shrink-0 self-stretch rounded-full" style={{ background: HL_SWATCH[h.color] }} />

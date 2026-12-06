@@ -9,6 +9,7 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { Check, ChevronRight, X } from "lucide-react";
 import { BackPriority, useBackHandler } from "@/hooks/useBackHandler";
 import { cn } from "@/utils";
+import { overlayMotion, surfaceMotion } from "./motion";
 import { Sheet, usePhoneLayout } from "./Sheet";
 
 // Button ------------------------------------------------------------------------
@@ -201,10 +202,11 @@ export const DialogClose = DialogPrimitive.Close;
 export function DialogContent({ className, children, title, description, wide, ...props }: React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & { title: string; description?: string; wide?: boolean }) {
   return (
     <DialogPrimitive.Portal>
-      <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/30 backdrop-blur-[1px] data-[state=open]:animate-fade-in" />
+      <DialogPrimitive.Overlay className={cn("fixed inset-0 z-50 bg-black/30 backdrop-blur-[1px]", overlayMotion)} />
       <DialogPrimitive.Content
         className={cn(
-          "fixed left-1/2 top-1/2 z-50 flex max-h-[85vh] w-[calc(100vw-48px)] -translate-x-1/2 -translate-y-1/2 flex-col rounded-xl border border-border bg-surface shadow-lg focus:outline-none data-[state=open]:animate-scale-in",
+          "fixed left-1/2 top-1/2 z-50 flex max-h-[85vh] w-[calc(100vw-48px)] -translate-x-1/2 -translate-y-1/2 flex-col rounded-xl border border-border bg-surface shadow-lg focus:outline-none",
+          surfaceMotion,
           wide ? "max-w-2xl" : "max-w-md",
           className,
         )}
@@ -237,8 +239,11 @@ export function DialogFooter({ children, className }: { children: React.ReactNod
 
 // Menus -------------------------------------------------------------------------
 
-const menuContent =
-  "z-50 min-w-[180px] overflow-hidden rounded-lg border border-border bg-surface p-1 text-[13px] shadow-lg data-[state=open]:animate-scale-in";
+const menuContent = cn(
+  "z-50 min-w-[180px] overflow-hidden rounded-lg border border-border bg-surface p-1 text-[13px] shadow-lg",
+  "origin-[var(--radix-dropdown-menu-content-transform-origin,var(--radix-context-menu-content-transform-origin,center))]",
+  surfaceMotion,
+);
 const menuItem =
   "relative flex h-8 cursor-default select-none items-center gap-2.5 rounded-md px-2 text-fg outline-none data-[highlighted]:bg-bg-subtle data-[disabled]:opacity-40 [&_svg]:size-4 [&_svg]:text-muted max-md:min-h-11 max-md:active:bg-bg-subtle";
 
@@ -338,7 +343,7 @@ export const PopoverAnchor = PopoverPrimitive.Anchor;
 export function PopoverContent({ className, align = "center", sideOffset = 6, ...props }: React.ComponentPropsWithoutRef<typeof PopoverPrimitive.Content>) {
   return (
     <PopoverPrimitive.Portal>
-      <PopoverPrimitive.Content align={align} sideOffset={sideOffset} className={cn("z-50 rounded-lg border border-border bg-surface p-3 shadow-lg focus:outline-none data-[state=open]:animate-scale-in", className)} {...props} />
+      <PopoverPrimitive.Content align={align} sideOffset={sideOffset} className={cn("z-50 origin-(--radix-popover-content-transform-origin) rounded-lg border border-border bg-surface p-3 shadow-lg focus:outline-none", surfaceMotion, className)} {...props} />
     </PopoverPrimitive.Portal>
   );
 }

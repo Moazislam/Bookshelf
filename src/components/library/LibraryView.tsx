@@ -18,6 +18,7 @@ import {
 } from "@/components/ui";
 import { usePhoneLayout } from "@/components/ui/Sheet";
 import { DocumentCard, DocumentRow } from "./DocumentCard";
+import { useBookReturn } from "./DocumentCover";
 import { useDocDialogs } from "./DocumentDialogs";
 import { collectionOptions } from "./CollectionDialog";
 import { useLibrary } from "@/stores/library";
@@ -186,13 +187,29 @@ export function LibraryView({ preset = {}, emptyTitle, emptyDescription, showFir
   const ids = [...selected];
 
   if (!loaded) {
+    if (view === "list") {
+      return (
+        <div role="status" aria-label="Loading library" className="mx-4 my-4 overflow-hidden rounded-lg border border-border md:mx-8">
+          {Array.from({ length: 8 }, (_, i) => (
+            <div key={i} className="flex h-14 items-center gap-3 border-b border-border/70 px-4 last:border-b-0">
+              <Skeleton className="h-10 w-7 shrink-0 rounded-[3px]" />
+              <div className="w-36 max-w-1/2 space-y-1.5">
+                <Skeleton className="h-3 w-full" />
+                <Skeleton className="h-2.5 w-2/3" />
+              </div>
+            </div>
+          ))}
+        </div>
+      );
+    }
     return (
-      <div className="grid grid-cols-2 min-[430px]:grid-cols-3 md:grid-cols-[repeat(auto-fill,minmax(160px,1fr))] gap-5 px-4 md:px-8 py-6">
+      <div role="status" aria-label="Loading library" className="mx-4 my-4 grid grid-cols-2 gap-3 min-[430px]:grid-cols-3 md:mx-8 md:grid-cols-[repeat(auto-fill,minmax(168px,1fr))]">
         {Array.from({ length: 12 }).map((_, i) => (
-          <div key={i}>
-            <Skeleton className="aspect-[2/3] w-full" />
-            <Skeleton className="mt-3 h-3.5 w-4/5" />
+          <div key={i} className="md:p-2">
+            <Skeleton className="aspect-[2/3] w-full rounded-[5px]" />
+            <Skeleton className="mt-2.5 h-3.5 w-4/5" />
             <Skeleton className="mt-1.5 h-3 w-1/2" />
+            <Skeleton className="mt-1.5 h-2.5 w-1/3" />
           </div>
         ))}
       </div>
@@ -421,6 +438,8 @@ function useContainerWidth(ref: React.RefObject<HTMLDivElement | null>) {
   const [w, setW] = useState(0);
   useLayoutEffect(() => {
     if (!ref.current) return;
+    // Populate the first rows before the Router captures a reverse transition.
+    setW(ref.current.clientWidth);
     const ro = new ResizeObserver(([e]) => setW(e.contentRect.width));
     ro.observe(ref.current);
     return () => ro.disconnect();
@@ -430,6 +449,7 @@ function useContainerWidth(ref: React.RefObject<HTMLDivElement | null>) {
 
 function VirtualGrid({ docs, selected, onSelect }: { docs: Document[]; selected: Set<string>; onSelect: (id: string, e: React.MouseEvent) => void }) {
   const phone = usePhoneLayout();
+  const returnPosition = useBookReturn()?.scrollTop ?? 0;
   const ref = useRef<HTMLDivElement>(null);
   const width = useContainerWidth(ref);
   const gap = 12;
@@ -443,6 +463,7 @@ function VirtualGrid({ docs, selected, onSelect }: { docs: Document[]; selected:
     count: rows,
     getScrollElement: getScroll,
     estimateSize: () => rowH,
+    initialOffset: returnPosition,
     overscan: 3,
     scrollMargin: ref.current?.offsetTop ?? 0,
   });
@@ -467,9 +488,10 @@ function VirtualGrid({ docs, selected, onSelect }: { docs: Document[]; selected:
 }
 
 function VirtualList({ docs, selected, onSelect, tagName }: { docs: Document[]; selected: Set<string>; onSelect: (id: string, e: React.MouseEvent) => void; tagName: Record<string, string> }) {
+  const returnPosition = useBookReturn()?.scrollTop ?? 0;
   const ref = useRef<HTMLDivElement>(null);
   const getScroll = useScrollParent();
-  const virtualizer = useVirtualizer({ count: docs.length, getScrollElement: getScroll, estimateSize: () => 56, overscan: 10, scrollMargin: ref.current?.offsetTop ?? 0 });
+  const virtualizer = useVirtualizer({ count: docs.length, getScrollElement: getScroll, estimateSize: () => 56, initialOffset: returnPosition, overscan: 10, scrollMargin: ref.current?.offsetTop ?? 0 });
   const selecting = selected.size > 0;
   return (
     <div className="mx-4 md:mx-8 my-4 overflow-hidden rounded-lg border border-border bg-surface/50">

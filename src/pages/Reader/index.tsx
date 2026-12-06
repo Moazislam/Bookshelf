@@ -1,5 +1,5 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
-import { useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
+import { useLocation, useNavigate, useParams, useSearchParams, useViewTransitionState } from "react-router-dom";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   ArrowLeft,
@@ -25,12 +25,12 @@ import { api, errorMessage, isMobile, isTauri } from "@/services/api";
 import { listenAndroidVolumeKeys, setAndroidImmersive, setAndroidKeepScreenOn, setAndroidVolumeKeys } from "@/services/androidSystem";
 import { useLibrary } from "@/stores/library";
 import { useSettings } from "@/stores/settings";
-import { useReader } from "@/features/reading/store";
+import { useReader, type ReaderEngine, type ReaderLocation } from "@/features/reading/store";
 import { useReadingSession } from "@/features/reading/session";
 import { useSwipePaging } from "@/features/reading/useSwipePaging";
 import { LeftPanel, RightPanel, SidePanel, type LeftTab, type RightTab } from "@/features/reading/ReaderPanels";
-import { HighlightPopover, SelectionPopover } from "@/features/reading/AnnotationPopovers";
-import { PageScrubber } from "@/features/reading/PageScrubber";
+import { HighlightMotion, HighlightPopover, SelectionPopover } from "@/features/reading/AnnotationPopovers";
+import { ChapterProgressTicks, PageScrubber } from "@/features/reading/PageScrubber";
 import { PdfEngine, type ZoomMode } from "@/features/reading/engines/PdfEngine";
 import { PdfDisplayControls, PdfHistoryControls, PdfPageBox } from "@/features/reading/engines/pdf/PdfReaderControls";
 import { EpubEngine } from "@/features/reading/engines/EpubEngine";
@@ -44,13 +44,14 @@ import { EyeComfortToggle } from "@/components/layout/EyeComfort";
 import { relinkDocument } from "@/features/documents/actions";
 import { useShortcut } from "@/hooks";
 import { BackPriority, useBackHandler } from "@/hooks/useBackHandler";
+import { useReducedMotion } from "@/hooks/useReducedMotion";
 import { cn, debounce, isTypingTarget } from "@/utils";
-import type { Document } from "@/types";
+import type { Document as BookDocument } from "@/types";
 
 const DocxEngine = lazy(() => import("@/features/reading/engines/DocxEngine").then((m) => ({ default: m.DocxEngine })));
 const PptxEngine = lazy(() => import("@/features/reading/engines/PptxEngine"));
 
-function TypographyPopover({ format, onPresent }: { format: Document["format"]; onPresent: () => void }) {
+function TypographyPopover({ format, onPresent }: { format: BookDocument["format"]; onPresent: () => void }) {
   const v = useSettings((s) => s.values);
   const set = useSettings((s) => s.set);
   const engine = useReader((s) => s.engine);
@@ -211,6 +212,173 @@ function savePosition(docId: string, locator: string, progress: number) {
 
 export function ReaderPage() {
   const { id } = useParams();
+  const { state } = useLocation();
+  const reducedMotion = useReducedMotion();
+  const transitioning = useViewTransitionState(`/read/${id}`);
+  const fade = state?.fromBookCover && !reducedMotion && !document.startViewTransition;
+  return (
+    <div className={cn("h-full bg-bg", fade && "reader-route-fade")} style={{ viewTransitionName: transitioning && !reducedMotion ? "reader-cover" : undefined }}>
+      <ReaderContent />
+    </div>
+  );
+}
+
+function usePageTurnMotion(surface: RefObject<HTMLDivElement | null>, mode: "slide" | "fade" | "none", epub: boolean) {
+  useLayoutEffect(() => {
+    const host = surface.current;
+    if (mode === "none" || !host?.animate) return;
+    let animation: Animation | undefined;
+    let frame = 0;
+    let pending: { direction: 1 | -1; from: ReaderLocation; at: number } | undefined;
+    let restore: (() => void) | undefined;
+
+    const cancel = () => {
+      cancelAnimationFrame(frame);
+      animation?.cancel();
+      pending = undefined;
+    };
+    const watchEngine = (engine: ReaderEngine | null) => {
+      restore?.();
+      restore = undefined;
+      if (!engine) return;
+      // Swipe, keyboard and Android volume paging all use the registered engine methods.
+      const { next, prev, goTo, goToPage, goToHighlight } = engine;
+      const turn = (direction: 1 | -1, run: () => void) => {
+        cancel();
+        const from = useReader.getState().location;
+        if (from) pending = { direction, from, at: performance.now() };
+        run.call(engine);
+      };
+      engine.next = () => turn(1, next);
+      engine.prev = () => turn(-1, prev);
+      engine.goTo = (locator) => { cancel(); goTo.call(engine, locator); };
+      if (goToPage) engine.goToPage = (page) => { cancel(); goToPage.call(engine, page); };
+      engine.goToHighlight = (highlight) => { cancel(); goToHighlight.call(engine, highlight); };
+      restore = () => Object.assign(engine, { next, prev, goTo, goToHighlight, ...(goToPage && { goToPage }) });
+    };
+
+    watchEngine(useReader.getState().engine);
+    const unsubscribe = useReader.subscribe((current, previous) => {
+      if (current.engine !== previous.engine) watchEngine(current.engine);
+      const location = current.location;
+      if (!pending || !location || location === previous.location) return;
+      if (performance.now() - pending.at > 1200) { pending = undefined; return; }
+      const { direction, from } = pending;
+      if (epub ? location.locator === from.locator : location.page === from.page) return;
+      pending = undefined;
+      frame = requestAnimationFrame(() => {
+        const bookBody = epub ? host.querySelector("iframe")?.contentDocument?.body : undefined;
+        const content = bookBody ?? host;
+        const rtl = content.ownerDocument.defaultView?.getComputedStyle(content).direction === "rtl";
+        const style = getComputedStyle(host);
+        animation = host.animate(
+          mode === "fade" ? [{ opacity: 0.55 }, { opacity: 1 }] : [
+            { transform: `translateX(${direction * (rtl ? -16 : 16)}px)`, opacity: 0.65 },
+            { transform: "translateX(0)", opacity: 1 },
+          ],
+          { duration: parseFloat(style.getPropertyValue("--motion-normal")), easing: style.getPropertyValue("--motion-ease").trim() },
+        );
+      });
+    });
+    // Leave the viewport at its natural geometry as soon as a new gesture starts.
+    host.addEventListener("pointerdown", cancel, true);
+    host.addEventListener("wheel", cancel, { capture: true, passive: true });
+    return () => {
+      cancel();
+      unsubscribe();
+      restore?.();
+      host.removeEventListener("pointerdown", cancel, true);
+      host.removeEventListener("wheel", cancel, true);
+    };
+  }, [surface, mode, epub]);
+}
+
+const openOverlay = "dialog[open], :is([role='dialog'], [role='alertdialog'], [role='menu']):not([data-state='closed']), [data-reader-annotation]";
+
+function useAutoHideChrome(enabled: boolean, surface: RefObject<HTMLDivElement | null>) {
+  const [hidden, setHidden] = useState(false);
+  useEffect(() => {
+    setHidden(false);
+    if (!enabled) return;
+    let idle: ReturnType<typeof setTimeout>;
+    let isHidden = false;
+    let blocked = false;
+    const setVisibility = (next: boolean) => {
+      isHidden = next;
+      setHidden(next);
+    };
+    const arm = () => {
+      clearTimeout(idle);
+      if (!blocked) idle = setTimeout(() => {
+        // A native select menu does not create a detectable dialog in the document.
+        if (!(document.activeElement instanceof HTMLSelectElement)) setVisibility(true);
+      }, 3000);
+    };
+    const reveal = () => {
+      if (isHidden) setVisibility(false);
+      arm();
+    };
+    const onMove = (event: PointerEvent) => {
+      if (event.pointerType !== "mouse") return;
+      const frame = (event.target as Node | null)?.ownerDocument?.defaultView?.frameElement;
+      const y = event.clientY + (frame?.getBoundingClientRect().top ?? 0);
+      if (!isHidden || y < 32 || y > window.innerHeight - 32) reveal();
+    };
+    const checkOverlays = () => {
+      const next = Boolean(document.querySelector(openOverlay));
+      if (next === blocked) return;
+      blocked = next;
+      reveal();
+    };
+    const onKey = (event: KeyboardEvent) => { if (event.key === "Tab") reveal(); };
+
+    // EPUB mouse events stay in its same-origin reading frames.
+    const frames = new Map<HTMLIFrameElement, () => void>();
+    const syncFrames = () => {
+      const host = surface.current;
+      for (const [frame, remove] of frames) {
+        if (host?.contains(frame)) continue;
+        remove();
+        frames.delete(frame);
+      }
+      for (const frame of host?.querySelectorAll("iframe") ?? []) {
+        if (frames.has(frame)) continue;
+        let contents: Document | null = null;
+        const bind = () => {
+          contents?.removeEventListener("pointermove", onMove);
+          contents = frame.contentDocument;
+          contents?.addEventListener("pointermove", onMove, { passive: true });
+        };
+        bind();
+        frame.addEventListener("load", bind);
+        frames.set(frame, () => {
+          frame.removeEventListener("load", bind);
+          contents?.removeEventListener("pointermove", onMove);
+        });
+      }
+    };
+    const observer = new MutationObserver(() => { checkOverlays(); syncFrames(); });
+    observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-state", "open"] });
+    checkOverlays();
+    syncFrames();
+    arm();
+    window.addEventListener("pointermove", onMove, { passive: true });
+    window.addEventListener("keydown", onKey, true);
+    window.addEventListener("focusout", arm);
+    return () => {
+      clearTimeout(idle);
+      observer.disconnect();
+      frames.forEach((remove) => remove());
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("keydown", onKey, true);
+      window.removeEventListener("focusout", arm);
+    };
+  }, [enabled, surface]);
+  return enabled && hidden;
+}
+
+function ReaderContent() {
+  const { id } = useParams();
   const [params] = useSearchParams();
   const navigate = useNavigate();
   const fromStore = useLibrary((s) => (id ? s.byId[id] : undefined));
@@ -224,13 +392,18 @@ export function ReaderPage() {
   const epubFlow = useSettings((s) => s.values["reading.epubFlow"]);
   const pdfLayout = useSettings((s) => s.values["reading.pdfLayout"]);
   const pptxLayout = useSettings((s) => s.values["reading.pptxLayout"]);
+  const pageTurn = useSettings((s) => s.values["reading.pageTurn"]);
+  const autoHideChrome = useSettings((s) => s.values["reading.autoHideChrome"]);
   const keepScreenOn = useSettings((s) => s.values["reading.keepScreenOn"]);
   const volumeKeys = useSettings((s) => s.values["reading.volumeKeys"]);
   const phone = usePhoneLayout();
   const touchReader = phone || isMobile();
-  const surface = useRef<HTMLElement>(null);
+  const reducedMotion = useReducedMotion();
+  const surface = useRef<HTMLDivElement>(null);
+  const ribbon = useRef<HTMLSpanElement>(null);
+  const ribbonAnimation = useRef<Animation>(undefined);
 
-  const [doc, setDoc] = useState<Document | null>(null);
+  const [doc, setDoc] = useState<BookDocument | null>(null);
   const [initial, setInitial] = useState<string | null | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
   const [leftOpen, setLeftOpen] = useState(() => localStorage.getItem("bookshelf.reader.left") !== "0");
@@ -260,6 +433,8 @@ export function ReaderPage() {
   }, []);
   const paginated = (doc?.format === "epub" && epubFlow === "paginated") || doc?.format === "cbz" ||
     (doc?.format === "pptx" && pptxLayout === "single") || (doc?.format === "pdf" && pdfLayout === "single");
+  usePageTurnMotion(surface, readerReady && paginated && !reducedMotion ? pageTurn : "none", doc?.format === "epub");
+  const idleChromeHidden = useAutoHideChrome(readerReady && autoHideChrome && !touchReader && !fullscreen && !shownLeft && !shownRight && !menu, surface);
   useSwipePaging(surface, {
     active: (touchReader || presenting) && readerReady && (!phone || !phonePanel) && !menu,
     paginated: paginated || presenting,
@@ -385,18 +560,34 @@ export function ReaderPage() {
     return t && b.locator === t.locator;
   });
 
+  useEffect(() => () => ribbonAnimation.current?.cancel(), [id, reducedMotion]);
   const toggleBookmark = useCallback(async () => {
     if (!doc || !engine) return;
     const t = engine.bookmarkTarget();
     if (!t) return;
     const existing = useReader.getState().bookmarks.find((b) => b.locator === t.locator);
+    const moveRibbon = (added: boolean) => {
+      const current = useReader.getState();
+      const icon = ribbon.current;
+      if (window.matchMedia("(prefers-reduced-motion: reduce)").matches || !icon?.animate || current.doc?.id !== doc.id || current.engine?.bookmarkTarget()?.locator !== t.locator) return;
+      const lifted = { transform: "translateY(-8px)", opacity: 0 };
+      const dropped = { transform: "translateY(0)", opacity: 1 };
+      const style = getComputedStyle(icon);
+      ribbonAnimation.current?.cancel();
+      ribbonAnimation.current = icon.animate(added ? [lifted, dropped] : [dropped, lifted], {
+        duration: parseFloat(style.getPropertyValue("--motion-normal")),
+        easing: style.getPropertyValue("--motion-ease").trim(),
+      });
+    };
     try {
       if (existing) {
         await api.deleteBookmark(existing.id);
+        moveRibbon(false);
         set({ bookmarks: useReader.getState().bookmarks.filter((b) => b.id !== existing.id) });
         toast("Bookmark removed");
       } else {
         const b = await api.createBookmark({ documentId: doc.id, locator: t.locator, label: t.label, sortKey: t.sortKey });
+        moveRibbon(true);
         set({ bookmarks: [...useReader.getState().bookmarks, b].sort((a, c) => a.sortKey - c.sortKey) });
         toast.success("Bookmarked", { description: t.label });
       }
@@ -584,13 +775,13 @@ export function ReaderPage() {
 
   return (
     <div className={cn("flex h-full flex-col bg-bg", phoneChrome)} style={readingStyle} onMouseMove={(e) => fullscreen && setChromeHidden(e.clientY > 70)}>
-      <header className={cn("z-20 flex min-h-12 shrink-0 items-center gap-1 border-b border-border bg-bg px-2 pt-safe-t transition-[transform,opacity] max-md:motion-reduce:transition-none", phoneChrome, (immersive || presenting) && "hidden", fullscreen && "absolute inset-x-0 top-0 shadow-md", fullscreen && chromeHidden && "pointer-events-none -translate-y-full opacity-0")}>
+      <header className={cn("z-20 flex min-h-12 shrink-0 items-center gap-1 border-b border-border bg-bg px-2 pt-safe-t transition-[transform,translate,opacity] duration-(--motion-fast) ease-(--motion-ease) max-md:min-h-10 max-md:[&_button]:size-10 max-md:[&_button_svg]:size-4", phoneChrome, (immersive || presenting) && "hidden", fullscreen && "absolute inset-x-0 top-0 shadow-md", fullscreen && chromeHidden && "pointer-events-none -translate-y-full opacity-0", idleChromeHidden && "pointer-events-none opacity-0 has-[:focus-visible]:pointer-events-auto has-[:focus-visible]:opacity-100")}>
         <IconButton label="Back" onClick={back}><ArrowLeft /></IconButton>
         {doc.format === "pdf" && <PdfHistoryControls history={engine?.history} />}
         {!phone && <IconButton data-tour="reader-contents" label="Contents & bookmarks" shortcut="Ctrl+[" active={leftOpen} onClick={() => showLeft(!shownLeft)}><PanelLeft /></IconButton>}
         <div className="mx-2 min-w-0 flex-1">
           <div className="truncate text-[13px] font-semibold leading-tight">{doc.title}</div>
-          <div className="truncate text-[12px] text-muted max-md:text-(color:--reading-fg) max-md:opacity-70">{[doc.author, location?.label].filter(Boolean).join(" · ")}</div>
+          <div className="truncate text-[12px] text-muted max-md:text-[10px] max-md:text-(color:--reading-fg) max-md:opacity-70">{(phone ? [location?.label] : [doc.author, location?.label]).filter(Boolean).join(" · ")}</div>
         </div>
         {!phone && (
           <>
@@ -608,7 +799,10 @@ export function ReaderPage() {
         )}
         {phone && doc.format === "pdf" && <IconButton label="Find in PDF" onClick={openFind}><Search /></IconButton>}
         <IconButton label={currentBookmark ? "Remove bookmark" : "Bookmark this page"} shortcut="Ctrl+D" onClick={toggleBookmark} active={!!currentBookmark}>
-          {currentBookmark ? <BookmarkCheck className="text-accent" /> : <Bookmark />}
+          <span aria-hidden="true" className="relative grid place-items-center">
+            <Bookmark className={cn(currentBookmark && "opacity-0")} />
+            <span ref={ribbon} className={cn("absolute inset-0 grid place-items-center text-accent", !currentBookmark && "opacity-0")}><BookmarkCheck /></span>
+          </span>
         </IconButton>
         {phone ? (
           <ResponsivePopover
@@ -653,10 +847,14 @@ export function ReaderPage() {
         <SidePanel side="left" open={shownLeft && !fullscreen && !immersive && !presenting} onClose={() => showLeft(false)} storageKey="bookshelf.reader.leftWidth">
           <LeftPanel tab={leftTab} setTab={setLeftTab} onPickSearchResult={() => { if (phone) showLeft(false); }} />
         </SidePanel>
-        <main ref={surface} data-tour="reader-surface" className="relative min-w-0 flex-1">
-          <Suspense fallback={<EngineLoading />}>
-            {doc.format === "pdf" ? <PdfEngine key={doc.id} doc={doc} initial={initial ?? null} presenting={presenting} /> : <Engine key={doc.id} doc={doc} initial={initial ?? null} />}
-          </Suspense>
+        <main data-tour="reader-surface" className="relative min-w-0 flex-1">
+          <div className="absolute inset-0 overflow-clip">
+            <div ref={surface} className="relative h-full">
+              <Suspense fallback={<EngineLoading />}>
+                {doc.format === "pdf" ? <PdfEngine key={doc.id} doc={doc} initial={initial ?? null} presenting={presenting} /> : <Engine key={doc.id} doc={doc} initial={initial ?? null} />}
+              </Suspense>
+            </div>
+          </div>
           {!immersive && !presenting && <PageScrubber key={doc.id} />}
         </main>
         <SidePanel side="right" open={shownRight && !fullscreen && !immersive && !presenting} onClose={() => showRight(false)} storageKey="bookshelf.reader.rightWidth">
@@ -664,18 +862,20 @@ export function ReaderPage() {
         </SidePanel>
       </div>
 
-      <footer className={cn("flex min-h-7 shrink-0 items-center gap-3 border-t border-border bg-bg px-4 pb-safe-b text-[11px] tabular-nums text-subtle", phoneChrome, (fullscreen || immersive || presenting) && "hidden")}>
+      <footer className={cn("flex min-h-7 shrink-0 items-center gap-3 border-t border-border bg-bg px-4 pb-safe-b text-[11px] tabular-nums text-subtle transition-opacity duration-(--motion-fast) ease-(--motion-ease)", phoneChrome, (fullscreen || immersive || presenting) && "hidden", idleChromeHidden && "pointer-events-none opacity-0")}>
         {doc.format === "pdf" && engine && location?.page && location.total ? (
           <PdfPageBox page={location.page} total={location.total} jump={(page) => engine.goTo(String(page))} />
         ) : <span>{location?.page && location.total && doc.format !== "epub" ? `${location.page} / ${location.total}` : location?.label}</span>}
-        <div className="h-1 flex-1 overflow-hidden rounded-full bg-border/70">
-          <div className="h-full bg-accent transition-[width] max-md:motion-reduce:transition-none" style={{ width: `${progress * 100}%` }} />
+        <div className="relative h-1 flex-1 overflow-hidden rounded-full bg-border/70">
+          <div className="h-full origin-left bg-accent" style={{ transform: `scaleX(${progress})` }} />
+          <ChapterProgressTicks surface={surface} />
         </div>
         <Tooltip content="Overall progress" side="top"><span>{Math.round(progress * 100)}%</span></Tooltip>
       </footer>
 
       {!presenting && <SelectionPopover />}
       {!presenting && <HighlightPopover onAddNote={addNoteForHighlight} />}
+      {!presenting && <HighlightMotion surface={surface} />}
     </div>
   );
 }

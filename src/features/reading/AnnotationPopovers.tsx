@@ -1,14 +1,131 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { Copy, MessageSquare, StickyNote, Trash } from "lucide-react";
 import { toast } from "sonner";
 import { api, errorMessage } from "@/services/api";
 import { androidHaptic } from "@/services/androidSystem";
 import { BackPriority, useBackHandler } from "@/hooks/useBackHandler";
+import { useReducedMotion } from "@/hooks/useReducedMotion";
 import { useReader, HIGHLIGHT_COLORS, HL_SWATCH } from "./store";
 import { Button, Textarea, Tooltip } from "@/components/ui";
 import { Sheet, usePhoneLayout } from "@/components/ui/Sheet";
 import { cn } from "@/utils";
-import type { HighlightColor } from "@/types";
+import type { Highlight, HighlightColor } from "@/types";
+
+const highlightMotionEvent = "bookshelf:highlight-motion";
+type HighlightMotionRequest = { highlight: Highlight; motion: "sweep" | "pulse" };
+
+function requestHighlightMotion(highlight: Highlight, motion: HighlightMotionRequest["motion"]) {
+  window.dispatchEvent(new CustomEvent<HighlightMotionRequest>(highlightMotionEvent, { detail: { highlight, motion } }));
+}
+
+export function jumpToHighlight(highlight: Highlight) {
+  const engine = useReader.getState().engine;
+  if (!engine) return;
+  engine.goToHighlight(highlight);
+  requestHighlightMotion(highlight, "pulse");
+}
+
+function highlightDirection(text: string) {
+  // Let the browser find the first strong directional character in a mixed quote.
+  const sample = document.createElement("bdi");
+  sample.dir = "auto";
+  sample.hidden = true;
+  sample.textContent = text;
+  document.body.append(sample);
+  const direction = getComputedStyle(sample).direction;
+  sample.remove();
+  return direction;
+}
+
+function sweepTextMark(mark: HTMLElement, host: HTMLElement, box: DOMRect, keyframes: Keyframe[], timing: KeyframeAnimationOptions) {
+  const background = getComputedStyle(mark).backgroundColor;
+  const previous = mark.style.backgroundColor;
+  const fragments = Array.from(mark.getClientRects(), (rect) => {
+    const overlay = document.createElement("span");
+    Object.assign(overlay.style, {
+      position: "absolute", pointerEvents: "none", borderRadius: "2px",
+      left: `${rect.left - box.left}px`, top: `${rect.top - box.top}px`,
+      width: `${rect.width}px`, height: `${rect.height}px`, background,
+    });
+    host.append(overlay);
+    return { overlay, animation: overlay.animate(keyframes, timing) };
+  });
+  mark.style.backgroundColor = "transparent";
+  let restored = false;
+  const restore = () => {
+    if (restored) return;
+    restored = true;
+    mark.style.backgroundColor = previous;
+    for (const { overlay, animation } of fragments) { overlay.remove(); animation.cancel(); }
+  };
+  void Promise.all(fragments.map(({ animation }) => animation.finished)).then(restore, restore);
+  return restore;
+}
+
+export function HighlightMotion({ surface }: { surface: RefObject<HTMLElement | null> }) {
+  const reduced = useReducedMotion();
+  useEffect(() => {
+    const host = surface.current;
+    if (!host?.animate || reduced) return;
+    let stop = () => {};
+    const onMotion = (event: Event) => {
+      const { highlight, motion } = (event as CustomEvent<HighlightMotionRequest>).detail;
+      if (useReader.getState().doc?.id !== highlight.documentId) return;
+      stop();
+      const id = CSS.escape(highlight.id);
+      const selector = `.pdf-hl-layer [data-hl="${id}"], .bs-hl[data-id="${id}"]`;
+      const cleanups: (() => void)[] = [];
+      const textCleanups: (() => void)[] = [];
+      const endTextSweep = () => textCleanups.forEach((cleanup) => cleanup());
+      let frame = 0;
+      const check = () => {
+        const box = host.getBoundingClientRect();
+        const visible = [...host.querySelectorAll<Element>(selector)].filter((el) => {
+          const rect = el.getBoundingClientRect();
+          return rect.width > 0 && rect.height > 0 && rect.right > box.left && rect.left < box.right && rect.bottom > box.top && rect.top < box.bottom;
+        });
+        if (!visible.length) return;
+        stopWatching();
+        const style = getComputedStyle(host);
+        const timing = { duration: parseFloat(style.getPropertyValue("--motion-normal")) * (motion === "pulse" ? 2 : 1), easing: style.getPropertyValue("--motion-ease").trim() };
+        const rtl = motion === "sweep" && highlightDirection(highlight.text) === "rtl";
+        const keyframes = motion === "pulse"
+          ? [{ opacity: 1 }, { opacity: 0.4 }, { opacity: 1 }]
+          : [{ clipPath: rtl ? "inset(0 0 0 100%)" : "inset(0 100% 0 0)" }, { clipPath: "inset(0)" }];
+        for (const el of visible) {
+          // Inline marks contain the glyphs themselves. Sweep a temporary paint layer so the text stays readable.
+          if (motion === "sweep" && el instanceof HTMLElement && el.matches("mark")) textCleanups.push(sweepTextMark(el, host, box, keyframes, timing));
+          else {
+            const animation = el.animate(keyframes, timing);
+            cleanups.push(() => animation.cancel());
+          }
+        }
+        if (textCleanups.length) host.addEventListener("scroll", endTextSweep, { capture: true, once: true });
+      };
+      const schedule = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(check); };
+      const observer = new MutationObserver(schedule);
+      const timeout = window.setTimeout(() => stopWatching(), 1500);
+      const stopWatching = () => {
+        clearTimeout(timeout);
+        cancelAnimationFrame(frame);
+        observer.disconnect();
+        host.removeEventListener("scroll", schedule, true);
+      };
+      stop = () => {
+        stopWatching();
+        host.removeEventListener("scroll", endTextSweep, true);
+        endTextSweep();
+        cleanups.forEach((cleanup) => cleanup());
+      };
+      observer.observe(host, { childList: true, subtree: true });
+      host.addEventListener("scroll", schedule, { capture: true, passive: true });
+      schedule();
+    };
+    window.addEventListener(highlightMotionEvent, onMotion);
+    return () => { window.removeEventListener(highlightMotionEvent, onMotion); stop(); };
+  }, [surface, reduced]);
+  return null;
+}
 
 /** Position a floating panel above (or below) a viewport rect, clamped to the window. */
 function useFloating(rect: { x: number; y: number; w: number; h: number } | undefined) {
@@ -72,6 +189,7 @@ export function SelectionPopover() {
       });
       const highlights = [...useReader.getState().highlights, h].sort((a, b) => a.sortKey - b.sortKey);
       set({ highlights, selection: null, lastColor: color, activeHighlight: withComment ? { id: h.id, rect: selection.rect } : null });
+      requestHighlightMotion(h, "sweep");
       engine?.clearSelection?.();
       void androidHaptic();
     } catch (e) {
@@ -82,6 +200,7 @@ export function SelectionPopover() {
   return (
     <div
       ref={ref}
+      data-reader-annotation=""
       style={phone ? undefined : style}
       className="fixed z-50 flex items-center gap-1 rounded-xl border border-border bg-surface p-1.5 shadow-lg max-md:inset-x-2 max-md:bottom-[calc(env(safe-area-inset-bottom,0px)+0.5rem)] max-md:mx-auto max-md:w-fit max-md:max-w-[calc(100%-1rem)] max-md:flex-wrap max-md:justify-center max-md:motion-safe:animate-scale-in md:animate-scale-in"
       onMouseDown={(e) => e.preventDefault()}
@@ -189,7 +308,7 @@ export function HighlightPopover({ onAddNote }: { onAddNote: (highlightId: strin
   );
   if (phone) return <Sheet open title="Highlight" onOpenChange={(open) => !open && dismiss()}>{controls}</Sheet>;
   return (
-    <div ref={ref} style={style} className="fixed z-50 w-72 rounded-xl border border-border bg-surface p-3 shadow-lg animate-scale-in">
+    <div ref={ref} data-reader-annotation="" style={style} className="fixed z-50 w-72 rounded-xl border border-border bg-surface p-3 shadow-lg animate-scale-in">
       {controls}
     </div>
   );

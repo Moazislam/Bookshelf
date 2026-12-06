@@ -125,6 +125,14 @@ function Reading() {
   const set = useSettings((s) => s.set);
   return (
     <>
+      <Group title="Reader controls">
+        <Row label="Page turn animation" description="Applies to paginated reading layouts.">
+          <SegmentedControl value={v["reading.pageTurn"]} onChange={(x) => set("reading.pageTurn", x)} options={[{ value: "slide", label: "Slide" }, { value: "fade", label: "Fade" }, { value: "none", label: "None" }]} />
+        </Row>
+        <Row label="Auto-hide reader controls" description="On desktop, hide the header and footer after three seconds. Move to the top or bottom edge to show them.">
+          <Switch checked={v["reading.autoHideChrome"]} onChange={(x) => set("reading.autoHideChrome", x)} label="Auto-hide reader controls" />
+        </Row>
+      </Group>
       {isAndroidApp() && (
         <Group title="Android">
           <Row label="Keep screen on" description="Keep the display awake while a book is open.">

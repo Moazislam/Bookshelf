@@ -1,25 +1,86 @@
-import { memo, useState } from "react";
+import { memo, useCallback, useMemo, useState } from "react";
+import { useLocation, useNavigate, useNavigationType, useViewTransitionState } from "react-router-dom";
+import { useReducedMotion } from "@/hooks/useReducedMotion";
 import { fileUrl } from "@/services/api";
 import { coverPalette, cn, FORMAT_LABEL } from "@/utils";
 import type { Document } from "@/types";
+
+type CoverProps = {
+  doc: Pick<Document, "id" | "title" | "author" | "format" | "hasCover" | "updatedAt">;
+  className?: string;
+  small?: boolean;
+  transitionName?: string;
+};
+
+interface BookOrigin {
+  source: string;
+  readerPath: string;
+  scrollTop: number;
+  native: boolean;
+}
+
+// The same title can appear in several places. Remember the selected cover by
+// history entry so a Back transition only names the element that opened it.
+const bookOrigins = new Map<string, BookOrigin>();
+
+export function useOpenBook() {
+  const navigate = useNavigate();
+  const { key } = useLocation();
+  const reduced = useReducedMotion();
+
+  return (to: string, source: string) => {
+    const native = !reduced && typeof document.startViewTransition === "function";
+    bookOrigins.delete(key);
+    bookOrigins.set(key, {
+      source,
+      readerPath: to.split("?")[0],
+      scrollTop: document.getElementById("main-scroll")?.scrollTop ?? 0,
+      native,
+    });
+    if (bookOrigins.size > 32) bookOrigins.delete(bookOrigins.keys().next().value!);
+    void navigate(to, { viewTransition: native, state: { fromBookCover: true } });
+  };
+}
+
+export function useBookReturn() {
+  const { key } = useLocation();
+  const action = useNavigationType();
+  return useMemo(() => action === "POP" ? bookOrigins.get(key) : undefined, [action, key]);
+}
+
+export function BookTransitionCover({ source, ...props }: CoverProps & { source: string }) {
+  const { key } = useLocation();
+  const readerPath = `/read/${props.doc.id}`;
+  const transitioning = useViewTransitionState(readerPath);
+  const origin = bookOrigins.get(key);
+  const shared = transitioning && origin?.readerPath === readerPath && origin.source === source;
+  return <DocumentCover {...props} transitionName={shared ? "reader-cover" : undefined} />;
+}
 
 /**
  * Real cover thumbnail when we have one, otherwise a typographic cover
  * generated from the title so every document still looks intentional.
  */
-export const DocumentCover = memo(function DocumentCover({ doc, className, small }: { doc: Pick<Document, "id" | "title" | "author" | "format" | "hasCover" | "updatedAt">; className?: string; small?: boolean }) {
-  const [failed, setFailed] = useState(false);
-  if (doc.hasCover && !failed) {
+export const DocumentCover = memo(function DocumentCover({ doc, className, small, transitionName }: CoverProps) {
+  const src = doc.hasCover ? fileUrl.cover(doc.id, doc.updatedAt) : null;
+  const [loaded, setLoaded] = useState<string | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const showCachedCover = useCallback((img: HTMLImageElement | null) => {
+    if (img?.complete && img.naturalWidth) setLoaded(src);
+  }, [src]);
+  if (src && failed !== src) {
     return (
-      <div className={cn("relative overflow-hidden bg-bg-subtle", className)}>
+      <div className={cn("relative overflow-hidden bg-bg-subtle", className)} style={{ viewTransitionName: transitionName }}>
         <img
-          src={fileUrl.cover(doc.id, doc.updatedAt)}
+          ref={showCachedCover}
+          src={src}
           alt=""
           loading="lazy"
           decoding="async"
           draggable={false}
-          onError={() => setFailed(true)}
-          className="absolute inset-0 size-full object-cover"
+          onLoad={() => setLoaded(src)}
+          onError={() => setFailed(src)}
+          className={cn("absolute inset-0 size-full object-cover transition-opacity duration-(--motion-normal) ease-(--motion-ease)", loaded === src ? "opacity-100" : "opacity-0")}
         />
         <div className="pointer-events-none absolute inset-0 rounded-[inherit] ring-1 ring-inset ring-black/5" />
       </div>
@@ -27,7 +88,7 @@ export const DocumentCover = memo(function DocumentCover({ doc, className, small
   }
   const [bg, fg] = coverPalette(doc.title);
   return (
-    <div className={cn("relative flex flex-col overflow-hidden", className)} style={{ background: bg, color: fg }}>
+    <div className={cn("relative flex flex-col overflow-hidden", className)} style={{ background: bg, color: fg, viewTransitionName: transitionName }}>
       <div className="absolute inset-y-0 left-0 w-[6%] bg-black/15" />
       {small ? (
         <div className="m-auto font-serif text-[10px] font-medium opacity-90">{FORMAT_LABEL[doc.format].slice(0, 3)}</div>

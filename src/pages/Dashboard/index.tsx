@@ -1,9 +1,9 @@
 import { useMemo } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { ArrowRight, BookOpen, Flame, Folder, Library, Settings2, Upload } from "lucide-react";
 import { Bar, BarChart, ResponsiveContainer, Tooltip as ChartTooltip, XAxis } from "recharts";
 import { Button, DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuLabel, DropdownMenuTrigger, EmptyState, Progress, Skeleton } from "@/components/ui";
-import { DocumentCover } from "@/components/library/DocumentCover";
+import { BookTransitionCover, useOpenBook } from "@/components/library/DocumentCover";
 import { FirstBookCard } from "@/components/library/LibraryView";
 import { useAsync, useBreadcrumbs } from "@/hooks";
 import { useLibrary } from "@/stores/library";
@@ -30,10 +30,10 @@ function Section({ title, to, children, action }: { title: string; to?: string; 
 }
 
 function ContinueCard({ doc }: { doc: Document }) {
-  const navigate = useNavigate();
+  const openBook = useOpenBook();
   return (
     <div className="group flex gap-4 rounded-xl border border-border bg-surface p-4 shadow-sm transition-colors hover:border-border-strong">
-      <DocumentCover doc={doc} className="aspect-[2/3] w-[76px] shrink-0 rounded-[4px] shadow-md" />
+      <BookTransitionCover source="dashboard-continue" doc={doc} className="aspect-[2/3] w-[76px] shrink-0 rounded-[4px] shadow-md" />
       <div className="flex min-w-0 flex-1 flex-col">
         <h3 className="line-clamp-2 font-semibold leading-snug">{doc.title}</h3>
         <p className="mt-0.5 truncate text-[13px] text-muted">{doc.author || "Unknown author"}</p>
@@ -43,7 +43,7 @@ function ContinueCard({ doc }: { doc: Document }) {
             <span>{relativeTime(doc.openedAt)}</span>
           </div>
           <Progress value={doc.progress} />
-          <Button size="sm" variant="primary" className="mt-3 w-full max-md:min-h-11" onClick={() => navigate(`/read/${doc.id}`)} disabled={doc.missing}>
+          <Button size="sm" variant="primary" className="mt-3 w-full max-md:min-h-11" onClick={() => openBook(`/read/${doc.id}`, "dashboard-continue")} disabled={doc.missing}>
             <BookOpen /> Continue reading
           </Button>
         </div>
@@ -63,6 +63,7 @@ function StatTile({ label, value }: { label: string; value: React.ReactNode }) {
 
 export function DashboardPage() {
   useBreadcrumbs([{ label: "Dashboard" }]);
+  const openBook = useOpenBook();
   const loaded = useLibrary((s) => s.loaded);
   const documents = useLibrary((s) => s.documents);
   const collections = useLibrary((s) => s.collections);
@@ -174,8 +175,17 @@ export function DashboardPage() {
         <Section title="Recently added" to="/library">
           <div className="grid grid-cols-[repeat(auto-fill,minmax(128px,1fr))] gap-4">
             {recent.map((d) => (
-              <Link key={d.id} to={`/read/${d.id}`} className="group max-md:active:opacity-75">
-                <DocumentCover doc={d} className="aspect-[2/3] w-full rounded-[4px] shadow-md transition-opacity group-hover:opacity-90" />
+              <Link
+                key={d.id}
+                to={`/read/${d.id}`}
+                className="group"
+                onClick={(e) => {
+                  if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+                  e.preventDefault();
+                  openBook(`/read/${d.id}`, "dashboard-recent");
+                }}
+              >
+                <BookTransitionCover source="dashboard-recent" doc={d} className="aspect-[2/3] w-full rounded-[4px] shadow-md transition-transform duration-(--motion-fast) ease-(--motion-ease) md:group-hover:shadow-lg motion-safe:md:group-hover:-translate-y-0.5 motion-safe:[@media(pointer:coarse)]:group-active:scale-[0.98]" />
                 <div className="mt-2 line-clamp-2 text-[13px] font-medium leading-snug">{d.title}</div>
                 <div className="truncate text-[12px] text-muted">{relativeTime(d.addedAt)}</div>
               </Link>

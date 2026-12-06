@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { Upload } from "lucide-react";
@@ -7,6 +7,7 @@ import { TopBar } from "./TopBar";
 import { AddBooksButton, BottomNav } from "./BottomNav";
 import { usePhoneLayout } from "@/components/ui/Sheet";
 import { SearchPalette } from "@/components/search/SearchPalette";
+import { useBookReturn } from "@/components/library/DocumentCover";
 import { useShortcut } from "@/hooks";
 import { BackPriority, useBackHandler } from "@/hooks/useBackHandler";
 import { useUI } from "@/stores/ui";
@@ -54,10 +55,15 @@ export function AppShell() {
   const dragging = useFileDrop();
   const navigate = useNavigate();
   const location = useLocation();
+  const returnedBook = useBookReturn();
   const phone = usePhoneLayout();
   const navOpen = useUI((s) => s.mobileNavOpen);
   const setNavOpen = useUI((s) => s.setMobileNavOpen);
   useBackHandler(phone && navOpen, () => setNavOpen(false), BackPriority.drawer);
+  useLayoutEffect(() => {
+    const scroll = document.getElementById("main-scroll");
+    if (scroll && returnedBook) scroll.scrollTop = returnedBook.scrollTop;
+  }, [returnedBook]);
   useEffect(() => setNavOpen(false), [location.pathname, setNavOpen]);
   useEffect(() => {
     // Allow the reader's "back" to land somewhere sensible on first launch.
@@ -67,15 +73,15 @@ export function AppShell() {
   }, [navigate]);
 
   return (
-    <div className="flex h-full">
+    <div className={returnedBook && !returnedBook.native ? "reader-route-fade flex h-full" : "flex h-full"}>
       {/* Desktop and tablets: the usual sidebar. Phones: bottom tabs plus a slide-in drawer. */}
       <div className="hidden h-full md:flex">
         <Sidebar />
       </div>
       {navOpen && (
         <div className="fixed inset-0 z-50 md:hidden">
-          <div className="absolute inset-0 bg-black/40 motion-safe:animate-fade-in" onClick={() => setNavOpen(false)} />
-          <div className="absolute inset-y-0 left-0 shadow-lg motion-safe:animate-slide-in-left">
+          <div className="absolute inset-0 bg-black/40 motion-safe:animate-[fade-in_var(--motion-normal)_var(--motion-ease)]" onClick={() => setNavOpen(false)} />
+          <div className="absolute inset-y-0 left-0 shadow-lg motion-safe:animate-[slide-in-left_var(--motion-normal)_var(--motion-ease)]">
             <Sidebar drawer />
           </div>
         </div>
