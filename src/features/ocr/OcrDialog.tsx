@@ -111,7 +111,7 @@ function OcrSetup({ docId, pages }: { docId: string; pages: number }) {
       <LanguagePicker selected={langs} onChange={setLangs} />
       <p className="mt-2 text-[12px] text-subtle">
         Pick only the languages the book is written in: each extra one makes recognition slower. Numbers are always recognised.
-        {pages > 0 && ` About ${estimate(pages * perPage * Math.max(1, ready.length * 0.7))} for ${pages} pages.`}
+        {pages > 0 && ` ${capitalize(estimate(pages * perPage * Math.max(1, ready.length * 0.7)))} for ${pages} pages.`}
       </p>
       {missing.length > 0 && (
         <div className="mt-4 rounded-lg border border-border bg-bg-subtle p-3">
@@ -170,7 +170,7 @@ function OcrProgress({ job, onBackground }: { job: OcrJob; onBackground: () => v
         </div>
         <div className="mt-1 text-[13px] text-muted">
           {Math.round(pct * 100)}% · text found on {job.found} page{job.found === 1 ? "" : "s"}
-          {left && ` · about ${left} left`}
+          {left && ` · ${left} left`}
         </div>
       </div>
       <Progress value={pct} className="mt-4 h-1.5" />
@@ -272,9 +272,12 @@ function onMobileData() {
 }
 
 function estimate(seconds: number) {
-  if (seconds < 90) return "a minute";
+  if (seconds < 45) return "under a minute";
+  if (seconds < 90) return "about a minute";
   const m = Math.round(seconds / 60);
-  if (m < 60) return `${m} minutes`;
+  if (m < 60) return `about ${m} minutes`;
   const h = Math.floor(m / 60);
-  return `${h} h ${m % 60} min`;
+  return `about ${h} h ${m % 60} min`;
 }
+
+const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);

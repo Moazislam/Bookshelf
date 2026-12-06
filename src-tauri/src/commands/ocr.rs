@@ -99,6 +99,16 @@ mod native {
 
     const MAX_IMAGE_BYTES: usize = 128 * 1024 * 1024;
 
+    /// The page image. Desktop IPC delivers a `Uint8Array` as raw bytes, but Android's
+    /// postMessage IPC serialises it as a JSON array of numbers, so accept both.
+    pub(super) fn image_body(body: &InvokeBody) -> AppResult<Vec<u8>> {
+        match body {
+            InvokeBody::Raw(bytes) => Ok(bytes.clone()),
+            InvokeBody::Json(value) => serde_json::from_value(value.clone())
+                .map_err(|_| AppError::Invalid("An OCR image must be a byte array".into())),
+        }
+    }
+
     #[derive(Clone, Serialize)]
     struct ModelProgress {
         pack: &'static str,
@@ -200,11 +210,7 @@ mod native {
         app: AppHandle,
         request: Request<'_>,
     ) -> AppResult<OcrPage> {
-        let InvokeBody::Raw(bytes) = request.body() else {
-            return Err(AppError::Invalid(
-                "An OCR image must have a binary body".into(),
-            ));
-        };
+        let bytes = image_body(request.body())?;
         if bytes.is_empty() || bytes.len() > MAX_IMAGE_BYTES {
             return Err(AppError::Invalid("Invalid OCR image size".into()));
         }
@@ -215,7 +221,6 @@ mod native {
             .ok_or_else(|| AppError::Invalid("Missing OCR languages".into()))?;
         let langs: Vec<_> = langs.split(',').map(str::trim).map(str::to_owned).collect();
         let packs = recognition_packs(&langs)?;
-        let bytes = bytes.clone();
         blocking(move || recognise(&app, &packs, bytes)).await
     }
 
@@ -292,5 +297,25 @@ mod unsupported {
         _: Vec<String>,
     ) -> AppResult<OcrPage> {
         Err(unavailable())
+    }
+}
+
+#[cfg(all(
+    test,
+    feature = "native-ocr",
+    any(desktop, target_os = "android"),
+    not(all(target_os = "macos", target_arch = "x86_64"))
+))]
+mod tests {
+    use super::native::image_body;
+    use tauri::ipc::InvokeBody;
+
+    #[test]
+    fn image_body_accepts_raw_and_json_bytes() {
+        assert_eq!(image_body(&InvokeBody::Raw(vec![137, 80, 78])).unwrap(), vec![137, 80, 78]);
+        let json = InvokeBody::Json(serde_json::json!([137, 80, 78]));
+        assert_eq!(image_body(&json).unwrap(), vec![137, 80, 78]);
+        assert!(image_body(&InvokeBody::Json(serde_json::json!({ "a": 1 }))).is_err());
+        assert!(image_body(&InvokeBody::Json(serde_json::json!([300]))).is_err());
     }
 }

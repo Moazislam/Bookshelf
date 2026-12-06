@@ -20,9 +20,8 @@ import {
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
-  ResponsivePopover,
 } from "@/components/ui";
-import { usePhoneLayout } from "@/components/ui/Sheet";
+import { Sheet, usePhoneLayout } from "@/components/ui/Sheet";
 import { useLibrary } from "@/stores/library";
 import { useDocDialogs } from "./DocumentDialogs";
 import { changeCover, relinkDocument, revealDocument, setStatus, toggleCollection, toggleFavorite } from "@/features/documents/actions";
@@ -71,50 +70,59 @@ export function DocumentMenu({ doc, className, children }: { doc: Document; clas
   const [contextOpen, setContextOpen] = useState(false);
   const touch = useRef(false);
   const trigger = (
-    <button type="button" onClick={(event) => event.stopPropagation()} className={className} aria-label="More actions">
+    <button
+      type="button"
+      onClick={(event) => {
+        event.stopPropagation();
+        if (phone) setSheetOpen(true);
+      }}
+      className={className}
+      aria-label="More actions"
+      aria-haspopup={phone ? "dialog" : undefined}
+      aria-expanded={phone ? sheetOpen : undefined}
+    >
       <Ellipsis className="size-4" />
     </button>
   );
-  const actions = (
-    <ResponsivePopover
-      title={doc.title}
-      trigger={trigger}
-      open={sheetOpen}
-      onOpenChange={setSheetOpen}
-      desktop={(
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>{trigger}</DropdownMenuTrigger>
-          <DropdownMenuContent onClick={(event) => event.stopPropagation()} className="w-56">
-            <DocumentMenuItems doc={doc} kind="dropdown" />
-          </DropdownMenuContent>
-        </DropdownMenu>
-      )}
-    >
-      <CloseSheet.Provider value={() => setSheetOpen(false)}>
-        <DocumentMenuItems doc={doc} kind="sheet" />
-      </CloseSheet.Provider>
-    </ResponsivePopover>
+  const actions = phone ? trigger : (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>{trigger}</DropdownMenuTrigger>
+      <DropdownMenuContent onClick={(event) => event.stopPropagation()} className="w-56">
+        <DocumentMenuItems doc={doc} kind="dropdown" />
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 
   return (
-    <ContextMenu
-      open={phone ? sheetOpen : contextOpen}
-      onOpenChange={(open) => {
-        if (!phone) { setContextOpen(open); return; }
-        if (open && touch.current) void androidHaptic("longPress");
-        setSheetOpen(open);
-      }}
-      modal={!phone}
-    >
-      <ContextMenuTrigger asChild onPointerDown={(event) => { touch.current = event.pointerType === "touch" || event.pointerType === "pen"; }}>
-        {children(actions, phone && sheetOpen)}
-      </ContextMenuTrigger>
-      {!phone && (
-        <ContextMenuContent className="w-56">
-          <DocumentMenuItems doc={doc} kind="context" />
-        </ContextMenuContent>
+    <>
+      <ContextMenu
+        open={phone ? sheetOpen : contextOpen}
+        onOpenChange={(open) => {
+          if (!phone) { setContextOpen(open); return; }
+          if (open && touch.current) void androidHaptic("longPress");
+          if (open) setSheetOpen(true);
+        }}
+        modal={!phone}
+      >
+        <ContextMenuTrigger asChild onPointerDown={(event) => { touch.current = event.pointerType === "touch" || event.pointerType === "pen"; }}>
+          {children(actions, phone && sheetOpen)}
+        </ContextMenuTrigger>
+        {!phone && (
+          <ContextMenuContent className="w-56">
+            <DocumentMenuItems doc={doc} kind="context" />
+          </ContextMenuContent>
+        )}
+      </ContextMenu>
+      {/* Outside the card: React bubbles portal events through the component tree, so a sheet
+          rendered inside the card's context-menu trigger was closed by its own taps. */}
+      {phone && (
+        <Sheet open={sheetOpen} onOpenChange={setSheetOpen} title={doc.title}>
+          <CloseSheet.Provider value={() => setSheetOpen(false)}>
+            <DocumentMenuItems doc={doc} kind="sheet" />
+          </CloseSheet.Provider>
+        </Sheet>
       )}
-    </ContextMenu>
+    </>
   );
 }
 

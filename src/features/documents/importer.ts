@@ -44,6 +44,7 @@ async function registerImportListeners() {
     incomingJobs.delete(payload.jobId);
     const ready = refreshLibrary().catch((e) => console.warn("Could not refresh the library after import", e));
     // A duplicate can finish before the command returning its job ID does.
+    const mayBeOpening = Boolean(openDocument) || startingIncomingJobs > 0;
     if (!openDocument && startingIncomingJobs) completedWhileStarting.set(payload.jobId, { report: payload, ready });
     await ready;
     if (openDocument) openImportedDocument(payload, openDocument);
@@ -75,7 +76,8 @@ async function registerImportListeners() {
       toast.success(added === 1 ? "Document added to your library" : `${added + payload.relinked.length} documents imported`, {
         description: parts.join(" · "),
       });
-    } else if (payload.duplicates.length && !payload.errors.length) {
+    } else if (payload.duplicates.length && !payload.errors.length && !mayBeOpening) {
+      // "Open with" on a book already in the library just opens it: no message needed.
       toast.message("Nothing new to import", { description: "Those files are already in your library." });
     }
   });

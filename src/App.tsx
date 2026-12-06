@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import { createHashRouter, Navigate, RouterProvider } from "react-router-dom";
 import { Toaster } from "sonner";
 import { AppShell } from "@/components/layout/AppShell";
@@ -6,6 +6,7 @@ import { RouteError } from "@/components/layout/RouteError";
 import { EyeComfortOverlay } from "@/components/layout/EyeComfort";
 import { DocumentDialogs } from "@/components/library/DocumentDialogs";
 import { TooltipProvider } from "@/components/ui";
+import { usePhoneLayout } from "@/components/ui/Sheet";
 import { DashboardPage } from "@/pages/Dashboard";
 import { FavoritesPage, LibraryPage, ReadingPage } from "@/pages/Library";
 import { CollectionDetailPage, CollectionsPage } from "@/pages/Collections";
@@ -49,7 +50,21 @@ const router = createHashRouter([
   { path: "*", element: <Navigate to="/" replace /> },
 ]);
 
+const onHashChange = (cb: () => void) => {
+  window.addEventListener("hashchange", cb);
+  return () => window.removeEventListener("hashchange", cb);
+};
+
+/** On phones, keep toasts above the bottom tab bar (the reader has no tab bar). */
+function useToastOffset() {
+  const phone = usePhoneLayout();
+  const reading = useSyncExternalStore(onHashChange, () => window.location.hash.startsWith("#/read/"), () => false);
+  if (!phone || reading) return undefined;
+  return { bottom: "calc(4.75rem + env(safe-area-inset-bottom, 0px))" };
+}
+
 export default function App() {
+  const toastOffset = useToastOffset();
   useEffect(() => {
     if (!isTauri()) return;
     (async () => {
@@ -135,6 +150,8 @@ export default function App() {
       <Tour />
       <Toaster
         position="bottom-right"
+        offset={toastOffset}
+        mobileOffset={toastOffset}
         toastOptions={{
           classNames: {
             toast: "!bg-surface !text-fg !border-border !shadow-lg !rounded-xl !font-sans",
