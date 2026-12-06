@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { api, errorMessage, isTauri, type DictionaryEntry } from "@/services/api";
 import { downloadLanguagePack, refreshLanguages, useLanguages } from "@/stores/languages";
 import { useReader, type PendingSelection } from "@/features/reading/store";
-import type { EpubDoubleClick } from "@/features/reading/engines/EpubEngine";
+import type { ReaderFrameDoubleClick } from "@/features/reading/engines/readerFrame";
 import { restoreReaderFocus } from "@/features/reading/cardFocus";
 import { BackPriority } from "@/hooks/useBackHandler";
 import { Button, Progress, Skeleton } from "@/components/ui";
@@ -153,14 +153,19 @@ function useDismissOnDesktop() {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
       event.preventDefault();
-      // EPUB keys are re-dispatched on window itself, where only this stops the reader's listener.
+      // Frame keys are re-dispatched on window itself, where only this stops the reader's listener.
       event.stopImmediatePropagation();
       close();
     };
+    const frameDocument = useReader.getState().doc?.format === "docx"
+      ? document.querySelector<HTMLIFrameElement>("[data-reader-surface] iframe")?.contentDocument
+      : null;
     document.addEventListener("pointerdown", onPointerDown, true);
+    frameDocument?.addEventListener("pointerdown", onPointerDown, true);
     window.addEventListener("keydown", onKey, true);
     return () => {
       document.removeEventListener("pointerdown", onPointerDown, true);
+      frameDocument?.removeEventListener("pointerdown", onPointerDown, true);
       window.removeEventListener("keydown", onKey, true);
     };
   }, [close]);
@@ -233,7 +238,7 @@ function useDoubleClickDefine() {
     };
     const onFrameDouble = (event: Event) => {
       clearTimeout(timer);
-      const { x, y, selection } = (event as CustomEvent<EpubDoubleClick>).detail;
+      const { x, y, selection } = (event as CustomEvent<ReaderFrameDoubleClick>).detail;
       openWordAt(x, y, selection);
     };
     document.addEventListener("dblclick", onDouble);

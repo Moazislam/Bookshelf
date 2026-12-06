@@ -3,12 +3,13 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { renderAsync } from "docx-preview";
 import { toast } from "sonner";
 import { fileUrl } from "@/services/api";
-import type { Anchor, Document } from "@/types";
-import { locateQuote, paintMark, quoteFrom, useReader, type ReaderEngine } from "../store";
+import type { Anchor, Document as BookDocument } from "@/types";
+import { HIGHLIGHT_COLORS, locateQuote, paintMark, quoteFrom, useReader, type PendingSelection, type ReaderEngine } from "../store";
 import { useTouchSelection } from "../useTouchSelection";
 import { EngineError, EngineLoading } from "./common";
 import { markFindMatches, offsetOf, pointFromOffset, wrapRange } from "./domText";
 import { readFlowAloud, useReadAloudHighlight } from "./readAloudSource";
+import { parentFrameRect, readingFontFaceCss, type ReaderFrameDoubleClick } from "./readerFrame";
 
 interface WordView {
   root: HTMLElement;
@@ -20,6 +21,25 @@ interface WordView {
 const pageClass = "bs-docx";
 const headingClass = new RegExp(`^${pageClass}_(title|heading-?[1-3])$`);
 const textEncoder = new TextEncoder();
+const themeProperties = ["--accent", ...HIGHLIGHT_COLORS.map((color) => `--hl-${color}`)];
+// The document used to inherit the app's body text style and theme variables. The frame
+// gets the same base text style; highlight and accent colours are synced from the app.
+const viewerCss = `
+  html, body { margin: 0; overflow: clip; }
+  body {
+    font-family: "Inter Variable", ui-sans-serif, system-ui, "Segoe UI", sans-serif;
+    font-size: 14px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    user-select: text;
+  }
+  ::selection { background: color-mix(in srgb, var(--accent) 28%, transparent); }
+  mark.bs-hl, mark.bs-search { color: inherit; }
+  mark.bs-hl { background-color: var(--hl); border-radius: 2px; cursor: pointer; }
+  mark.bs-search { background-color: color-mix(in srgb, var(--accent) 35%, transparent); }
+  ${HIGHLIGHT_COLORS.map((color) => `.hl-${color} { --hl: var(--hl-${color}); }`).join("\n")}
+  .hl-custom { --hl: color-mix(in srgb, var(--hl-custom) var(--hl-opacity), transparent); }
+`;
 
 function isHeading(paragraph: HTMLElement) {
   return [...paragraph.classList].some((name) => headingClass.test(name));
@@ -60,31 +80,66 @@ function scrollRange(scroll: HTMLElement) {
   return Math.max(0, scroll.scrollHeight - scroll.clientHeight);
 }
 
-function scrollToRect(scroll: HTMLElement, rect: DOMRect, offset = 0) {
-  scroll.scrollTo({ top: scroll.scrollTop + rect.top - scroll.getBoundingClientRect().top + offset });
+function scrollToRect(scroll: HTMLElement, rect: DOMRect, frameDocument: Document, offset = 0) {
+  const top = parentFrameRect(rect, frameDocument).top;
+  scroll.scrollTo({ top: scroll.scrollTop + top - scroll.getBoundingClientRect().top + offset });
 }
 
-export function DocxEngine({ doc, initial }: { doc: Document; initial: string | null }) {
+function readSelection(selection: Selection, root: HTMLElement): PendingSelection | null {
+  if (selection.isCollapsed || !selection.rangeCount) return null;
+  const range = selection.getRangeAt(0);
+  if (!root.contains(range.commonAncestorContainer)) return null;
+  const text = range.toString().trim();
+  if (!text) return null;
+  const start = offsetOf(root, range.startContainer, range.startOffset);
+  const end = offsetOf(root, range.endContainer, range.endOffset);
+  const rect = parentFrameRect(range.getBoundingClientRect(), root.ownerDocument);
+  return {
+    text,
+    range: range.cloneRange(),
+    anchor: { kind: "text", start, end, quote: quoteFrom(root.textContent ?? "", start, end) },
+    locator: `c${start}`,
+    label: useReader.getState().location?.label ?? null,
+    sortKey: start,
+    rect: { x: rect.left, y: rect.top, w: rect.width, h: rect.height },
+  };
+}
+
+export function DocxEngine({ doc, initial }: { doc: BookDocument; initial: string | null }) {
   const set = useReader((s) => s.set);
   const highlights = useReader((s) => s.highlights);
   const findQuery = useReader((s) => s.findQuery);
   const activeId = useReader((s) => s.activeHighlight?.id);
   const scrollRef = useRef<HTMLDivElement>(null);
   const hostRef = useRef<HTMLDivElement>(null);
-  const styleRef = useRef<HTMLDivElement>(null);
+  const frameRef = useRef<HTMLIFrameElement>(null);
   const [view, setView] = useState<WordView | null>(null);
   const [error, setError] = useState<string | null>(null);
   const readAloudHighlight = useReadAloudHighlight();
 
+  useLayoutEffect(() => {
+    // A new frame holds an about:blank document in quirks mode. Replace it before the reader's
+    // frame listeners attach (document.open drops listeners) so pages lay out as in the app.
+    const frameDocument = frameRef.current?.contentDocument;
+    if (!frameDocument || frameDocument.compatMode === "CSS1Compat") return;
+    frameDocument.open();
+    frameDocument.write("<!DOCTYPE html><html><head></head><body></body></html>");
+    frameDocument.close();
+  }, []);
+
   useEffect(() => {
-    const host = hostRef.current, styles = styleRef.current;
-    if (!host || !styles) return;
+    const frameDocument = frameRef.current?.contentDocument;
+    if (!frameDocument?.body) {
+      setError("Could not create the Word document viewer.");
+      return;
+    }
     const abort = new AbortController();
     // Give each render its own containers so a stale render can only update detached nodes.
-    const root = document.createElement("div");
-    const styleContainer = document.createElement("div");
-    host.append(root);
-    styles.append(styleContainer);
+    const root = frameDocument.createElement("div");
+    root.style.display = "flow-root";
+    const styleContainer = frameDocument.createElement("div");
+    const stylesheet = frameDocument.createElement("style");
+    let generatedStyles: Element[] = [];
 
     (async () => {
       const res = await fetch(fileUrl.document(doc.id), { signal: abort.signal });
@@ -114,6 +169,10 @@ export function DocxEngine({ doc, initial }: { doc: Document; initial: string | 
         const label = p.textContent?.trim().replace(/\s+/g, " ");
         return label && isHeading(p) ? [{ label, locator: `p${index}@0`, children: [] }] : [];
       });
+      stylesheet.textContent = `${readingFontFaceCss()}\n${viewerCss}`;
+      generatedStyles = [...styleContainer.children];
+      frameDocument.head.append(...generatedStyles, stylesheet);
+      frameDocument.body.append(root);
       set({ toc });
       setView({ root, wrapper, pages, paragraphs });
     })().catch((e) => {
@@ -124,9 +183,25 @@ export function DocxEngine({ doc, initial }: { doc: Document; initial: string | 
     return () => {
       abort.abort();
       root.remove();
-      styleContainer.remove();
+      stylesheet.remove();
+      for (const style of generatedStyles) style.remove();
     };
   }, [doc.id, set]);
+
+  useLayoutEffect(() => {
+    if (!view) return;
+    const frameStyle = view.root.ownerDocument.documentElement.style;
+    const appRoot = document.documentElement;
+    const syncTheme = () => {
+      const css = getComputedStyle(appRoot);
+      for (const property of themeProperties) frameStyle.setProperty(property, css.getPropertyValue(property).trim());
+      frameStyle.setProperty("--hl-opacity", appRoot.classList.contains("dark") ? "32%" : "45%");
+    };
+    syncTheme();
+    const observer = new MutationObserver(syncTheme);
+    observer.observe(appRoot, { attributes: true, attributeFilter: ["class", "data-palette", "data-accent"] });
+    return () => observer.disconnect();
+  }, [view]);
 
   useLayoutEffect(() => {
     if (!view) return;
@@ -142,7 +217,7 @@ export function DocxEngine({ doc, initial }: { doc: Document; initial: string | 
       const start = resolveAnchor(full, highlight.anchor);
       if (start < 0) continue;
       wrapRange(root, start, start + highlight.anchor.quote.exact.length, () => {
-        const mark = document.createElement("mark");
+        const mark = root.ownerDocument.createElement("mark");
         mark.className = "bs-hl";
         paintMark(mark, highlight.color);
         mark.dataset.id = highlight.id;
@@ -161,18 +236,22 @@ export function DocxEngine({ doc, initial }: { doc: Document; initial: string | 
 
   useLayoutEffect(() => {
     const scroll = scrollRef.current;
-    if (!view || !scroll) return;
+    const host = hostRef.current;
+    const iframe = frameRef.current;
+    if (!view || !scroll || !host || !iframe) return;
     const { root, wrapper, pages, paragraphs } = view;
+    const frameDocument = root.ownerDocument;
+    const jumpToRect = (rect: DOMRect, offset: number) => scrollToRect(scroll, rect, frameDocument, offset);
 
     const scrollToText = (offset: number) => {
       // Resolve the end of the first character so a match at a text-node boundary
       // scrolls to the next node rather than the end of the preceding paragraph.
       const point = pointFromOffset(root, offset + 1);
       if (!point) return;
-      const range = document.createRange();
+      const range = frameDocument.createRange();
       range.setStart(point.node, point.offset - 1);
       range.setEnd(point.node, point.offset);
-      scrollToRect(scroll, range.getBoundingClientRect(), -32);
+      jumpToRect(range.getBoundingClientRect(), -32);
     };
 
     const goTo = (locator: string) => {
@@ -189,12 +268,12 @@ export function DocxEngine({ doc, initial }: { doc: Document; initial: string | 
             const match = matchingParagraph(paragraphs, index, query);
             if (match) {
               const jump = match.querySelector("mark.bs-search") ?? match;
-              scrollToRect(scroll, jump.getBoundingClientRect(), -16);
+              jumpToRect(jump.getBoundingClientRect(), -16);
               return;
             }
           }
           const offset = Math.min(1, Number(paragraph[2] ?? 0)) * rect.height;
-          scrollToRect(scroll, rect, offset - 16);
+          jumpToRect(rect, offset - 16);
         } else if (query) {
           const offset = locateQuote((root.textContent ?? "").toLowerCase(), { exact: query, prefix: "", suffix: "" });
           if (offset >= 0) scrollToText(offset);
@@ -220,13 +299,19 @@ export function DocxEngine({ doc, initial }: { doc: Document; initial: string | 
       });
     };
 
+    const fitHeight = () => {
+      // The frame grows with its pages, so the reader keeps one scroller for position and progress.
+      const height = `${Math.max(1, Math.ceil(root.getBoundingClientRect().height))}px`;
+      if (iframe.style.height !== height) iframe.style.height = height;
+    };
     const fit = () => {
       const naturalWidth = pages.reduce((width, page) => Math.max(width, page.offsetWidth), 1);
-      const scale = String(Math.max(1, Math.min(naturalWidth, hostRef.current?.clientWidth ?? scroll.clientWidth)) / naturalWidth);
-      if (wrapper.style.zoom === scale) return;
+      const scale = String(Math.max(1, Math.min(naturalWidth, host.clientWidth)) / naturalWidth);
+      if (wrapper.style.zoom === scale) return fitHeight();
       const max = scrollRange(scroll);
       const progress = max > 0 ? scroll.scrollTop / max : 0;
       wrapper.style.zoom = scale;
+      fitHeight();
       scroll.scrollTop = progress * scrollRange(scroll);
     };
 
@@ -240,11 +325,18 @@ export function DocxEngine({ doc, initial }: { doc: Document; initial: string | 
       frame = requestAnimationFrame(report);
     };
     scroll.addEventListener("scroll", onScroll, { passive: true });
+    // Images and fonts inside the frame change its content height after the first layout.
+    // Refit in the next frame: a zoom change resizes the observed root again.
+    let resizeFrame = 0;
     const resize = new ResizeObserver(() => {
-      fit();
-      report();
+      cancelAnimationFrame(resizeFrame);
+      resizeFrame = requestAnimationFrame(() => {
+        fit();
+        report();
+      });
     });
     resize.observe(scroll);
+    resize.observe(root);
 
     const step = (direction: number) => scroll.scrollBy({ top: direction * scroll.clientHeight * 0.9, behavior: "smooth" });
     const engine: ReaderEngine = {
@@ -252,7 +344,7 @@ export function DocxEngine({ doc, initial }: { doc: Document; initial: string | 
       readAloud: { ...readFlowAloud(() => wrapper, scroll, doc.language), ...readAloudHighlight },
       goToHighlight: (highlight) => {
         const mark = root.querySelector<HTMLElement>(`mark.bs-hl[data-id="${CSS.escape(highlight.id)}"]`);
-        if (mark) scrollToRect(scroll, mark.getBoundingClientRect(), -scroll.clientHeight / 2);
+        if (mark) jumpToRect(mark.getBoundingClientRect(), -scroll.clientHeight / 2);
         else if (highlight.anchor.kind === "text") {
           const offset = resolveAnchor(root.textContent ?? "", highlight.anchor);
           if (offset >= 0) scrollToText(offset);
@@ -261,7 +353,7 @@ export function DocxEngine({ doc, initial }: { doc: Document; initial: string | 
       },
       next: () => step(1),
       prev: () => step(-1),
-      clearSelection: () => window.getSelection()?.removeAllRanges(),
+      clearSelection: () => frameDocument.getSelection()?.removeAllRanges(),
       bookmarkTarget: () => {
         const { location } = useReader.getState();
         if (!location) return null;
@@ -272,93 +364,127 @@ export function DocxEngine({ doc, initial }: { doc: Document; initial: string | 
 
     return () => {
       cancelAnimationFrame(frame);
+      cancelAnimationFrame(resizeFrame);
       scroll.removeEventListener("scroll", onScroll);
       resize.disconnect();
       if (useReader.getState().engine === engine) set({ engine: null });
     };
   }, [view, set, initial, doc.language, readAloudHighlight]);
 
-  const captureSelection = (selection: Selection, root: HTMLElement) => {
-    if (!selection.rangeCount) return;
-    const range = selection.getRangeAt(0);
-    if (!root.contains(range.commonAncestorContainer)) return;
-    const text = range.toString().trim();
-    if (!text) return;
-    const start = offsetOf(root, range.startContainer, range.startOffset);
-    const end = offsetOf(root, range.endContainer, range.endOffset);
-    const rect = range.getBoundingClientRect();
-    set({
-      activeHighlight: null,
-      selection: {
-        text,
-        range: range.cloneRange(),
-        anchor: { kind: "text", start, end, quote: quoteFrom(root.textContent ?? "", start, end) },
-        locator: `c${start}`,
-        label: useReader.getState().location?.label ?? null,
-        sortKey: start,
-        rect: { x: rect.left, y: rect.top, w: rect.width, h: rect.height },
-      },
-    });
-  };
+  const captureSelection = useCallback((live: Selection, root: HTMLElement) => {
+    const selection = readSelection(live, root);
+    if (selection) set({ activeHighlight: null, selection });
+  }, [set]);
   useTouchSelection(!!view, () => view?.root, captureSelection);
 
-  const selectionTimer = useRef<number>(0);
-  useEffect(() => () => window.clearTimeout(selectionTimer.current), []);
-  const onPointerUp = (e: React.PointerEvent) => {
-    const target = e.target;
-    window.clearTimeout(selectionTimer.current);
-    selectionTimer.current = window.setTimeout(() => {
-      const root = view?.root;
-      const selection = window.getSelection();
-      if (!root || !selection) return;
-      if (selection.isCollapsed) {
-        const mark = target instanceof Element ? target.closest<HTMLElement>("mark.bs-hl") : null;
+  useEffect(() => {
+    if (!view) return;
+    const { root } = view;
+    const frameDocument = root.ownerDocument;
+    let selectionTimer = 0;
+    const targetElement = (e: Event) => {
+      const node = e.target as Node | null;
+      return node?.nodeType === Node.ELEMENT_NODE ? node as Element : node?.parentElement;
+    };
+    const onPointerUp = (e: PointerEvent) => {
+      const target = targetElement(e);
+      window.clearTimeout(selectionTimer);
+      selectionTimer = window.setTimeout(() => {
+        const selection = frameDocument.getSelection();
+        if (!selection) return;
+        if (!selection.isCollapsed) {
+          captureSelection(selection, root);
+          return;
+        }
+        const mark = target?.closest<HTMLElement>("mark.bs-hl");
         const id = mark?.dataset.id;
-        const rect = mark?.getBoundingClientRect();
+        const rect = mark && parentFrameRect(mark.getBoundingClientRect(), frameDocument);
         set({ selection: null, activeHighlight: id && rect ? { id, rect: { x: rect.left, y: rect.top, w: rect.width, h: rect.height } } : null });
+      }, 0);
+    };
+    const onDoubleClick = (e: MouseEvent) => {
+      const live = frameDocument.getSelection();
+      const selection = live && readSelection(live, root);
+      if (!selection) return;
+      window.clearTimeout(selectionTimer);
+      set({ activeHighlight: null, selection });
+      const point = parentFrameRect(new DOMRect(e.clientX, e.clientY), frameDocument);
+      window.dispatchEvent(new CustomEvent<ReaderFrameDoubleClick>("bookshelf:dblclick", {
+        detail: { x: point.x, y: point.y, selection },
+      }));
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return;
+      const forwarded = new KeyboardEvent("keydown", {
+        key: e.key, code: e.code, repeat: e.repeat, isComposing: e.isComposing,
+        ctrlKey: e.ctrlKey, metaKey: e.metaKey, shiftKey: e.shiftKey, altKey: e.altKey,
+        bubbles: true, cancelable: true,
+      });
+      if (!window.dispatchEvent(forwarded)) {
+        e.preventDefault();
         return;
       }
-      captureSelection(selection, root);
-    }, 0);
-  };
-
-  const onLink = useCallback((e: React.MouseEvent) => {
-    const link = e.target instanceof Element ? e.target.closest("a[href]") : null;
-    if (!link) return;
-    e.preventDefault();
-    const selection = window.getSelection();
-    if (e.button > 1 || (selection && !selection.isCollapsed && selection.containsNode(link, true))) return;
-    const href = link.getAttribute("href")?.trim() ?? "";
-    if (href.startsWith("#")) {
-      let name = href.slice(1);
-      try {
-        name = decodeURIComponent(name);
-      } catch {
-        // Word bookmark names can also be literal strings.
-      }
-      if (!name) return;
-      const escaped = CSS.escape(name);
-      const target = view?.root.querySelector<HTMLElement>(`#${escaped}, a[name="${escaped}"]`);
       const scroll = scrollRef.current;
-      if (target && scroll) scrollToRect(scroll, target.getBoundingClientRect(), -16);
-    } else if (/^(https?:|mailto:|tel:)/i.test(href)) {
-      openUrl(href).catch((err) => {
-        console.warn(err);
-        toast.error("Could not open link");
-      });
-    }
-  }, [view]);
+      if (!scroll || e.altKey || e.ctrlKey || e.metaKey || e.isComposing) return;
+      // The frame has no scroller of its own for the browser's usual scroll keys.
+      if (e.key === " ") scroll.scrollBy({ top: scroll.clientHeight * (e.shiftKey ? -0.9 : 0.9) });
+      else if (e.shiftKey) return;
+      else if (e.key === "ArrowDown" || e.key === "ArrowUp") scroll.scrollBy({ top: e.key === "ArrowDown" ? 40 : -40 });
+      else if (e.key === "Home" || e.key === "End") scroll.scrollTo({ top: e.key === "Home" ? 0 : scrollRange(scroll) });
+      else return;
+      e.preventDefault();
+    };
+    const onLink = (e: MouseEvent) => {
+      const link = targetElement(e)?.closest("a[href]");
+      if (!link) return;
+      e.preventDefault();
+      const selection = frameDocument.getSelection();
+      if (e.button > 1 || (selection && !selection.isCollapsed && selection.containsNode(link, true))) return;
+      const href = link.getAttribute("href")?.trim() ?? "";
+      if (href.startsWith("#")) {
+        let name = href.slice(1);
+        try {
+          name = decodeURIComponent(name);
+        } catch {
+          // Word bookmark names can also be literal strings.
+        }
+        if (!name) return;
+        const escaped = CSS.escape(name);
+        const target = root.querySelector<HTMLElement>(`#${escaped}, a[name="${escaped}"]`);
+        const scroll = scrollRef.current;
+        if (target && scroll) scrollToRect(scroll, target.getBoundingClientRect(), frameDocument, -16);
+      } else if (/^(https?:|mailto:|tel:)/i.test(href)) {
+        openUrl(href).catch((err) => {
+          console.warn(err);
+          toast.error("Could not open link");
+        });
+      }
+    };
+
+    frameDocument.addEventListener("pointerup", onPointerUp);
+    frameDocument.addEventListener("dblclick", onDoubleClick);
+    frameDocument.addEventListener("keydown", onKeyDown);
+    frameDocument.addEventListener("click", onLink);
+    frameDocument.addEventListener("auxclick", onLink);
+    return () => {
+      frameDocument.removeEventListener("pointerup", onPointerUp);
+      frameDocument.removeEventListener("dblclick", onDoubleClick);
+      frameDocument.removeEventListener("keydown", onKeyDown);
+      frameDocument.removeEventListener("click", onLink);
+      frameDocument.removeEventListener("auxclick", onLink);
+      window.clearTimeout(selectionTimer);
+    };
+  }, [view, set, captureSelection]);
 
   if (error) return <EngineError message={error} />;
   return (
     <div className="relative h-full bg-bg-subtle">
       {!view && <div className="absolute inset-0 z-10"><EngineLoading /></div>}
-      <div ref={styleRef} aria-hidden />
-      <div ref={scrollRef} className="h-full overflow-auto px-3 py-5" onPointerUp={onPointerUp} onClick={onLink} onAuxClick={onLink}>
-        <div
-          ref={hostRef}
-          className="selectable [&_mark]:text-current [&_.bs-hl]:cursor-pointer [&_.bs-hl]:rounded-xs [&_.bs-hl]:bg-[var(--hl)] [&_.bs-search]:bg-[color-mix(in_srgb,var(--accent)_35%,transparent)]"
-        />
+      <div ref={scrollRef} data-docx-scroll="" className="h-full overflow-auto px-3 py-5">
+        <div ref={hostRef}>
+          {/* No allow-scripts: the parent reaches the document, but its CSS cannot style the app. */}
+          <iframe ref={frameRef} sandbox="allow-same-origin" title={doc.title} className="block h-px w-full border-0" />
+        </div>
       </div>
     </div>
   );

@@ -22,18 +22,19 @@ export function useTouchSelection(
     if (!enabled) return;
     const touch = window.matchMedia("(pointer: coarse)").matches;
     if (!touch && !syncSelection) return;
+    const selectionDocument = latest.current.getRoot()?.ownerDocument ?? document;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const sync = () => {
       if (!syncSelection) return;
       const root = latest.current.getRoot();
-      if (root) syncSelection(window.getSelection(), root);
+      if (root) syncSelection(selectionDocument.getSelection(), root);
     };
     const onChange = () => {
       sync();
       if (!touch) return;
       clearTimeout(timer);
       timer = setTimeout(() => {
-        const selection = window.getSelection();
+        const selection = selectionDocument.getSelection();
         const root = latest.current.getRoot();
         if (!selection || selection.isCollapsed || !selection.rangeCount) {
           if (useReader.getState().selection) useReader.getState().set({ selection: null });
@@ -46,16 +47,16 @@ export function useTouchSelection(
     // A tap on content that is not selectable (a PDF page outside its text) leaves the
     // selection in place, so the browser's own toolbar and the popover would stay open.
     const onClick = (event: MouseEvent) => {
-      const selection = window.getSelection();
+      const selection = selectionDocument.getSelection();
       if (selection && !selection.isCollapsed && latest.current.getRoot()?.contains(event.target as Node)) selection.removeAllRanges();
     };
-    document.addEventListener("selectionchange", onChange);
-    if (touch) document.addEventListener("click", onClick, true);
+    selectionDocument.addEventListener("selectionchange", onChange);
+    if (touch) selectionDocument.addEventListener("click", onClick, true);
     sync();
     return () => {
       clearTimeout(timer);
-      document.removeEventListener("selectionchange", onChange);
-      if (touch) document.removeEventListener("click", onClick, true);
+      selectionDocument.removeEventListener("selectionchange", onChange);
+      if (touch) selectionDocument.removeEventListener("click", onClick, true);
       const root = latest.current.getRoot();
       if (root) syncSelection?.(null, root);
     };

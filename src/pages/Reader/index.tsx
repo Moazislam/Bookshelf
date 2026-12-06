@@ -311,11 +311,11 @@ function useMeasuredHeight() {
 
 const openOverlay = "dialog[open], :is([role='dialog'], [role='alertdialog'], [role='menu']):not([data-state='closed']), [data-reader-annotation]";
 
-function useAutoHideChrome(enabled: boolean, surface: RefObject<HTMLDivElement | null>) {
+function useAutoHideChrome(enabled: boolean, surface: RefObject<HTMLDivElement | null>, onFrameMouseMove?: (y: number) => void) {
   const [hidden, setHidden] = useState(false);
   useEffect(() => {
     setHidden(false);
-    if (!enabled) return;
+    if (!enabled && !onFrameMouseMove) return;
     let idle: ReturnType<typeof setTimeout>;
     let isHidden = false;
     let blocked = false;
@@ -325,7 +325,7 @@ function useAutoHideChrome(enabled: boolean, surface: RefObject<HTMLDivElement |
     };
     const arm = () => {
       clearTimeout(idle);
-      if (!blocked) idle = setTimeout(() => {
+      if (enabled && !blocked) idle = setTimeout(() => {
         // A native select menu does not create a detectable dialog in the document, and the
         // focused page field must stay visible; focusout re-arms the timer.
         const focused = document.activeElement;
@@ -340,9 +340,11 @@ function useAutoHideChrome(enabled: boolean, surface: RefObject<HTMLDivElement |
       if (event.pointerType !== "mouse") return;
       const frame = (event.target as Node | null)?.ownerDocument?.defaultView?.frameElement;
       const y = event.clientY + (frame?.getBoundingClientRect().top ?? 0);
-      if (!isHidden || y < 32 || y > window.innerHeight - 32) reveal();
+      if (frame) onFrameMouseMove?.(y);
+      if (enabled && (!isHidden || y < 32 || y > window.innerHeight - 32)) reveal();
     };
     const checkOverlays = () => {
+      if (!enabled) return;
       const next = Boolean(document.querySelector(openOverlay));
       if (next === blocked) return;
       blocked = next;
@@ -350,7 +352,7 @@ function useAutoHideChrome(enabled: boolean, surface: RefObject<HTMLDivElement |
     };
     const onKey = (event: KeyboardEvent) => { if (event.key === "Tab") reveal(); };
 
-    // EPUB mouse events stay in its same-origin reading frames.
+    // Mouse events stay inside same-origin reading frames.
     const frames = new Map<HTMLIFrameElement, () => void>();
     const syncFrames = () => {
       const host = surface.current;
@@ -391,7 +393,7 @@ function useAutoHideChrome(enabled: boolean, surface: RefObject<HTMLDivElement |
       window.removeEventListener("keydown", onKey, true);
       window.removeEventListener("focusout", arm);
     };
-  }, [enabled, surface]);
+  }, [enabled, surface, onFrameMouseMove]);
   return enabled && hidden;
 }
 
@@ -464,11 +466,17 @@ function ReaderContent() {
   const paginated = (doc?.format === "epub" && epubFlow === "paginated") || doc?.format === "cbz" ||
     (doc?.format === "pptx" && pptxLayout === "single") || (doc?.format === "pdf" && pdfLayout === "single");
   usePageTurnMotion(surface, readerReady && paginated && !reducedMotion ? pageTurn : "none", doc?.format === "epub");
-  const idleChromeHidden = useAutoHideChrome(readerReady && autoHideChrome && !touchReader && !fullscreen && !shownLeft && !shownRight && !menu, surface);
+  const updateFullscreenChrome = useCallback((y: number) => setChromeHidden(y > 70), []);
+  const idleChromeHidden = useAutoHideChrome(
+    readerReady && autoHideChrome && !touchReader && !fullscreen && !shownLeft && !shownRight && !menu,
+    surface,
+    fullscreen && doc?.format === "docx" ? updateFullscreenChrome : undefined,
+  );
   useSwipePaging(surface, {
     active: (touchReader || presenting) && readerReady && (!phone || !phonePanel) && !menu,
     paginated: paginated || presenting,
     epub: doc?.format === "epub",
+    framed: doc?.format === "epub" || doc?.format === "docx",
     pdf: doc?.format === "pdf",
     onCenterTap: presenting ? () => {} : toggleImmersive,
   });

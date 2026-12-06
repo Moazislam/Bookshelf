@@ -6,37 +6,12 @@ import { useSettings } from "@/stores/settings";
 import { EngineError, EngineLoading, FONT_STACKS, readingPalette, useTypography } from "./common";
 import type { Document } from "@/types";
 import { createDomReadAloudPage, readAloudRangeIsVisible, readAloudSelection, useReadAloudHighlight, waitForReadAloudElement } from "./readAloudSource";
+import { readingFontFaceCss, type ReaderFrameDoubleClick } from "./readerFrame";
 
 interface NavItem {
   href: string;
   label: string;
   subitems?: NavItem[];
-}
-
-export interface EpubDoubleClick {
-  x: number;
-  y: number;
-  selection: PendingSelection;
-}
-
-/** Copy our bundled @font-face rules into the epub iframe so reading fonts work offline. */
-function fontFaceCss(): string {
-  const out: string[] = [];
-  for (const sheet of Array.from(document.styleSheets)) {
-    let rules: CSSRuleList;
-    try {
-      rules = sheet.cssRules;
-    } catch {
-      continue;
-    }
-    for (const r of Array.from(rules)) {
-      if (r instanceof CSSFontFaceRule && /Literata|Source Serif|Inter/.test(r.style.getPropertyValue("font-family"))) {
-        const base = sheet.href ?? location.href;
-        out.push(r.cssText.replace(/url\((['"]?)([^'")]+)\1\)/g, (_m, _q, u) => `url("${new URL(u, base).href}")`));
-      }
-    }
-  }
-  return out.join("\n");
 }
 
 const spineLength = (b: Book) => Math.max(1, (b.spine as unknown as { spineItems?: unknown[] }).spineItems?.length ?? 1);
@@ -211,7 +186,7 @@ export function EpubEngine({ doc, initial }: { doc: Document; initial: string | 
         };
       };
 
-      const fonts = fontFaceCss();
+      const fonts = readingFontFaceCss();
       rendition.hooks.content.register((contents: Contents) => {
         const d = contents.document;
         const style = d.createElement("style");
@@ -229,7 +204,7 @@ export function EpubEngine({ doc, initial }: { doc: Document; initial: string | 
           const frame = d.defaultView?.frameElement?.getBoundingClientRect();
           const selection = captureSelection(contents.cfiFromRange(range), range, frame);
           if (!selection) return;
-          window.dispatchEvent(new CustomEvent<EpubDoubleClick>("bookshelf:dblclick", {
+          window.dispatchEvent(new CustomEvent<ReaderFrameDoubleClick>("bookshelf:dblclick", {
             detail: { x: (frame?.left ?? 0) + e.clientX, y: (frame?.top ?? 0) + e.clientY, selection },
           }));
         });

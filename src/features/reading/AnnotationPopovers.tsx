@@ -8,6 +8,7 @@ import { BackPriority, useBackHandler } from "@/hooks/useBackHandler";
 import { useReducedMotion } from "@/hooks/useReducedMotion";
 import { useReader, HIGHLIGHT_COLORS, isCustomColor, swatchOf, type PendingSelection } from "./store";
 import { ColorWheel } from "./ColorWheel";
+import { parentFrameRect } from "./engines/readerFrame";
 import { useDefine } from "@/features/dictionary/store";
 import { singleWord } from "@/features/dictionary/language";
 import { useSetting, useSettings } from "@/stores/settings";
@@ -43,9 +44,11 @@ function highlightDirection(text: string) {
 }
 
 function sweepTextMark(mark: HTMLElement, host: HTMLElement, box: DOMRect, keyframes: Keyframe[], timing: KeyframeAnimationOptions) {
-  const background = getComputedStyle(mark).backgroundColor;
+  const doc = mark.ownerDocument;
+  const background = doc.defaultView?.getComputedStyle(mark).backgroundColor;
   const previous = mark.style.backgroundColor;
-  const fragments = Array.from(mark.getClientRects(), (rect) => {
+  const fragments = Array.from(mark.getClientRects(), (fragment) => {
+    const rect = parentFrameRect(fragment, doc);
     const overlay = document.createElement("span");
     Object.assign(overlay.style, {
       position: "absolute", pointerEvents: "none", borderRadius: "2px",
@@ -75,18 +78,21 @@ export function HighlightMotion({ surface }: { surface: RefObject<HTMLElement | 
     let stop = () => {};
     const onMotion = (event: Event) => {
       const { highlight, motion } = (event as CustomEvent<HighlightMotionRequest>).detail;
-      if (useReader.getState().doc?.id !== highlight.documentId) return;
+      const doc = useReader.getState().doc;
+      if (!doc || doc.id !== highlight.documentId) return;
       stop();
       const id = CSS.escape(highlight.id);
       const selector = `.pdf-hl-layer [data-hl="${id}"], .bs-hl[data-id="${id}"]`;
+      const contents = doc.format === "docx" ? host.querySelector("iframe")?.contentDocument : null;
       const cleanups: (() => void)[] = [];
       const textCleanups: (() => void)[] = [];
       const endTextSweep = () => textCleanups.forEach((cleanup) => cleanup());
       let frame = 0;
       const check = () => {
         const box = host.getBoundingClientRect();
-        const visible = [...host.querySelectorAll<Element>(selector)].filter((el) => {
-          const rect = el.getBoundingClientRect();
+        const marks = [...host.querySelectorAll<HTMLElement>(selector), ...(contents?.querySelectorAll<HTMLElement>(selector) ?? [])];
+        const visible = marks.filter((el) => {
+          const rect = parentFrameRect(el.getBoundingClientRect(), el.ownerDocument);
           return rect.width > 0 && rect.height > 0 && rect.right > box.left && rect.left < box.right && rect.bottom > box.top && rect.top < box.bottom;
         });
         if (!visible.length) return;
@@ -99,7 +105,7 @@ export function HighlightMotion({ surface }: { surface: RefObject<HTMLElement | 
           : [{ clipPath: rtl ? "inset(0 0 0 100%)" : "inset(0 100% 0 0)" }, { clipPath: "inset(0)" }];
         for (const el of visible) {
           // Inline marks contain the glyphs themselves. Sweep a temporary paint layer so the text stays readable.
-          if (motion === "sweep" && el instanceof HTMLElement && el.matches("mark")) textCleanups.push(sweepTextMark(el, host, box, keyframes, timing));
+          if (motion === "sweep" && el.matches("mark")) textCleanups.push(sweepTextMark(el, host, box, keyframes, timing));
           else {
             const animation = el.animate(keyframes, timing);
             cleanups.push(() => animation.cancel());
@@ -123,6 +129,7 @@ export function HighlightMotion({ surface }: { surface: RefObject<HTMLElement | 
         cleanups.forEach((cleanup) => cleanup());
       };
       observer.observe(host, { childList: true, subtree: true });
+      if (contents) observer.observe(contents, { childList: true, subtree: true });
       host.addEventListener("scroll", schedule, { capture: true, passive: true });
       schedule();
     };

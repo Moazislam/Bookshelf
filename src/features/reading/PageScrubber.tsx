@@ -45,13 +45,15 @@ export function ChapterProgressTicks({ surface }: { surface: RefObject<HTMLEleme
     const host = surface.current;
     if (!host || !toc.length || (format !== "md" && format !== "docx")) return;
     const markdown = format === "md";
-    const content = host.querySelector<HTMLElement>(markdown ? ".prose-reader" : ".bs-docx-wrapper");
-    const scroll = markdown ? content?.parentElement?.parentElement : content?.closest(".selectable")?.parentElement;
+    // Word documents render inside the DOCX engine's sandboxed frame.
+    const frame = markdown ? null : host.querySelector("iframe");
+    const content = markdown ? host.querySelector<HTMLElement>(".prose-reader") : frame?.contentDocument?.querySelector<HTMLElement>(".bs-docx-wrapper");
+    const scroll = markdown ? content?.parentElement?.parentElement : frame?.closest<HTMLElement>("[data-docx-scroll]");
     if (!content || !scroll) return;
 
     const measure = () => {
       const range = scroll.scrollHeight - scroll.clientHeight;
-      const top = scroll.getBoundingClientRect().top;
+      const top = scroll.getBoundingClientRect().top - (frame?.getBoundingClientRect().top ?? 0);
       const elements = content.querySelectorAll(markdown ? "h1,h2,h3" : ":scope > section.bs-docx > article p");
       // These offsets mirror the engines' chapter jumps and keep the markers on the scroll scale.
       const positions = range > 0 ? toc.flatMap((entry, index) => {
