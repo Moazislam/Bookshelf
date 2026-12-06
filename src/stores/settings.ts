@@ -37,6 +37,7 @@ export interface Settings {
   "reading.pdfZoom": "fit-width" | "fit-page" | number;
   "reading.pdfLayout": "continuous" | "single";
   "reading.pdfDarkInvert": boolean;
+  "reading.pdfDarkMode": "invert" | "smart";
   "reading.font": "literata" | "serif" | "sans" | "publisher";
   "reading.fontSize": number; // percent
   "reading.lineHeight": number;
@@ -89,6 +90,7 @@ export const DEFAULT_SETTINGS: Settings = {
   "reading.pdfZoom": "fit-width",
   "reading.pdfLayout": "continuous",
   "reading.pdfDarkInvert": false,
+  "reading.pdfDarkMode": "invert",
   "reading.font": "literata",
   "reading.fontSize": 100,
   "reading.lineHeight": 1.65,
