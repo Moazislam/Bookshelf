@@ -259,11 +259,24 @@
    [scrollbar-width:none] utility can still hide one. */
 @layer base {
   @media (pointer: fine) {
-    * { scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
+    * { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--fg) 24%, transparent) transparent; }
     *::-webkit-scrollbar { width: 10px; height: 10px; }
-    *::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 10px; border: 3px solid transparent; background-clip: content-box; }
-    *::-webkit-scrollbar-track { background: transparent; }
+    *::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--fg) 24%, transparent); border-radius: 10px; border: 3px solid transparent; background-clip: content-box; }
+    *::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, var(--fg) 40%, transparent); }
+    *::-webkit-scrollbar-track, *::-webkit-scrollbar-corner { background: transparent; }
   }
+}
+
+/* Paged readers show the page scrubber on the right edge, so their own vertical bar would sit
+   beside it as a second scroll bar. Hide just that bar; a zoomed page keeps its horizontal one.
+   Chromium only honours ::-webkit-scrollbar when scrollbar-width and -color are auto. */
+@media (pointer: fine) {
+  [data-scrubbed] :is(.reader-scroll, .epub-container) {
+    scrollbar-width: auto;
+    scrollbar-color: auto;
+    scrollbar-gutter: auto;
+  }
+  [data-scrubbed] :is(.reader-scroll, .epub-container)::-webkit-scrollbar:vertical { width: 0; }
 }
 
 /* Highlight colour utilities shared by all readers */

@@ -853,7 +853,7 @@ export function PdfEngine({ doc, initial, presenting = false, findTarget }: {
       <div className="relative flex min-h-0 flex-1 flex-col">
         <div
           ref={scrollRef}
-          className={cn("pdf-scroll min-h-0 flex-1", presenting ? "select-none overflow-hidden bg-black [&_.textLayer]:pointer-events-none" : "overflow-auto bg-bg-subtle")}
+          className={cn("pdf-scroll min-h-0 flex-1", presenting ? "select-none overflow-hidden bg-black [&_.textLayer]:pointer-events-none" : "reader-scroll overflow-auto bg-bg-subtle")}
           // --pdf-view-*: native PDF comment popups size themselves against this viewport.
           style={{ ...(box.w > 0 && { "--pdf-view-w": `${box.w}px`, "--pdf-view-h": `${box.h}px` }), ...(presenting && { touchAction: "pan-y", scrollbarGutter: "auto" }) } as CSSProperties}
           onMouseUp={onMouseUp}

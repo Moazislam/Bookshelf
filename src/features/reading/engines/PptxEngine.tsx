@@ -191,7 +191,7 @@ function SlideReader({ deck, initial, hasCover }: { deck: PptxDeck; initial: str
   // inside the animated surface, since a transformed ancestor would re-anchor it.
   return (
     <div ref={presentationRef} data-reader-presentation={presenting ? "" : undefined} className={cn("flex h-full flex-col bg-bg-subtle", presenting && "fixed inset-0 z-[80] bg-black text-white")}>
-      <div ref={viewport} onScroll={onScroll} className={cn("min-h-0 flex-1", scroll ? "overflow-y-auto" : "overflow-hidden")}>
+      <div ref={viewport} onScroll={onScroll} className={cn("reader-scroll min-h-0 flex-1", scroll ? "overflow-y-auto" : "overflow-hidden")}>
         {scroll ? (
           <div
             className="relative"

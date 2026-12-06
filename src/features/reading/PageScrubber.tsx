@@ -276,6 +276,18 @@ export function PageScrubber() {
       onClick={(e) => e.stopPropagation()}
       onMouseUp={(e) => e.stopPropagation()}
     >
+      {/* The reader hides its own vertical bar for this track, so pointing at the edge brings the track back. */}
+      {!shownTrack && !selecting && (
+        <div
+          aria-hidden
+          className="pointer-events-auto absolute inset-y-0 right-0 hidden w-3 [@media(pointer:fine)]:block"
+          onPointerEnter={() => {
+            hovering.current = true;
+            clearTimeout(hideTimer.current);
+            setVisible(true);
+          }}
+        />
+      )}
       <div ref={trackRef} className="relative h-full cursor-pointer">
         <div className="absolute inset-y-0 right-[15px] w-0.5 rounded-full bg-border/80" />
         <div aria-hidden className="pointer-events-none absolute inset-y-5 right-3 w-2">
