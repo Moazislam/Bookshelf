@@ -19,6 +19,15 @@ jobs:
     name: Type-check & tests
     runs-on: ubuntu-22.04
     steps:
+      - name: Require an updater signing key for version tags
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          HAS_UPDATER_SIGNING_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
+        run: |
+          if [ "$HAS_UPDATER_SIGNING_KEY" != "true" ]; then
+            echo "::error::TAURI_SIGNING_PRIVATE_KEY is required for version tags."
+            exit 1
+          fi
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
         with:
@@ -98,14 +107,13 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      - name: Disable updater artifacts when the signing key is unavailable
-        if: env.HAS_UPDATER_SIGNING_KEY != 'true'
-        # Tauri requires a key to generate updater artifacts. Forks and PRs can still build installers.
+      - name: Enable updater artifacts when the signing key is available
+        if: env.HAS_UPDATER_SIGNING_KEY == 'true'
         run: >-
           node --input-type=module --eval "import { readFileSync, writeFileSync } from 'node:fs';
           const path = 'src-tauri/tauri.conf.json';
           const config = JSON.parse(readFileSync(path, 'utf8'));
-          config.bundle.createUpdaterArtifacts = false;
+          config.bundle.createUpdaterArtifacts = true;
           writeFileSync(path, JSON.stringify(config, null, 2) + '\n');"
 
       - name: Build installers
@@ -219,3 +227,38 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: gh release upload "$GITHUB_REF_NAME" dist-android/*.apk --clobber
+
+  verify-release:
+    name: Verify draft updater manifest
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build, android]
+    permissions:
+      contents: write # GitHub limits draft release visibility to users with push access.
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Check latest.json for signed desktop updates
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ "$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" != "true" ]; then
+            echo "::error::Expected a draft release for $GITHUB_REF_NAME."
+            exit 1
+          fi
+
+          gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --pattern latest.json --output "$RUNNER_TEMP/latest.json"
+          python3 - "$RUNNER_TEMP/latest.json" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+
+          platforms = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))["platforms"]
+          for platform in ("windows-x86_64", "darwin-aarch64", "darwin-x86_64", "linux-x86_64"):
+              entry = platforms.get(platform)
+              if not isinstance(entry, dict):
+                  sys.exit(f"latest.json is missing the updater entry for {platform}")
+              for field in ("url", "signature"):
+                  value = entry.get(field)
+                  if not isinstance(value, str) or not value.strip():
+                      sys.exit(f"latest.json is missing a {field} for {platform}")
+          PY

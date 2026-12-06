@@ -121,12 +121,13 @@ Copy the contents of `bookshelf-updater.key.pub` into `plugins.updater.pubkey` i
 - `TAURI_SIGNING_PRIVATE_KEY` contains the contents of `bookshelf-updater.key`.
 - `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` contains the password if you set one.
 
-Before publishing a tagged draft release, check that `latest.json` contains entries for Windows NSIS, macOS Apple Silicon and Intel, and Linux AppImage. To build a local installer without a signing key, pass `--config` with a JSON file containing `{"bundle":{"createUpdaterArtifacts":false}}`. See the [Tauri signing guide](https://v2.tauri.app/plugin/updater/#signing-updates).
+`pnpm tauri build` makes a local installer without an updater signing key. For signed local updater artifacts, set `bundle.createUpdaterArtifacts` to `true` in a `--config` override and supply the signing key.
+Tagged CI builds require the key and verify that the draft release's `latest.json` contains signed entries for Windows NSIS, macOS Apple Silicon and Intel, and Linux AppImage.
 
 ### Test an update locally
 
 1. Generate a separate temporary keypair, for example with `pnpm tauri signer generate -w ~/.tauri/bookshelf-updater-test.key`. Set `TAURI_SIGNING_PRIVATE_KEY` to the absolute path to the temporary private key and set `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` to its password.
-2. In a local JSON override for debug builds, set `version` to `0.4.0`, `plugins.updater.pubkey` to the temporary public key contents, and `plugins.updater.endpoints` to `["http://localhost:8765/latest.json"]`. Give both builds the same test-only `productName` and `identifier` to isolate them from your regular BookShelf installation.
+2. In a local JSON override for debug builds, set `bundle.createUpdaterArtifacts` to `true`, `version` to `0.4.0`, `plugins.updater.pubkey` to the temporary public key contents, and `plugins.updater.endpoints` to `["http://localhost:8765/latest.json"]`. Give both builds the same test-only `productName` and `identifier` to isolate them from your regular BookShelf installation.
 3. Run `pnpm tauri build --debug --config <override-path> --bundles <nsis|app|appimage>` using the bundle for your platform. Install the baseline NSIS bundle, or copy the baseline macOS `.app` or AppImage to a writable directory outside the build output. Then change the override's `version` to `0.4.1` and run the build again with the same key and app identity.
 4. In a test directory, copy the new `.exe`, `.app.tar.gz`, or `.AppImage`. Create `latest.json` with `version` set to `0.4.1` and a `platforms` entry for your machine (for example `windows-x86_64`, `darwin-aarch64`, or `linux-x86_64`). Set that entry's `url` to the local artifact URL and its `signature` to the contents of the matching `.sig` file. Run `python -m http.server 8765 --bind localhost` in that directory. See the [Tauri manifest format](https://v2.tauri.app/plugin/updater/#static-json-file).
 5. Open the baseline app's WebView inspector and run the following to simulate GitHub having announced the new version. The startup throttle lets BookShelf use the cached notification while the native updater fetches your local manifest.
