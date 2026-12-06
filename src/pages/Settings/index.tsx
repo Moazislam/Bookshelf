@@ -584,6 +584,7 @@ function Updates() {
   const currentVersion = useUpdates((s) => s.currentVersion);
   const checkedAt = useUpdates((s) => s.checkedAt);
   const checking = useUpdates((s) => s.checking);
+  const checkError = useUpdates((s) => s.checkError);
   const upToDate = useUpdates((s) => s.upToDate);
   const installation = useUpdates((s) => s.installation);
   const mobile = usesMobileUpdates();
@@ -610,8 +611,13 @@ function Updates() {
     default:
       if (checking) status = "Checking for updates…";
       else if (release) status = `Version ${release.version} is available`;
+      else if (checkError) status = "Could not check for updates";
       else status = upToDate ? "Up to date" : "Update status unknown";
   }
+
+  const lastChecked = checkedAt === null ? "" : `Last successful check ${new Date(checkedAt).toLocaleString()}`;
+  const description = [release && checkError ? `Could not check for updates. ${checkError}` : checkError, lastChecked]
+    .filter(Boolean).join(" · ") || undefined;
 
   return (
     <Group title="Updates">
@@ -621,19 +627,15 @@ function Updates() {
       <Row label="Current version">
         <span className="text-[13px] text-muted">{currentVersion ?? "Unavailable"}</span>
       </Row>
-      <Row label={status} description={checkedAt === null ? undefined : `Last checked ${new Date(checkedAt).toLocaleString()}`}>
+      <Row label={status} description={description}>
         {installation?.phase === "restart" ? (
           <Button size="sm" onClick={() => void restartToFinishUpdate()}>Restart</Button>
-        ) : release && selfUpdate ? (
-          <div className="flex items-center gap-2">
-            <Button size="sm" variant="ghost" onClick={() => void openReleasePage(release.url)}>What's new</Button>
-            <Button size="sm" disabled={checking || installation !== null} onClick={() => installUpdate(release)}>
-              {installation ? <Spinner className="size-3.5" /> : <Download />} Install update
-            </Button>
-          </div>
         ) : (
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 sm:justify-end">
             {release && <Button size="sm" variant="ghost" onClick={() => void openReleasePage(release.url)}>What's new</Button>}
+            {release && selfUpdate && <Button size="sm" disabled={checking || installation !== null} onClick={() => installUpdate(release)}>
+              {installation ? <Spinner className="size-3.5" /> : <Download />} Install update
+            </Button>}
             <Button size="sm" disabled={checking || installation !== null} onClick={() => void checkForUpdates({ manual: true })}>
               {checking ? <Spinner className="size-3.5" /> : <RefreshCw />} Check for updates
             </Button>

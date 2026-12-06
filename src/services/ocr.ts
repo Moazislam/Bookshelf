@@ -32,6 +32,7 @@ type OcrEngine = "paddle" | "tesseract";
 
 export interface OcrJob {
   id: string;
+  contentHash: string;
   title: string;
   langs: string[];
   status: "queued" | "running";
@@ -159,7 +160,8 @@ export async function savedOcrProgress(id: string): Promise<SavedProgress | null
     return null;
   }
 }
-const saveProgress = (id: string, p: SavedProgress | null) => api.cacheSet(id, PROGRESS_KEY, p ? JSON.stringify(p) : "").catch(() => {});
+const saveProgress = (doc: Pick<Document, "id" | "contentHash">, p: SavedProgress | null) =>
+  api.cacheSet(doc.id, PROGRESS_KEY, p ? JSON.stringify(p) : "", doc.contentHash).catch(() => {});
 
 /**
  * Queue a book for OCR. `resume` continues from saved progress (same languages);
@@ -174,10 +176,11 @@ export async function startOcr(
   if (useOcr.getState().jobs[doc.id]) return;
   const saved = resume ? await savedOcrProgress(doc.id) : null;
   const use = saved?.langs.length ? saved.langs : langs.length ? langs : [BUILT_IN];
-  if (!saved) await saveProgress(doc.id, null);
+  if (!saved) await saveProgress(doc, null);
   cancelled.delete(doc.id);
   patchJob(doc.id, {
     id: doc.id,
+    contentHash: doc.contentHash,
     title: doc.title,
     langs: use,
     status: "queued",
@@ -200,8 +203,9 @@ export function cancelOcr(id: string) {
   const i = queue.indexOf(id);
   if (i >= 0) {
     queue.splice(i, 1);
+    const job = useOcr.getState().jobs[id];
     finish(id);
-    void saveProgress(id, null);
+    if (job) void saveProgress(job, null);
   }
 }
 
@@ -297,7 +301,7 @@ async function run() {
       const id = queue.shift()!;
       const doc = await api.getDocument(id).catch(() => null);
       const job = useOcr.getState().jobs[id];
-      if (!doc || !job) {
+      if (!doc || !job || doc.contentHash !== job.contentHash) {
         finish(id);
         continue;
       }
@@ -305,13 +309,18 @@ async function run() {
       try {
         const found = await recognise(doc, job);
         if (found === null) {
-          await saveProgress(id, null);
+          await saveProgress(doc, null);
           finish(id);
           toast(`Stopped recognising “${doc.title}”`);
           continue;
         }
-        await saveProgress(id, null);
+        await saveProgress(doc, null);
         const fresh = await api.getDocument(id);
+        const current = useLibrary.getState().byId[id];
+        if (fresh.contentHash !== doc.contentHash || (current && current.contentHash !== doc.contentHash)) {
+          finish(id);
+          continue;
+        }
         useLibrary.getState().upsertDocuments([fresh]);
         patchJob(id, null);
         ui.upsertTask({ id: taskId(id), label: found ? "Text recognised" : "No text found", detail: doc.title, progress: 1, status: "done" });
@@ -361,7 +370,7 @@ class TesseractRecogniser implements Recogniser {
     if (input.kind === "pdf") image = input.canvas;
     else if (input.blob) image = input.blob;
     else {
-      const r = await fetch(fileUrl.cbzPage(this.id, input.page - 1));
+      const r = await fetch(fileUrl.cbzPage(this.id, input.page - 1), { cache: "no-store" });
       if (!r.ok) throw new Error(`Could not read page ${input.page} (${r.status})`);
       image = await r.blob();
     }
@@ -486,13 +495,13 @@ async function recognise(doc: Document, job: OcrJob): Promise<number | null> {
       if (text) found++;
       const last = n === pages.total;
       if (last || n % BATCH === 0) {
-        await api.indexDocumentText(doc.id, batch, false, last, true);
+        await api.indexDocumentText(doc.id, doc.contentHash, batch, false, last, true);
         batch = [];
-        if (!last) await saveProgress(doc.id, { next: n + 1, found, langs: job.langs });
+        if (!last) await saveProgress(doc, { next: n + 1, found, langs: job.langs });
       }
       patchJob(doc.id, { done: n, found });
     }
-    if (pages.total === 0) await api.indexDocumentText(doc.id, [], true, true, true);
+    if (pages.total === 0) await api.indexDocumentText(doc.id, doc.contentHash, [], true, true, true);
     return found;
   } finally {
     await pages.close();

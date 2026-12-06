@@ -6,6 +6,7 @@ export type HighlightColor = NamedHighlightColor | `#${string}`;
 
 export interface Document {
   id: string;
+  contentHash: string;
   path: string;
   format: DocFormat;
   fileName: string;

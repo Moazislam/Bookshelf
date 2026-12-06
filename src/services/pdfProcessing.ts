@@ -18,6 +18,11 @@ const TASK_ID = "pdf-processing";
 
 const idle = () => new Promise<void>((r) => ("requestIdleCallback" in window ? requestIdleCallback(() => r(), { timeout: 200 }) : setTimeout(r, 16)));
 
+function isCurrentFile(doc: Document) {
+  const current = useLibrary.getState().byId[doc.id];
+  return !current || current.contentHash === doc.contentHash;
+}
+
 export function enqueuePdfProcessing(ids: string[]) {
   for (const id of ids) {
     if (!queued.has(id)) {
@@ -42,22 +47,22 @@ async function run() {
   try {
     while (queue.length) {
       const id = queue.shift()!;
+      // A relink can queue the new file while the previous file is still processing.
+      queued.delete(id);
       const total = done + queue.length + 1;
       const doc = useLibrary.getState().byId[id] ?? (await api.getDocument(id).catch(() => null));
-      if (!doc) {
-        queued.delete(id);
-        continue;
-      }
+      if (!doc) continue;
       ui.upsertTask({ id: TASK_ID, label: "Processing PDFs", detail: doc.title, progress: done / total, status: "running" });
       try {
         await processOne(doc, (p) =>
           ui.upsertTask({ id: TASK_ID, label: "Processing PDFs", detail: doc.title, progress: (done + p) / total, status: "running" }),
         );
       } catch (e) {
-        console.warn("PDF processing failed", doc.fileName, e);
-        ui.upsertTask({ id: `pdf-error-${id}`, label: `Could not process ${doc.fileName}`, detail: errorMessage(e), progress: null, status: "error" });
+        if (isCurrentFile(doc)) {
+          console.warn("PDF processing failed", doc.fileName, e);
+          ui.upsertTask({ id: `pdf-error-${id}`, label: `Could not process ${doc.fileName}`, detail: errorMessage(e), progress: null, status: "error" });
+        }
       }
-      queued.delete(id);
       done++;
     }
   } finally {
@@ -68,6 +73,7 @@ async function run() {
 }
 
 async function processOne(doc: Document, onProgress: (p: number) => void) {
+  if (doc.metadataReady && (doc.textIndexed || !useSettings.getState().values["library.extractText"])) return;
   const pdf = await openPdf(doc);
   try {
     if (!doc.metadataReady) {
@@ -76,6 +82,7 @@ async function processOne(doc: Document, onProgress: (p: number) => void) {
       const cover = await renderCover(pdf).catch(() => null);
       const updated = await api.finalizePdfImport(
         doc.id,
+        doc.contentHash,
         {
           title: typeof info.Title === "string" ? info.Title : undefined,
           author: typeof info.Author === "string" ? info.Author : undefined,
@@ -85,6 +92,7 @@ async function processOne(doc: Document, onProgress: (p: number) => void) {
         },
         cover,
       );
+      if (!isCurrentFile(doc)) return;
       useLibrary.getState().upsertDocuments([updated]);
     }
     if (!useSettings.getState().values["library.extractText"] || doc.textIndexed) return;
@@ -97,15 +105,16 @@ async function processOne(doc: Document, onProgress: (p: number) => void) {
       page.cleanup();
       if (text.trim()) batch.push({ locator: String(n), label: `Page ${n}`, text });
       if (batch.length >= 25 || n === pdf.numPages) {
-        await api.indexDocumentText(doc.id, batch, first, n === pdf.numPages);
+        await api.indexDocumentText(doc.id, doc.contentHash, batch, first, n === pdf.numPages);
         first = false;
         batch = [];
         onProgress(n / pdf.numPages);
       }
       if (n % 4 === 0) await idle();
     }
-    if (pdf.numPages === 0) await api.indexDocumentText(doc.id, [], true, true);
+    if (pdf.numPages === 0) await api.indexDocumentText(doc.id, doc.contentHash, [], true, true);
     const fresh = await api.getDocument(doc.id);
+    if (fresh.contentHash !== doc.contentHash || !isCurrentFile(doc)) return;
     useLibrary.getState().upsertDocuments([fresh]);
     if (needsOcr(fresh)) offerOcr(fresh);
   } finally {

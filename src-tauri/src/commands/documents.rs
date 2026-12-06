@@ -15,7 +15,7 @@ pub const DOC_SELECT: &str = "SELECT d.id, d.path, d.format, d.file_name, d.titl
     (SELECT group_concat(collection_id) FROM document_collections WHERE document_id = d.id),
     (SELECT count(*) FROM highlights WHERE document_id = d.id),
     (SELECT count(*) FROM notes WHERE document_id = d.id),
-    d.text_source
+    d.text_source, d.hash
     FROM documents d";
 
 fn split_ids(s: Option<String>) -> Vec<String> {
@@ -51,6 +51,7 @@ pub fn row_to_document(r: &Row) -> rusqlite::Result<Document> {
         highlight_count: r.get(24)?,
         note_count: r.get(25)?,
         text_source: r.get(26)?,
+        content_hash: r.get(27)?,
     })
 }
 
@@ -58,6 +59,18 @@ pub fn get_doc(conn: &Connection, id: &str) -> AppResult<Document> {
     conn.query_row(&format!("{DOC_SELECT} WHERE d.id = ?1"), [id], row_to_document)
         .optional()?
         .ok_or_else(|| AppError::NotFound("Document not found".into()))
+}
+
+pub(crate) fn require_document_hash(conn: &Connection, id: &str, content_hash: &str) -> AppResult<()> {
+    let current: bool = conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM documents WHERE id = ?1 AND hash = ?2)",
+        params![id, content_hash],
+        |r| r.get(0),
+    )?;
+    if !current {
+        return Err(AppError::Invalid("The document file changed during processing".into()));
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -199,17 +212,19 @@ pub fn import_one(conn: &mut Connection, covers_dir: &Path, raw: &Path, opts: &I
             (!pdf_pending) as i64,
         ],
     )?;
-    {
-        let mut stmt = tx.prepare("INSERT INTO doc_text (document_id, locator, label, text) VALUES (?1, ?2, ?3, ?4)")?;
-        for c in &extracted.chunks {
-            stmt.execute(params![id, c.locator, c.label, c.text])?;
-        }
-    }
     if !pdf_pending {
-        set_text_source(&tx, &id, None)?;
+        store_imported_text(&tx, &id, &extracted.chunks)?;
     }
     tx.commit()?;
     Ok(ImportOutcome::Imported { id, pdf_pending, warning })
+}
+
+fn store_imported_text(conn: &Connection, id: &str, chunks: &[dp::Chunk]) -> AppResult<()> {
+    let mut stmt = conn.prepare("INSERT INTO doc_text (document_id, locator, label, text) VALUES (?1, ?2, ?3, ?4)")?;
+    for chunk in chunks {
+        stmt.execute(params![id, chunk.locator, chunk.label, chunk.text])?;
+    }
+    set_text_source(conn, id, None)
 }
 
 /// True when any document row points at `file`. Paths are compared after
@@ -349,31 +364,46 @@ pub struct PdfMeta {
     pub page_count: i64,
 }
 
-/// Called by the frontend after pdf.js has parsed a newly imported PDF.
+/// Called by the frontend after pdf.js has parsed an imported or relinked PDF.
 #[tauri::command]
-pub fn finalize_pdf_import(state: State<AppState>, id: String, meta: PdfMeta, cover_jpeg: Option<Vec<u8>>) -> AppResult<Document> {
+pub fn finalize_pdf_import(state: State<AppState>, id: String, content_hash: String, meta: PdfMeta, cover_jpeg: Option<Vec<u8>>) -> AppResult<Document> {
     let conn = state.db.conn();
-    let (title, file_name): (String, String) =
-        conn.query_row("SELECT title, file_name FROM documents WHERE id = ?1", [&id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    finalize_pdf_import_inner(&conn, &state.covers_dir, &id, &content_hash, meta, cover_jpeg.as_deref())
+}
+
+pub(crate) fn finalize_pdf_import_inner(
+    conn: &Connection,
+    covers_dir: &Path,
+    id: &str,
+    content_hash: &str,
+    meta: PdfMeta,
+    cover_jpeg: Option<&[u8]>,
+) -> AppResult<Document> {
+    require_document_hash(conn, id, content_hash)?;
+    let (title, file_name, cover_path): (String, String, Option<String>) = conn.query_row(
+        "SELECT title, file_name, cover_path FROM documents WHERE id = ?1",
+        [id],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+    )?;
     // Only replace the title if the user has not edited it (it still equals the filename-derived title).
     let auto_title = paths::file_stem_title(Path::new(&file_name));
     let new_title = match dp::clean_meta(meta.title) {
         Some(t) if title == auto_title && t.len() > 2 && !t.to_ascii_lowercase().starts_with("untitled") && !t.to_ascii_lowercase().ends_with(".doc") => t,
         _ => title,
     };
-    let cover_file = match cover_jpeg {
-        Some(bytes) => cover::save_cover(&bytes, &state.covers_dir, &id)
-            .ok()
-            .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned())),
-        None => None,
-    };
+    // Generated and manually selected covers share a file name. Keep any existing cover.
+    let has_cover = cover_path.as_deref().and_then(|name| paths::cover_file(covers_dir, name)).is_some();
+    let cover_file = cover_jpeg
+        .filter(|_| !has_cover)
+        .and_then(|bytes| cover::save_cover(bytes, covers_dir, id).ok())
+        .and_then(|path| path.file_name().map(|name| name.to_string_lossy().into_owned()));
     conn.execute(
         "UPDATE documents SET title = ?1, author = coalesce(author, ?2), description = coalesce(description, ?3),
-            published = coalesce(published, ?4), page_count = ?5, cover_path = coalesce(cover_path, ?6),
+            published = coalesce(published, ?4), page_count = ?5, cover_path = coalesce(?6, cover_path),
             metadata_ready = 1, updated_at = ?7 WHERE id = ?8",
         params![new_title, dp::clean_meta(meta.author), dp::clean_meta(meta.description), dp::clean_meta(meta.published), meta.page_count, cover_file, now_ms(), id],
     )?;
-    get_doc(&conn, &id)
+    get_doc(conn, id)
 }
 
 /// Records where the indexed text came from. `ocr` marks recognised text;
@@ -398,16 +428,22 @@ pub fn set_text_source(conn: &Connection, id: &str, ocr: Option<bool>) -> AppRes
 /// Store extracted text for full-text search. Sent in batches by the frontend.
 /// `ocr` is true when the text was recognised from page images.
 #[tauri::command]
-pub fn index_document_text(state: State<AppState>, id: String, chunks: Vec<TextChunk>, reset: bool, done: bool, ocr: Option<bool>) -> AppResult<()> {
+pub fn index_document_text(state: State<AppState>, id: String, content_hash: String, chunks: Vec<TextChunk>, reset: bool, done: bool, ocr: Option<bool>) -> AppResult<()> {
     let mut conn = state.db.conn();
+    require_document_hash(&conn, &id, &content_hash)?;
     index_document_text_inner(&mut conn, &id, &chunks, reset, done, ocr)
+}
+
+fn clear_document_text(conn: &Connection, id: &str) -> AppResult<()> {
+    conn.execute("DELETE FROM doc_text WHERE document_id = ?1", [id])?;
+    conn.execute("DELETE FROM ocr_lines WHERE document_id = ?1", [id])?;
+    Ok(())
 }
 
 pub fn index_document_text_inner(conn: &mut Connection, id: &str, chunks: &[TextChunk], reset: bool, done: bool, ocr: Option<bool>) -> AppResult<()> {
     let tx = conn.transaction()?;
     if reset {
-        tx.execute("DELETE FROM doc_text WHERE document_id = ?1", [id])?;
-        tx.execute("DELETE FROM ocr_lines WHERE document_id = ?1", [id])?;
+        clear_document_text(&tx, id)?;
     } else if ocr == Some(true) && !chunks.is_empty() {
         // OCR replaces text page by page, so a re-run that stops part way keeps
         // the old text of every page it has not reached yet. Pages that came
@@ -506,6 +542,23 @@ pub fn get_ocr_lines_inner(conn: &Connection, id: &str, page: Option<u32>) -> Ap
         ),
     }.optional()?;
     Ok(lines.map(|json| serde_json::from_str(&json)).transpose()?.unwrap_or_default())
+}
+
+#[tauri::command]
+pub fn get_indexed_pdf_text(state: State<AppState>, id: String) -> AppResult<Vec<(String, String)>> {
+    get_indexed_pdf_text_inner(&state.db.conn(), &id)
+}
+
+pub fn get_indexed_pdf_text_inner(conn: &Connection, id: &str) -> AppResult<Vec<(String, String)>> {
+    // The FTS table has no index on document_id. Read the boxless pages in one pass.
+    let mut stmt = conn.prepare(
+        "SELECT t.locator, t.text FROM doc_text t WHERE t.document_id = ?1
+         AND NOT EXISTS (SELECT 1 FROM ocr_lines o
+             WHERE o.document_id = ?1 AND o.page = CAST(t.locator AS INTEGER))",
+    )?;
+    let pages = stmt.query_map([id], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<Result<_, _>>()?;
+    Ok(pages)
 }
 
 // ---------------------------------------------------------------------------
@@ -624,9 +677,9 @@ fn delete_file(state: &AppState, path: &str) -> Result<(), String> {
 }
 
 fn set_cover_bytes(state: &AppState, id: &str, bytes: &[u8]) -> AppResult<Document> {
+    let conn = state.db.conn();
     let file = cover::save_cover(bytes, &state.covers_dir, id)?;
     let name = file.file_name().map(|n| n.to_string_lossy().into_owned());
-    let conn = state.db.conn();
     conn.execute("UPDATE documents SET cover_path = ?1, updated_at = ?2 WHERE id = ?3", params![name, now_ms(), id])?;
     get_doc(&conn, id)
 }
@@ -671,11 +724,21 @@ pub fn relink_document(app: AppHandle, state: State<AppState>, id: String, path:
         }
         return result;
     }
-    let (p, format) = paths::validate_document_path(&path)?;
-    let digest = hash::file_hash(&p)?;
-    let conn = state.db.conn();
+    let (path, format) = paths::validate_document_path(&path)?;
+    let digest = hash::file_hash(&path)?;
+    relink_document_inner(&mut state.db.conn(), &id, &path, format, &digest, force)
+}
+
+pub(crate) fn relink_document_inner(
+    conn: &mut Connection,
+    id: &str,
+    path: &Path,
+    format: Format,
+    digest: &str,
+    force: bool,
+) -> AppResult<RelinkResult> {
     let (old_hash, old_format): (String, String) =
-        conn.query_row("SELECT hash, format FROM documents WHERE id = ?1", [&id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        conn.query_row("SELECT hash, format FROM documents WHERE id = ?1", [id], |r| Ok((r.get(0)?, r.get(1)?)))?;
     if old_format != format.as_str() {
         return Err(AppError::Invalid(format!("Expected a .{old_format} file")));
     }
@@ -683,17 +746,37 @@ pub fn relink_document(app: AppHandle, state: State<AppState>, id: String, path:
     if !matches && !force {
         return Ok(RelinkResult { document: None, hash_matches: false });
     }
-    if !matches {
-        let taken: Option<String> = conn.query_row("SELECT id FROM documents WHERE hash = ?1", [&digest], |r| r.get(0)).optional()?;
+    let extracted = if matches {
+        None
+    } else {
+        let taken: Option<String> = conn.query_row("SELECT id FROM documents WHERE hash = ?1", [digest], |r| r.get(0)).optional()?;
         if taken.is_some() {
             return Err(AppError::Invalid("That file is already in your library as another document".into()));
         }
-    }
-    conn.execute(
+        Some(dp::extract(path, format)?)
+    };
+    let file_size = std::fs::metadata(path)?.len() as i64;
+    let tx = conn.transaction()?;
+    tx.execute(
         "UPDATE documents SET path = ?1, hash = ?2, missing = 0, file_size = ?3, updated_at = ?4 WHERE id = ?5",
-        params![p.to_string_lossy(), digest, std::fs::metadata(&p)?.len() as i64, now_ms(), id],
+        params![path.to_string_lossy(), digest, file_size, now_ms(), id],
     )?;
-    Ok(RelinkResult { document: Some(get_doc(&conn, &id)?), hash_matches: matches })
+    if let Some(extracted) = extracted {
+        clear_document_text(&tx, id)?;
+        tx.execute("DELETE FROM document_cache WHERE document_id = ?1", [id])?;
+        // PDFs are queued for frontend processing after the relink, just like imports.
+        let indexed = format != Format::Pdf;
+        tx.execute(
+            "UPDATE documents SET page_count = ?1, metadata_ready = ?2, text_indexed = ?2, text_source = NULL WHERE id = ?3",
+            params![extracted.page_count, indexed, id],
+        )?;
+        if indexed {
+            store_imported_text(&tx, id, &extracted.chunks)?;
+        }
+    }
+    let document = get_doc(&tx, id)?;
+    tx.commit()?;
+    Ok(RelinkResult { document: Some(document), hash_matches: matches })
 }
 
 /// Re-check every document path and flag missing files.

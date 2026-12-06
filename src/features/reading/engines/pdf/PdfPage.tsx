@@ -13,7 +13,7 @@ import type { PdfRenderQueue, PdfRenderTicket } from "./renderQueue";
 import { normalizePdfRotation, rotatePdfRect, type PdfPoint } from "./rotation";
 import { usePdfDetail } from "./usePdfDetail";
 import { usePdfFindHighlights } from "./usePdfFindHighlights";
-import type { PdfOcrLineLoader } from "./usePdfOcrLines";
+import type { PdfOcrLineLoader } from "./usePdfTextSources";
 
 const OVERSCAN_PRIORITY = 20;
 const FADE_MS = 120;

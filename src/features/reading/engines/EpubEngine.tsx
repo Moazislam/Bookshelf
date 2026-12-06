@@ -184,7 +184,7 @@ export function EpubEngine({ doc, initial }: { doc: Document; initial: string | 
           .generate(1600)
           .then(() => {
             if (!alive || !bookRef.current) return;
-            api.cacheSet(doc.id, "epub-locations", bookRef.current.locations.save()).catch(() => {});
+            api.cacheSet(doc.id, "epub-locations", bookRef.current.locations.save(), doc.contentHash).catch(() => {});
             const cur = rendition.currentLocation() as unknown as Parameters<typeof reportLocation>[0];
             if (cur?.start) reportLocation(cur);
           })

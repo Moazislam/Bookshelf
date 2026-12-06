@@ -4,6 +4,7 @@ import { Lexer, Parser } from "marked";
 import { createElement } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui";
+import { flushReadingPosition } from "@/features/reading/position";
 import { useReader } from "@/features/reading/store";
 import { api, errorMessage, isMobile, isTauri } from "@/services/api";
 import { isAndroidApp } from "@/services/androidSystem";
@@ -13,7 +14,8 @@ import { version as browserVersion } from "../../package.json";
 
 const RELEASE_ENDPOINT = "https://api.github.com/repos/Moazislam/Bookshelf/releases/latest";
 const RELEASE_PATH = "/Moazislam/Bookshelf/releases/tag/";
-const LAST_CHECK_KEY = "bookshelf.update.lastCheck";
+const LAST_ATTEMPT_KEY = "bookshelf.update.lastCheck";
+const LAST_SUCCESS_KEY = "bookshelf.update.lastSuccess";
 const LATEST_KEY = "bookshelf.update.latest";
 const DISMISSED_KEY = "bookshelf.update.dismissed";
 const STARTUP_DELAY = 5_000;
@@ -134,8 +136,8 @@ function writeStorage(key: string, value: string | null) {
   }
 }
 
-function storedCheckTime() {
-  const timestamp = Number(readStorage(LAST_CHECK_KEY));
+function storedCheckTime(key: string) {
+  const timestamp = Number(readStorage(key));
   return Number.isFinite(timestamp) && timestamp > 0 ? timestamp : null;
 }
 
@@ -177,7 +179,7 @@ export function getCurrentVersion() {
 }
 
 async function restoreUpdateState() {
-  useUpdates.setState({ checkedAt: storedCheckTime() });
+  useUpdates.setState({ checkedAt: storedCheckTime(LAST_SUCCESS_KEY) });
   try {
     const currentVersion = await getCurrentVersion();
     const cached = readStorage(LATEST_KEY);
@@ -214,11 +216,6 @@ function reportUpdateFailure(error: unknown, release: BookShelfRelease) {
   toast.error(`Update failed: ${errorMessage(error)}`, {
     action: { label: "Download manually", onClick: () => void openReleasePage(release.url) },
   });
-}
-
-async function saveActiveReadingPosition() {
-  const { doc, location } = useReader.getState();
-  if (doc && location) await api.saveReadingPosition(doc.id, location.locator, location.progress);
 }
 
 async function checkInstaller() {
@@ -280,16 +277,24 @@ async function runAndroidInstall(release: BookShelfRelease) {
   useUpdates.setState({ installation: { phase: "preparing" } });
   toast.loading("Preparing update…", { id: PROGRESS_TOAST, dismissible: false });
   let stopProgress: (() => void) | undefined;
+  let refreshed: BookShelfRelease | undefined;
 
   try {
     // Read the asset from a fresh release rather than the cached notification, which has no digest.
-    const latest = await fetchRelease();
-    const asset = typeof latest.tag_name === "string" && latest.tag_name.replace(/^v/, "") === release.version
-      ? pickApkAsset(latest.assets, release.version)
-      : null;
+    const { latest, assets } = await fetchRelease();
+    recordSuccessfulCheck(latest);
+    if (!latest) {
+      toast("You're up to date");
+      return;
+    }
+    if (latest.version !== release.version) {
+      refreshed = latest;
+      return;
+    }
+    const asset = pickApkAsset(assets, release.version);
     const info = await api.androidAppInfo();
     if (!asset || info.debuggable) {
-      openManualUpdate(release);
+      openManualUpdate(latest);
       return;
     }
 
@@ -303,8 +308,6 @@ async function runAndroidInstall(release: BookShelfRelease) {
       toast.loading(`Downloading BookShelf ${release.version}…${progress}`, progressToast);
     };
 
-    // Android can replace the app as soon as the installer is confirmed.
-    await saveActiveReadingPosition();
     showDownload(null);
     let accepting = true;
     const unlisten = await api.onAndroidUpdateProgress(({ downloaded, total }) => {
@@ -327,6 +330,7 @@ async function runAndroidInstall(release: BookShelfRelease) {
       ...progressToast,
       description: "Android will now install the update. Your library and reading positions are kept.",
     });
+    await flushReadingPosition();
     await api.androidInstallApk(path);
   } catch (error) {
     reportUpdateFailure(error, release);
@@ -335,6 +339,7 @@ async function runAndroidInstall(release: BookShelfRelease) {
     toast.dismiss(PROGRESS_TOAST);
     toast.dismiss(PERMISSION_TOAST);
     useUpdates.setState({ installation: null });
+    if (refreshed) notifyRelease(refreshed, true);
   }
 }
 
@@ -346,8 +351,8 @@ export async function restartToFinishUpdate() {
   useUpdates.setState({ installation: { phase: "restarting", release } });
   toast.dismiss(RESTART_TOAST);
   try {
-    await saveActiveReadingPosition();
     const { relaunch } = await import("@tauri-apps/plugin-process");
+    await flushReadingPosition();
     await relaunch();
   } catch (error) {
     useUpdates.setState({ installation: { phase: "restart", release } });
@@ -386,10 +391,8 @@ async function runInstall(release: BookShelfRelease) {
     };
 
     try {
-      // The Windows installer can exit before the reader's debounced save or unload handler runs.
-      await saveActiveReadingPosition();
       showDownload(null);
-      await update.downloadAndInstall((event) => {
+      await update.download((event) => {
         if (!acceptingEvents) return;
         switch (event.event) {
           case "Started":
@@ -400,12 +403,14 @@ async function runInstall(release: BookShelfRelease) {
             downloaded += event.data.chunkLength;
             if (total) showDownload(Math.min(100, Math.floor(downloaded / total * 100)));
             break;
-          case "Finished":
-            useUpdates.setState({ installation: { phase: "installing" } });
-            toast.loading(`Installing BookShelf ${update.version}…`, progressToast);
-            break;
         }
       });
+      acceptingEvents = false;
+      useUpdates.setState({ installation: { phase: "installing" } });
+      toast.loading(`Installing BookShelf ${update.version}…`, progressToast);
+      // The Windows installer can exit before the reader's debounced save or unload handler runs.
+      await flushReadingPosition();
+      await update.install();
     } finally {
       acceptingEvents = false;
       void update.close().catch((error) => console.warn("Could not release the BookShelf updater", error));
@@ -499,39 +504,57 @@ function notifyRelease(release: BookShelfRelease, manual: boolean) {
   });
 }
 
-async function fetchRelease() {
+async function fetchReleasePayload() {
   if (TEST_RELEASE) return JSON.parse(TEST_RELEASE);
   const response = await fetch(RELEASE_ENDPOINT, {
     headers: { Accept: "application/vnd.github+json" },
     credentials: "omit",
+    cache: "no-cache",
     referrerPolicy: "no-referrer",
   });
   if (!response.ok) throw new Error(`GitHub returned HTTP ${response.status}`);
   return response.json();
 }
 
+let lastAttemptAt: number | undefined;
+
+async function fetchRelease() {
+  const installed = await getCurrentVersion();
+  lastAttemptAt = Date.now();
+  // A failed HTTP request still counts for the automatic-check throttle.
+  writeStorage(LAST_ATTEMPT_KEY, String(lastAttemptAt));
+  const { tag_name, html_url, body, draft, prerelease, assets } = await fetchReleasePayload();
+  if (draft === true || prerelease === true) throw new Error("GitHub did not return a stable release");
+  if (typeof tag_name !== "string" || !isReleaseUrl(html_url)) throw new Error("Invalid GitHub release response");
+
+  const latest = compareVersions(tag_name, installed) > 0
+    ? { version: tag_name.replace(/^v/, ""), url: html_url, description: typeof body === "string" ? describeRelease(body) : "" }
+    : null;
+  return { latest, assets };
+}
+
+function recordSuccessfulCheck(latest: BookShelfRelease | null) {
+  const checkedAt = Date.now();
+  if (!latest && useUpdates.getState().latest) toast.dismiss(RELEASE_TOAST);
+  useUpdates.setState({ latest, checkedAt, available: latest !== null, upToDate: latest === null, checkError: null });
+  writeStorage(LAST_SUCCESS_KEY, String(checkedAt));
+  // Keep the indicator visible when a restart falls inside the throttle window.
+  writeStorage(LATEST_KEY, latest ? JSON.stringify(latest) : null);
+}
+
+function reportCheckFailure(reason: string, manual: boolean) {
+  useUpdates.setState({ upToDate: false, checkError: manual ? reason : null });
+  if (manual) toast.error(`Could not check for updates. ${reason}`);
+}
+
 let activeCheck: Promise<void> | undefined;
 let manualRequested = false;
 
 async function requestLatestRelease() {
-  useUpdates.setState({ checking: true });
+  useUpdates.setState({ checking: true, checkError: null });
   try {
-    const installed = await getCurrentVersion();
-    const checkedAt = Date.now();
-    // Count requests that fail, too, so restarting cannot exhaust the API limit.
-    writeStorage(LAST_CHECK_KEY, String(checkedAt));
-    useUpdates.setState({ checkedAt });
-    const { tag_name, html_url, body, draft, prerelease } = await fetchRelease();
-    if (draft === true || prerelease === true) return;
-    if (typeof tag_name !== "string" || !isReleaseUrl(html_url)) throw new Error("Invalid GitHub release response");
-
-    const version = tag_name.replace(/^v/, "");
-    const latest = compareVersions(tag_name, installed) > 0
-      ? { version, url: html_url, description: typeof body === "string" ? describeRelease(body) : "" }
-      : null;
-    useUpdates.setState({ latest, available: latest !== null, upToDate: latest === null });
-    // Keep the indicator visible when a restart falls inside the throttle window.
-    writeStorage(LATEST_KEY, latest ? JSON.stringify(latest) : null);
+    const { latest } = await fetchRelease();
+    recordSuccessfulCheck(latest);
     if (latest) {
       if (manualRequested || useSettings.getState().values["app.checkUpdates"]) notifyRelease(latest, manualRequested);
     } else if (manualRequested) {
@@ -539,19 +562,25 @@ async function requestLatestRelease() {
     }
   } catch (error) {
     console.warn("Could not check for BookShelf updates", error);
+    reportCheckFailure(errorMessage(error), manualRequested);
   } finally {
     useUpdates.setState({ checking: false });
   }
 }
 
 export async function checkForUpdates({ manual = false } = {}): Promise<void> {
-  if (navigator.onLine === false || (!manual && (!isTauri() || !useSettings.getState().values["app.checkUpdates"]))) return;
+  if (!manual && (!isTauri() || !useSettings.getState().values["app.checkUpdates"])) return;
   if (activeCheck) {
     manualRequested ||= manual;
     return activeCheck;
   }
-  const { checkedAt, latest } = useUpdates.getState();
-  if (!manual && checkedAt !== null && Date.now() - checkedAt < THROTTLE) {
+  if (navigator.onLine === false) {
+    if (manual) reportCheckFailure("Your device is offline.", true);
+    return;
+  }
+  const lastAttempt = lastAttemptAt ?? storedCheckTime(LAST_ATTEMPT_KEY);
+  if (!manual && lastAttempt !== null && Date.now() - lastAttempt < THROTTLE) {
+    const { latest } = useUpdates.getState();
     if (latest) notifyRelease(latest, false);
     return;
   }

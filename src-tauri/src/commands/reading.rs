@@ -1,3 +1,4 @@
+use super::documents::require_document_hash;
 use crate::error::{AppResult, now_ms};
 use crate::models::ReadingPosition;
 use crate::state::AppState;
@@ -78,8 +79,12 @@ pub fn cache_get(state: State<AppState>, document_id: String, key: String) -> Ap
 }
 
 #[tauri::command]
-pub fn cache_set(state: State<AppState>, document_id: String, key: String, value: String) -> AppResult<()> {
-    state.db.conn().execute(
+pub fn cache_set(state: State<AppState>, document_id: String, key: String, value: String, content_hash: Option<String>) -> AppResult<()> {
+    let conn = state.db.conn();
+    if let Some(hash) = content_hash {
+        require_document_hash(&conn, &document_id, &hash)?;
+    }
+    conn.execute(
         "INSERT INTO document_cache (document_id, key, value) VALUES (?1, ?2, ?3)
          ON CONFLICT(document_id, key) DO UPDATE SET value = excluded.value",
         params![document_id, key, value],

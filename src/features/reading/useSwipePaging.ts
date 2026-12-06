@@ -1,4 +1,5 @@
 import { useEffect, useRef, type RefObject } from "react";
+import { PDF_DOUBLE_TAP_MS } from "./engines/pdf/gestureTiming";
 import { useReader } from "./store";
 
 interface PagingOptions {
@@ -36,10 +37,20 @@ export function useSwipePaging(surface: RefObject<HTMLElement | null>, { active,
     let start: { x: number; y: number; id: number; at: number; target: Element; moved: boolean } | undefined;
     let tap: typeof start;
     let tapTimer: ReturnType<typeof setTimeout> | undefined;
+    let pendingTap: (() => void) | undefined;
+    const cancelTap = () => {
+      clearTimeout(tapTimer);
+      pendingTap = undefined;
+    };
+    const runTap = () => {
+      const action = pendingTap;
+      cancelTap();
+      action?.();
+    };
     const isZoomed = () => (window.visualViewport?.scale ?? 1) > 1.01;
     const onStart = (event: TouchEvent) => {
       start = tap = undefined;
-      clearTimeout(tapTimer);
+      if (!pdf) cancelTap();
       const node = event.target as Node | null;
       const target = node?.nodeType === Node.ELEMENT_NODE ? node as Element : node?.parentElement;
       if (!target || target.closest(controls) || event.touches.length !== 1 || isZoomed() || isAnnotating(target.ownerDocument)) return;
@@ -55,6 +66,11 @@ export function useSwipePaging(surface: RefObject<HTMLElement | null>, { active,
     const onEnd = (event: TouchEvent) => {
       const gesture = start;
       start = undefined;
+      // PDF zoom handles touchend on the inner scroller before it bubbles here.
+      if (pdf && event.defaultPrevented) {
+        cancelTap();
+        return;
+      }
       if (!gesture || event.touches.length || isZoomed() || isAnnotating(gesture.target.ownerDocument)) return;
       const t = Array.from(event.changedTouches).find((touch) => touch.identifier === gesture.id);
       if (!t) return;
@@ -87,14 +103,16 @@ export function useSwipePaging(surface: RefObject<HTMLElement | null>, { active,
       const box = host.getBoundingClientRect();
       const x = (event.clientX + (frame?.left ?? 0) - box.left) / box.width;
       const y = (event.clientY + (frame?.top ?? 0) - box.top) / box.height;
-      // Give the engine's mouse-up handler a chance to open an annotation first.
-      tapTimer = setTimeout(() => {
+      // Two clicks here are separate taps. A recognised double tap is cancelled above.
+      runTap();
+      pendingTap = () => {
         if (isZoomed() || isAnnotating(doc)) return;
         // ComicEngine already uses the outer 30% on each side for page turns.
         if (x >= 0.3 && x <= 0.7 && y >= 0.15 && y <= 0.85) centerTap.current();
         else if (epub && paginated && x < 0.14) useReader.getState().engine?.prev();
         else if (epub && paginated && x > 0.86) useReader.getState().engine?.next();
-      }, 0);
+      };
+      tapTimer = setTimeout(runTap, pdf ? PDF_DOUBLE_TAP_MS : 0);
     };
 
     const listen = (target: HTMLElement | Document, signal: AbortSignal) => {
@@ -136,7 +154,7 @@ export function useSwipePaging(surface: RefObject<HTMLElement | null>, { active,
     }
 
     return () => {
-      clearTimeout(tapTimer);
+      cancelTap();
       root.abort();
       observer?.disconnect();
       for (const { stop } of frames.values()) stop();
