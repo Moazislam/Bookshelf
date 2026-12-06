@@ -114,9 +114,24 @@ pub fn stage_input<R: Runtime>(app: &AppHandle<R>, raw: &str, dir: &Path, docume
             }
         }
     }
-    let dest = paths::unique_destination(dir, &final_name);
-    std::fs::rename(&tmp, &dest)?;
-    Ok(dest)
+    commit_staged(&tmp, dir, &final_name)
+}
+
+/// Move a finished temp file to a free name in `dir`. The name is claimed
+/// atomically first, so a concurrent import can never pick it too, and the
+/// rename only ever replaces that empty placeholder, never someone else's file.
+fn commit_staged(tmp: &Path, dir: &Path, name: &str) -> AppResult<PathBuf> {
+    let result = paths::reserve_destination(dir, name).and_then(|dest| match std::fs::rename(tmp, &dest) {
+        Ok(()) => Ok(dest),
+        Err(e) => {
+            let _ = std::fs::remove_file(&dest);
+            Err(e)
+        }
+    });
+    if result.is_err() {
+        let _ = std::fs::remove_file(tmp);
+    }
+    Ok(result?)
 }
 
 /// Where a command should write its output: the path itself, or a temp file
@@ -176,6 +191,33 @@ mod tests {
         let bin = dir.path().join("c");
         std::fs::write(&bin, [0u8, 159, 146, 150]).unwrap();
         assert_eq!(sniff_format(&bin), None);
+    }
+
+    #[test]
+    fn staged_files_never_overwrite_each_other() {
+        let dir = tempfile::tempdir().unwrap();
+        let existing = dir.path().join("book.pdf");
+        std::fs::write(&existing, "already stored").unwrap();
+        // Many imports of different files that share a display name, all at once.
+        let handles: Vec<_> = (0..8)
+            .map(|i| {
+                let dir = dir.path().to_path_buf();
+                std::thread::spawn(move || {
+                    let tmp = dir.join(format!(".{i}.partial"));
+                    std::fs::write(&tmp, format!("file {i}")).unwrap();
+                    (i, commit_staged(&tmp, &dir, "book.pdf").unwrap())
+                })
+            })
+            .collect();
+        let results: Vec<_> = handles.into_iter().map(|h| h.join().unwrap()).collect();
+        assert_eq!(std::fs::read_to_string(&existing).unwrap(), "already stored");
+        let mut seen = std::collections::HashSet::new();
+        for (i, dest) in results {
+            assert!(seen.insert(dest.clone()), "two imports got {dest:?}");
+            assert_ne!(dest, existing);
+            assert_eq!(std::fs::read_to_string(&dest).unwrap(), format!("file {i}"));
+        }
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 9, "no temp files left behind");
     }
 
     #[test]

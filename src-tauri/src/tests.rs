@@ -627,3 +627,148 @@ fn pptx_indexes_relationship_order_and_speaker_notes() {
     assert_eq!(extracted.chunks[1].label.as_deref(), Some("Slide 2"));
     assert_eq!(extracted.chunks[1].text, "Second in the deck");
 }
+
+#[test]
+fn cover_names_must_be_plain_files_inside_the_covers_folder() {
+    use crate::filesystem::paths::{cover_file, is_cover_name};
+    let dir = tempfile::tempdir().unwrap();
+    let covers = dir.path().join("covers");
+    std::fs::create_dir_all(&covers).unwrap();
+    let outside = write_file(dir.path(), "outside.jpg", "not a cover");
+    std::fs::write(covers.join("3f2a-b9.jpg"), "jpeg").unwrap();
+
+    assert!(is_cover_name("0b6e0c7e-8d2a-4a8b-9b1e-2f0c1d2e3f40.jpg"));
+    assert_eq!(cover_file(&covers, "3f2a-b9.jpg"), Some(covers.join("3f2a-b9.jpg")));
+    let absolute = outside.to_string_lossy().into_owned();
+    for bad in [
+        "../outside.jpg",
+        "..\\outside.jpg",
+        "sub/x.jpg",
+        "sub\\x.jpg",
+        "..",
+        ".jpg",
+        "x.png",
+        "x.jpg.tmp",
+        "C:x.jpg",
+        "",
+        absolute.as_str(),
+        "/etc/passwd",
+        r"C:\Windows\win.ini",
+        r"\\server\share\x.jpg",
+    ] {
+        assert!(!is_cover_name(bad), "{bad:?} was accepted");
+        assert_eq!(cover_file(&covers, bad), None, "{bad:?} was resolved");
+    }
+    assert_eq!(cover_file(&covers, "missing.jpg"), None);
+
+    // A symlink inside the folder is not followed, even with a valid name.
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(&outside, covers.join("link.jpg")).unwrap();
+        assert_eq!(cover_file(&covers, "link.jpg"), None);
+    }
+    // Creating symlinks on Windows needs Developer Mode; skip the check without it.
+    #[cfg(windows)]
+    if std::os::windows::fs::symlink_file(&outside, covers.join("link.jpg")).is_ok() {
+        assert_eq!(cover_file(&covers, "link.jpg"), None);
+    }
+    assert!(outside.exists());
+}
+
+#[test]
+fn restore_clears_cover_paths_outside_the_covers_folder() {
+    let db = Db::open_in_memory().unwrap();
+    let conn = db.conn();
+    for id in ["good", "absolute", "parent", "none"] {
+        seed_doc(&conn, id);
+    }
+    conn.execute_batch(
+        "UPDATE documents SET cover_path = 'good.jpg' WHERE id = 'good';
+         UPDATE documents SET cover_path = 'C:\\Users\\me\\important.docx' WHERE id = 'absolute';
+         UPDATE documents SET cover_path = '../library.db' WHERE id = 'parent';",
+    )
+    .unwrap();
+    assert_eq!(crate::commands::settings::drop_invalid_cover_paths(&conn).unwrap(), 2);
+    let cover = |id: &str| -> Option<String> {
+        conn.query_row("SELECT cover_path FROM documents WHERE id = ?1", [id], |r| r.get(0)).unwrap()
+    };
+    assert_eq!(cover("good").as_deref(), Some("good.jpg"));
+    assert_eq!(cover("absolute"), None);
+    assert_eq!(cover("parent"), None);
+    assert_eq!(cover("none"), None);
+    assert!(!get_doc(&conn, "absolute").unwrap().has_cover, "falls back to a generated cover");
+}
+
+#[test]
+fn duplicate_cleanup_spares_files_a_document_points_to() {
+    use crate::commands::documents::path_in_library;
+    let dir = tempfile::tempdir().unwrap();
+    let db = Db::open_in_memory().unwrap();
+    let mut conn = db.conn();
+    let stored = write_file(dir.path(), "book.txt", "stored by an earlier import");
+    let spare = write_file(dir.path(), "book (1).txt", "unused staged copy");
+    import_one(&mut conn, &dir.path().join("covers"), &stored, &no_copy()).unwrap();
+    assert!(path_in_library(&conn, &stored).unwrap());
+    assert!(!path_in_library(&conn, &spare).unwrap());
+    assert!(!path_in_library(&conn, &dir.path().join("gone.txt")).unwrap());
+    // A relink keeps the old file_name but points the row at a new path.
+    let moved = write_file(dir.path(), "renamed.txt", "stored by an earlier import");
+    conn.execute("UPDATE documents SET path = ?1", [moved.to_string_lossy()]).unwrap();
+    assert!(path_in_library(&conn, &moved).unwrap());
+}
+
+#[test]
+fn copy_on_import_never_overwrites_a_stored_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let lib = dir.path().join("lib");
+    std::fs::create_dir_all(&lib).unwrap();
+    let existing = write_file(&lib, "book.txt", "someone else's stored copy");
+    let src_dir = dir.path().join("src");
+    std::fs::create_dir_all(&src_dir).unwrap();
+    let src = write_file(&src_dir, "book.txt", "a different book");
+    let db = Db::open_in_memory().unwrap();
+    let mut conn = db.conn();
+    let ImportOutcome::Imported { id, .. } =
+        import_one(&mut conn, &dir.path().join("covers"), &src, &ImportOptions { copy_to: Some(lib.clone()) }).unwrap()
+    else {
+        panic!()
+    };
+    assert_eq!(std::fs::read_to_string(&existing).unwrap(), "someone else's stored copy");
+    let doc = get_doc(&conn, &id).unwrap();
+    assert_eq!(doc.file_name, "book (1).txt");
+    assert_eq!(std::fs::read_to_string(&doc.path).unwrap(), "a different book");
+}
+
+#[test]
+fn interrupted_ocr_rerun_keeps_later_pages_searchable() {
+    let db = Db::open_in_memory().unwrap();
+    let mut conn = db.conn();
+    seed_doc(&conn, "d1");
+    // Words chosen so no query is a prefix of another page's word ("old1x" vs "old10x").
+    let old = |n: u32| format!("old{n}x");
+    let new = |n: u32| format!("new{n}x");
+    // A book OCR'd before, with old text on pages 1-10.
+    let pages: Vec<TextChunk> = (1..=10).map(|n| ocr_chunk(n, &old(n))).collect();
+    index_document_text_inner(&mut conn, "d1", &pages, true, true, Some(true)).unwrap();
+
+    // Re-run: batch 1 (pages 1-5) is committed, page 3 now reads as blank. Then the app stops.
+    let batch: Vec<TextChunk> = (1..=5)
+        .map(|n| if n == 3 { TextChunk { lines: None, ..ocr_chunk(3, "") } } else { ocr_chunk(n, &new(n)) })
+        .collect();
+    index_document_text_inner(&mut conn, "d1", &batch, false, false, Some(true)).unwrap();
+
+    let hits = |q: &str| search_inner(&conn, q, 10).unwrap().content.into_iter().map(|c| c.locator).collect::<Vec<_>>();
+    for n in 6..=10 {
+        assert_eq!(hits(&old(n)), vec![n.to_string()], "page {n} lost its text");
+        assert_eq!(get_ocr_lines_inner(&conn, "d1", Some(n)).unwrap(), vec![ocr_line(&old(n))]);
+    }
+    for n in [1, 2, 4, 5] {
+        assert!(hits(&old(n)).is_empty(), "page {n} kept stale text");
+        assert_eq!(hits(&new(n)), vec![n.to_string()]);
+    }
+    assert!(hits(&old(3)).is_empty());
+    assert!(get_ocr_lines_inner(&conn, "d1", Some(3)).unwrap().is_empty());
+    let rows: i64 = conn.query_row("SELECT count(*) FROM doc_text WHERE document_id='d1'", [], |r| r.get(0)).unwrap();
+    assert_eq!(rows, 9);
+    assert_eq!(get_doc(&conn, "d1").unwrap().text_source.as_deref(), Some("ocr"));
+}
