@@ -1,15 +1,21 @@
 import { memo, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { isMobile } from "@/services/api";
+import { api, isMobile } from "@/services/api";
+import { useOcr } from "@/services/ocr";
 import { pdfjs, type PDFDocumentProxy, type PDFPageProxy } from "@/services/pdf";
+import { useLibrary } from "@/stores/library";
 import { cn } from "@/utils";
-import type { Highlight } from "@/types";
+import type { Highlight, OcrLine } from "@/types";
+import { useReader } from "../../store";
 import type { PdfBitmapCache } from "./bitmapCache";
+import { buildOcrTextLayer } from "./ocrTextLayer";
 import { bitmapDimension, cappedOutputScale, releaseCanvas, renderCanvas, type PdfPageColors } from "./pageRendering";
 import type { PdfRenderQueue, PdfRenderTicket } from "./renderQueue";
 import { usePdfDetail } from "./usePdfDetail";
 
 const OVERSCAN_PRIORITY = 20;
 const FADE_MS = 120;
+const OCR_CACHE_PAGES = 64;
+const ocrPages = new WeakMap<PDFDocumentProxy, Map<number, Promise<OcrLine[]>>>();
 
 type Rect = { x: number; y: number; w: number; h: number; p?: number };
 
@@ -50,6 +56,21 @@ function markSearchMatches(container: HTMLElement, query: string) {
   });
 }
 
+function loadOcrLines(pdf: PDFDocumentProxy, id: string, page: number) {
+  const pages = ocrPages.get(pdf) ?? new Map<number, Promise<OcrLine[]>>();
+  ocrPages.set(pdf, pages);
+  const cached = pages.get(page);
+  if (cached) return cached;
+  const oldest = pages.keys().next();
+  if (pages.size >= OCR_CACHE_PAGES && !oldest.done) pages.delete(oldest.value);
+  const request = api.getOcrLines(id, page).catch((error) => {
+    if (pages.get(page) === request) pages.delete(page);
+    throw error;
+  });
+  pages.set(page, request);
+  return request;
+}
+
 export const PdfPage = memo(function PdfPage({
   pdf, page, scale, dpr, baseW, baseH, highlights, activeId, invert, find, onSize,
   queue, cache, scrollRef, priority, pageColors, previewing = false,
@@ -60,6 +81,12 @@ export const PdfPage = memo(function PdfPage({
   const detailCanvas = useRef<HTMLCanvasElement>(null);
   const textRef = useRef<HTMLDivElement>(null);
   const textLayer = useRef<{ page: PDFPageProxy; layer: pdfjs.TextLayer } | null>(null);
+  const readerDoc = useReader((s) => s.doc);
+  const ocrId = useLibrary((s) => {
+    const doc = readerDoc && (s.byId[readerDoc.id] ?? readerDoc);
+    return doc?.textSource === "ocr" ? doc.id : null;
+  });
+  const ocrRunning = useOcr((s) => ocrId !== null && !!s.jobs[ocrId]);
   const current = useRef({ scale, baseW, baseH, find });
   const front = useRef<DisplayedBitmap | null>(null);
   const fade = useRef<{ oldCanvas: HTMLCanvasElement; animation: Animation } | null>(null);
@@ -216,6 +243,8 @@ export const PdfPage = memo(function PdfPage({
     const container = textRef.current;
     const element = pageRef.current;
     if (!container || !element) return;
+    // A rerun can replace indexed lines while the same PDF proxy stays open.
+    if (!ocrId || ocrRunning) ocrPages.delete(pdf);
     let cancelled = false;
     let loaded: PDFPageProxy | undefined;
     let layer: pdfjs.TextLayer | undefined;
@@ -235,6 +264,11 @@ export const PdfPage = memo(function PdfPage({
       textLayer.current = { page: proxy, layer };
       await layer.render();
       if (cancelled) return;
+      if (ocrId && !ocrRunning && !layer.textContentItemsStr.some((text) => text.trim())) {
+        const lines = await loadOcrLines(pdf, ocrId, page);
+        if (cancelled) return;
+        if (lines.length) buildOcrTextLayer(container, lines, base);
+      }
       const end = document.createElement("div");
       end.className = "endOfContent";
       container.append(end);
@@ -250,7 +284,7 @@ export const PdfPage = memo(function PdfPage({
       // The proxy outlives the virtual page, but the detail operation index can be large.
       if (loaded) loaded.recordedBBoxes = null;
     };
-  }, [pdf, page, onSize]);
+  }, [pdf, page, onSize, ocrId, ocrRunning]);
 
   usePdfDetail({
     pdf, pageNumber: page, pageRef, canvasRef: detailCanvas, scrollRef, scale, dpr, maxCanvasSide: baseSide, baseW, baseH, colors,

@@ -14,6 +14,7 @@ import type {
   HistoryEntry,
   LibraryInfo,
   Note,
+  OcrLine,
   ReadingPosition,
   SearchResults,
   Stats,
@@ -22,14 +23,7 @@ import type {
   Anchor,
 } from "@/types";
 
-export interface OcrLine {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-  text: string;
-  conf: number;
-}
+export type { OcrLine } from "@/types";
 
 export interface OcrPage {
   text: string;
@@ -127,6 +121,8 @@ export const api = {
   readTextDocument: (id: string) => call<string>("read_text_document", { id }),
 
   // OCR
+  getOcrLines: (id: string, page: number) => call<OcrLine[]>("get_ocr_lines", { id, page }),
+  hasOcrLines: async (id: string) => (await call<OcrLine[]>("get_ocr_lines", { id })).length > 0,
   ocrStatus: () => call<OcrStatus>("ocr_status"),
   ocrDownloadModels: (pack: string) => call<void>("ocr_download_models", { pack }),
   ocrDeleteModels: (pack: string) => call<void>("ocr_delete_models", { pack }),

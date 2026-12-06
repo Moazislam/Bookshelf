@@ -1,7 +1,7 @@
 use crate::document_processing::{self as dp, Format, cover, hash};
 use crate::error::{AppError, AppResult, new_id, now_ms};
 use crate::filesystem::{external, paths};
-use crate::models::{Document, DocumentPatch, TextChunk};
+use crate::models::{Document, DocumentPatch, OcrLine, TextChunk};
 use crate::state::AppState;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::Serialize;
@@ -360,6 +360,11 @@ pub fn set_text_source(conn: &Connection, id: &str, ocr: Option<bool>) -> AppRes
          WHERE id = ?1",
         params![id, ocr.unwrap_or(false)],
     )?;
+    conn.execute(
+        "DELETE FROM ocr_lines WHERE document_id = ?1
+         AND (SELECT text_source FROM documents WHERE id = ?1) IN ('native', 'none')",
+        [id],
+    )?;
     Ok(())
 }
 
@@ -375,6 +380,7 @@ pub fn index_document_text_inner(conn: &mut Connection, id: &str, chunks: &[Text
     let tx = conn.transaction()?;
     if reset {
         tx.execute("DELETE FROM doc_text WHERE document_id = ?1", [id])?;
+        tx.execute("DELETE FROM ocr_lines WHERE document_id = ?1", [id])?;
     }
     {
         let mut stmt = tx.prepare("INSERT INTO doc_text (document_id, locator, label, text) VALUES (?1, ?2, ?3, ?4)")?;
@@ -382,12 +388,85 @@ pub fn index_document_text_inner(conn: &mut Connection, id: &str, chunks: &[Text
             stmt.execute(params![id, c.locator, c.label, c.text])?;
         }
     }
+    if ocr == Some(true) {
+        store_ocr_lines(&tx, id, chunks)?;
+    }
     if done {
         tx.execute("UPDATE documents SET text_indexed = 1 WHERE id = ?1", [id])?;
         set_text_source(&tx, id, ocr)?;
     }
     tx.commit()?;
     Ok(())
+}
+
+const MAX_OCR_LINES: usize = 2_000;
+const MAX_OCR_LINE_BYTES: usize = 1_024;
+
+fn validated_ocr_line(line: &OcrLine) -> Option<OcrLine> {
+    let text = line.text.trim();
+    if text.is_empty() || ![line.x, line.y, line.w, line.h].iter().all(|v| v.is_finite()) {
+        return None;
+    }
+    let x = line.x.clamp(0.0, 1.0);
+    let y = line.y.clamp(0.0, 1.0);
+    let w = (line.x + line.w).clamp(0.0, 1.0) - x;
+    let h = (line.y + line.h).clamp(0.0, 1.0) - y;
+    if w <= 0.0 || h <= 0.0 {
+        return None;
+    }
+    let mut end = text.len().min(MAX_OCR_LINE_BYTES);
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    let conf = if line.conf.is_finite() { line.conf.clamp(0.0, 1.0) } else { 0.0 };
+    Some(OcrLine { x, y, w, h, text: text[..end].trim_end().into(), conf })
+}
+
+fn store_ocr_lines(conn: &Connection, id: &str, chunks: &[TextChunk]) -> AppResult<()> {
+    let mut upsert = conn.prepare(
+        "INSERT INTO ocr_lines (document_id, page, lines) VALUES (?1, ?2, ?3)
+         ON CONFLICT (document_id, page) DO UPDATE SET lines = excluded.lines",
+    )?;
+    let mut clear = conn.prepare("DELETE FROM ocr_lines WHERE document_id = ?1 AND page = ?2")?;
+    for chunk in chunks {
+        let Ok(page) = chunk.locator.parse::<u32>() else { continue };
+        if page == 0 {
+            continue;
+        }
+        let lines: Vec<_> = chunk.lines.as_deref()
+            .filter(|_| !chunk.text.trim().is_empty())
+            .unwrap_or_default()
+            .iter()
+            .filter_map(validated_ocr_line)
+            .take(MAX_OCR_LINES)
+            .collect();
+        if lines.is_empty() {
+            clear.execute(params![id, page])?;
+        } else {
+            upsert.execute(params![id, page, serde_json::to_string(&lines)?])?;
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn get_ocr_lines(state: State<AppState>, id: String, page: Option<u32>) -> AppResult<Vec<OcrLine>> {
+    get_ocr_lines_inner(&state.db.conn(), &id, page)
+}
+
+pub fn get_ocr_lines_inner(conn: &Connection, id: &str, page: Option<u32>) -> AppResult<Vec<OcrLine>> {
+    let lines: Option<String> = match page {
+        Some(page) => conn.query_row(
+            "SELECT lines FROM ocr_lines WHERE document_id = ?1 AND page = ?2",
+            params![id, page], |r| r.get(0),
+        ),
+        // The OCR dialog checks whether any previously recognised page has boxes.
+        None => conn.query_row(
+            "SELECT lines FROM ocr_lines WHERE document_id = ?1 ORDER BY page LIMIT 1",
+            [id], |r| r.get(0),
+        ),
+    }.optional()?;
+    Ok(lines.map(|json| serde_json::from_str(&json)).transpose()?.unwrap_or_default())
 }
 
 // ---------------------------------------------------------------------------

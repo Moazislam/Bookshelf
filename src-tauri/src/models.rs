@@ -195,6 +195,19 @@ pub struct TextChunk {
     pub locator: String,
     pub label: Option<String>,
     pub text: String,
+    #[serde(default)]
+    pub lines: Option<Vec<OcrLine>>,
+}
+
+#[derive(Debug, Deserialize, PartialEq, Serialize)]
+pub struct OcrLine {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+    pub text: String,
+    #[serde(default)]
+    pub conf: f32,
 }
 
 /// Distinguishes "field absent" (None) from "field explicitly null" (Some(None)).

@@ -2,12 +2,16 @@ import { useEffect, useRef, useState } from "react";
 import { Check, Download, Languages, Loader2, ScanText, Trash } from "lucide-react";
 import { toast } from "sonner";
 import { Button, Dialog, DialogContent, DialogFooter, Progress } from "@/components/ui";
-import { errorMessage, fileUrl, isMobile } from "@/services/api";
+import { useReader } from "@/features/reading/store";
+import { api, errorMessage, fileUrl, isMobile } from "@/services/api";
 import { cancelOcr, defaultOcrLanguages, downloadOcrModels, ocrEngineFor, refreshOcrModelStatus, savedOcrProgress, startOcr, useOcr, type OcrJob } from "@/services/ocr";
 import { BUILT_IN, OCR_LANGUAGES, languageName, paddlePacksFor, useOcrLanguages } from "@/services/ocrLanguages";
 import { useLibrary } from "@/stores/library";
 import { useSettings } from "@/stores/settings";
 import { cn, formatBytes } from "@/utils";
+
+const rerunHint = "Run OCR again to make the text selectable";
+const shownRerunOffers = new Set<string>();
 
 /** The OCR screen: pick languages and start, then watch progress or send it to the background. */
 export function OcrDialog() {
@@ -15,6 +19,7 @@ export function OcrDialog() {
   const close = useOcr((s) => s.closeDialog);
   const doc = useLibrary((s) => (id ? s.byId[id] : undefined));
   const job = useOcr((s) => (id ? s.jobs[id] : undefined));
+  const legacyOcrId = useLegacyOcrOffer();
   // Close once the job ends (finished, stopped or failed); a toast reports the outcome.
   const hadJob = useRef(false);
   useEffect(() => {
@@ -32,7 +37,7 @@ export function OcrDialog() {
       {doc && (
         <DialogContent
           title={job ? "Recognising text" : "Recognise text (OCR)"}
-          description={job ? undefined : "Reads the words on each scanned page so you can search this book. Everything runs on this device."}
+          description={job ? undefined : legacyOcrId === doc.id ? `${rerunHint}.` : "Reads the words on each scanned page so you can search this book. Everything runs on this device."}
           // While a job runs, clicking outside shouldn't dismiss the screen by accident.
           onInteractOutside={(e) => job && e.preventDefault()}
         >
@@ -49,6 +54,46 @@ export function OcrDialog() {
       )}
     </Dialog>
   );
+}
+
+function useLegacyOcrOffer() {
+  const opened = useReader((s) => s.doc);
+  const doc = useLibrary((s) => (opened ? s.byId[opened.id] : undefined)) ?? opened;
+  const pdfId = doc?.format === "pdf" && doc.textSource === "ocr" && !doc.missing ? doc.id : null;
+  const running = useOcr((s) => !!(pdfId && s.jobs[pdfId]));
+  const [legacyId, setLegacyId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!pdfId || running) return;
+    let alive = true;
+    let offer: string | number | undefined;
+    const unsubscribe = useOcr.subscribe(({ dialogId }) => {
+      if (dialogId === pdfId && offer !== undefined) {
+        toast.dismiss(offer);
+        offer = undefined;
+      }
+    });
+    void api.hasOcrLines(pdfId).then((hasLines) => {
+      if (!alive) return;
+      setLegacyId(hasLines ? null : pdfId);
+      if (hasLines || shownRerunOffers.has(pdfId) || useOcr.getState().dialogId === pdfId) return;
+      // The existing OCR entry points serve books with no searchable text.
+      offer = toast(rerunHint, {
+        duration: 12000,
+        action: { label: "Open OCR", onClick: () => useOcr.getState().openDialog(pdfId) },
+      });
+      shownRerunOffers.add(pdfId);
+    }).catch((e) => {
+      if (alive) console.warn("Could not check for selectable OCR text", e);
+    });
+    return () => {
+      alive = false;
+      unsubscribe();
+      if (offer !== undefined) toast.dismiss(offer);
+    };
+  }, [pdfId, running]);
+
+  return pdfId === legacyId ? legacyId : null;
 }
 
 function OcrSetup({ docId, pages }: { docId: string; pages: number }) {
