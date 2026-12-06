@@ -65,6 +65,8 @@ export interface Settings {
   "ocr.engine": "auto" | "paddle" | "tesseract";
   "library.view": "grid" | "list";
   "library.sort": string;
+  /** Library tab: "all" or a shelf from SHELVES. */
+  "library.shelf": string;
   "dashboard.sections": Record<"continue" | "recent" | "collections" | "activity" | "stats", boolean>;
   "shortcuts": Record<string, string>;
   "profile.name": string;
@@ -131,6 +133,7 @@ export const DEFAULT_SETTINGS: Settings = {
   "ocr.engine": "auto",
   "library.view": "grid",
   "library.sort": "added",
+  "library.shelf": "all",
   "dashboard.sections": { continue: true, recent: true, collections: true, activity: true, stats: true },
   shortcuts: DEFAULT_SHORTCUTS,
   "profile.name": "",

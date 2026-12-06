@@ -25,7 +25,7 @@ import { useLibrary } from "@/stores/library";
 import { useSettings } from "@/stores/settings";
 import { pickAndImportFiles } from "@/features/documents/importer";
 import { addTag, addToCollection, setFavorite, setStatus } from "@/features/documents/actions";
-import { cn, FORMAT_LABEL, STATUSES, STATUS_LABEL, swatch } from "@/utils";
+import { cn, FORMAT_LABEL, SHELF_LABEL, SHELF_OF, SHELF_SHORT_LABEL, SHELVES, STATUSES, STATUS_LABEL, swatch, type Shelf } from "@/utils";
 import type { DocFormat, Document, ReadingStatus } from "@/types";
 
 export interface Preset {
@@ -98,6 +98,7 @@ export function LibraryView({ preset = {}, emptyTitle, emptyDescription, showFir
   const tags = useLibrary((s) => s.tags);
   const view = useSettings((s) => s.values["library.view"]);
   const sortSetting = useSettings((s) => s.values["library.sort"]);
+  const shelfSetting = useSettings((s) => s.values["library.shelf"]);
   const setSetting = useSettings((s) => s.set);
   const openRemove = useDocDialogs((s) => s.openRemove);
 
@@ -111,19 +112,38 @@ export function LibraryView({ preset = {}, emptyTitle, emptyDescription, showFir
   const tagName = useMemo(() => Object.fromEntries(tags.map((t) => [t.id, t.name])), [tags]);
   const authors = useMemo(() => [...new Set(documents.map((d) => d.author).filter(Boolean) as string[])].sort((a, b) => a.localeCompare(b)), [documents]);
 
+  // Everything this page shows before the tabs, search and filters apply.
+  const inScope = useMemo(() => {
+    const scope = preset.collectionId ? descendants(collections, preset.collectionId) : null;
+    const ids = scope && (preset.includeSubcollections ? scope : new Set([preset.collectionId!]));
+    return documents.filter((d) => {
+      if (preset.status && d.status !== preset.status) return false;
+      if (preset.favorites && !d.favorite) return false;
+      if (ids && !d.collectionIds.some((c) => ids.has(c))) return false;
+      return true;
+    });
+  }, [documents, collections, preset]);
+  const shelfCounts = useMemo(() => {
+    const counts: Record<Shelf, number> = { books: 0, documents: 0, presentations: 0 };
+    for (const d of inScope) counts[SHELF_OF[d.format]]++;
+    return counts;
+  }, [inScope]);
+  // Tabs appear only when there is more than one kind to tell apart.
+  const shelves = SHELVES.filter((s) => shelfCounts[s] > 0);
+  const shelf: Shelf | "all" = shelves.length > 1 && shelves.includes(shelfSetting as Shelf) ? (shelfSetting as Shelf) : "all";
+  const chooseShelf = (next: Shelf | "all") => {
+    setSetting("library.shelf", next);
+    // A format chip from another tab would hide everything.
+    if (next !== "all") setFilters((f) => ({ ...f, formats: f.formats.filter((format) => SHELF_OF[format] === next) }));
+  };
+
   const filtered = useMemo(() => {
     const q = text.trim().toLowerCase();
-    const scope = preset.collectionId ? descendants(collections, preset.collectionId) : null;
     const filterCol = filters.collectionId ? descendants(collections, filters.collectionId) : null;
     const since = filters.added === "any" ? 0 : Date.now() - Number(filters.added) * 86400000;
-    return documents
+    return inScope
       .filter((d) => {
-        if (preset.status && d.status !== preset.status) return false;
-        if (preset.favorites && !d.favorite) return false;
-        if (scope) {
-          const ids = preset.includeSubcollections ? scope : new Set([preset.collectionId!]);
-          if (!d.collectionIds.some((c) => ids.has(c))) return false;
-        }
+        if (shelf !== "all" && SHELF_OF[d.format] !== shelf) return false;
         if (filters.formats.length && !filters.formats.includes(d.format)) return false;
         if (filters.statuses.length && !filters.statuses.includes(d.status)) return false;
         if (filters.tagIds.length && !filters.tagIds.every((t) => d.tagIds.includes(t))) return false;
@@ -138,7 +158,7 @@ export function LibraryView({ preset = {}, emptyTitle, emptyDescription, showFir
         return true;
       })
       .sort((a, b) => compare(sort, a, b));
-  }, [documents, collections, preset, filters, text, sort, tagName]);
+  }, [inScope, collections, shelf, filters, text, sort, tagName]);
 
   // Drop selections that are no longer visible.
   useEffect(() => {
@@ -232,6 +252,31 @@ export function LibraryView({ preset = {}, emptyTitle, emptyDescription, showFir
       {/* Toolbar and bulk actions stick together on tablets/desktop so a wrapped toolbar is never covered.
           On phones the wrapper disappears: the toolbar sticks alone and the bulk bar scrolls. */}
       <div className="md:sticky md:top-0 md:z-10 max-md:contents">
+      {shelves.length > 1 && (
+        <div role="group" aria-label="Document type" className="flex gap-1 overflow-x-auto border-b border-border/60 bg-bg/90 px-4 backdrop-blur [scrollbar-width:none] md:px-8">
+          {(["all", ...shelves] as const).map((s) => (
+            <button
+              key={s}
+              type="button"
+              aria-pressed={shelf === s}
+              onClick={() => chooseShelf(s)}
+              className={cn(
+                "-mb-px inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-t-md border-b-2 px-2.5 text-[13px] font-medium transition-colors md:min-h-9",
+                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent",
+                shelf === s ? "border-accent text-fg" : "border-transparent text-muted hover:text-fg",
+              )}
+            >
+              {s === "all" ? "All" : (
+                <>
+                  <span className="sm:hidden">{SHELF_SHORT_LABEL[s]}</span>
+                  <span className="max-sm:hidden">{SHELF_LABEL[s]}</span>
+                </>
+              )}
+              <span className="text-[11px] tabular-nums text-subtle">{s === "all" ? inScope.length : shelfCounts[s]}</span>
+            </button>
+          ))}
+        </div>
+      )}
       {/* Toolbar */}
       <div className="flex flex-wrap items-center gap-2 border-b border-border/60 bg-bg/90 px-4 md:px-8 py-3 backdrop-blur max-md:sticky max-md:top-0 max-md:z-10">
         <div className="relative w-full md:w-64">
@@ -248,7 +293,7 @@ export function LibraryView({ preset = {}, emptyTitle, emptyDescription, showFir
               <div>
                 <div className="mb-2 text-[12px] font-medium text-subtle">Format</div>
                 <div className="flex flex-wrap gap-1.5">
-                  {(["pdf", "epub", "cbz", "docx", "pptx", "txt", "md"] as DocFormat[]).map((f) => (
+                  {(["pdf", "epub", "cbz", "docx", "pptx", "txt", "md"] as DocFormat[]).filter((f) => shelf === "all" || SHELF_OF[f] === shelf).map((f) => (
                     <Chip key={f} on={filters.formats.includes(f)} onClick={() => toggle("formats", f)}>{FORMAT_LABEL[f]}</Chip>
                   ))}
                 </div>

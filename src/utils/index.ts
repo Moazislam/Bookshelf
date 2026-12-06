@@ -50,6 +50,22 @@ export const FORMAT_LABEL: Record<DocFormat, string> = {
   pptx: "PowerPoint",
 };
 
+/** The library tabs. PDFs count as books: most are, and a tab per format would be too many. */
+export type Shelf = "books" | "documents" | "presentations";
+export const SHELVES: Shelf[] = ["books", "documents", "presentations"];
+export const SHELF_OF: Record<DocFormat, Shelf> = {
+  pdf: "books",
+  epub: "books",
+  cbz: "books",
+  docx: "documents",
+  txt: "documents",
+  md: "documents",
+  pptx: "presentations",
+};
+export const SHELF_LABEL: Record<Shelf, string> = { books: "Books", documents: "Documents", presentations: "Presentations" };
+/** For phone widths, where the full labels don't fit in one row. */
+export const SHELF_SHORT_LABEL: Record<Shelf, string> = { books: "Books", documents: "Docs", presentations: "Slides" };
+
 export const STATUS_LABEL: Record<ReadingStatus, string> = {
   unread: "Unread",
   reading: "Reading",
