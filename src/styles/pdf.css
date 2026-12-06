@@ -72,8 +72,11 @@
 /* After a selection handle is dragged, Android Chrome rebuilds its Copy/Share toolbar
    by hit-testing the selection's first rect rounded down to whole pixels. That point can
    land a fraction of a pixel outside the first span, on the empty layer, which resolves
-   outside the selection, so no toolbar appears. A few pixels of margin keeps it on the text. */
-.textLayer span:not(.markedContent)::before { content: ""; position: absolute; inset: 0 -3px; z-index: -1; }
+   outside the selection, so no toolbar appears. A few pixels of margin keeps it on the text.
+   Touch screens only: with a mouse the margin could move a double-click onto the next word. */
+@media (pointer: coarse) {
+  .textLayer span:not(.markedContent)::before { content: ""; position: absolute; inset: 0 -3px; z-index: -1; }
+}
 .textLayer .markedContent { display: contents; }
 .textLayer span[role="img"] { user-select: none; cursor: default; }
 .textLayer ::selection { background: color-mix(in srgb, var(--accent) 35%, transparent); color: transparent; }

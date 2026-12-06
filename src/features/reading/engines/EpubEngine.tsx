@@ -238,7 +238,10 @@ export function EpubEngine({ doc, initial }: { doc: Document; initial: string | 
       r.annotations.highlight(
         cfi,
         { id: h.id },
-        (e: MouseEvent) => {
+        (e: MouseEvent | TouchEvent) => {
+          // epub.js also fires this on touchstart, which would open the highlight before a long
+          // press can start a text selection inside it. A tap still sends a click afterwards.
+          if (e.type === "touchstart") return;
           const b = (e.target as Element).getBoundingClientRect();
           useReader.getState().set({ activeHighlight: { id: h.id, rect: { x: b.left, y: b.top, w: b.width, h: b.height } }, selection: null });
         },
