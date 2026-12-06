@@ -4,7 +4,7 @@ import { Archive, BookOpen, Check, Database, FolderOpen, Keyboard, Library, Pale
 import { toast } from "sonner";
 import { api, errorMessage, isMobile } from "@/services/api";
 import { isAndroidApp } from "@/services/androidSystem";
-import { checkForUpdates, getCurrentVersion, installUpdate, openReleasePage, restartToFinishUpdate, usesMobileUpdates } from "@/services/updates";
+import { canSelfUpdateOnAndroid, checkForUpdates, getCurrentVersion, installUpdate, openReleasePage, restartToFinishUpdate, usesMobileUpdates } from "@/services/updates";
 import { useBreadcrumbs, useAsync, formatShortcut } from "@/hooks";
 import { useSettings, DEFAULT_SHORTCUTS, DARK_PALETTES, LIGHT_PALETTES, type Accent, type Settings } from "@/stores/settings";
 import { useUpdates } from "@/stores/updates";
@@ -474,6 +474,12 @@ function Updates() {
   const upToDate = useUpdates((s) => s.upToDate);
   const installation = useUpdates((s) => s.installation);
   const mobile = usesMobileUpdates();
+  // Desktop always installs in-app; Android only for release-signed builds.
+  const [selfUpdate, setSelfUpdate] = useState(!mobile);
+
+  useEffect(() => {
+    if (mobile) void canSelfUpdateOnAndroid().then(setSelfUpdate);
+  }, [mobile]);
 
   useEffect(() => {
     void getCurrentVersion().catch((error) => console.warn("Could not get the BookShelf version", error));
@@ -505,7 +511,7 @@ function Updates() {
       <Row label={status} description={checkedAt === null ? undefined : `Last checked ${new Date(checkedAt).toLocaleString()}`}>
         {installation?.phase === "restart" ? (
           <Button size="sm" onClick={() => void restartToFinishUpdate()}>Restart</Button>
-        ) : release && !mobile ? (
+        ) : release && selfUpdate ? (
           <div className="flex items-center gap-2">
             <Button size="sm" variant="ghost" onClick={() => void openReleasePage(release.url)}>What's new</Button>
             <Button size="sm" disabled={checking || installation !== null} onClick={() => installUpdate(release)}>

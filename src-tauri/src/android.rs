@@ -31,6 +31,31 @@ enum Request {
     SetVolumeKeys { args: Toggle },
     Haptic { args: Haptic },
     BackgroundTask,
+    // Update commands can take minutes (download) or wait on the user (install
+    // permission), so they run off the ordered worker and reply by request id.
+    AppInfo { id: u64 },
+    DownloadApk { id: u64, args: DownloadApk },
+    InstallApk { id: u64, args: InstallApk },
+    ListUpdates { id: u64 },
+    DeleteUpdates { id: u64, args: DeleteUpdates },
+}
+
+#[derive(Deserialize, Serialize)]
+struct DownloadApk {
+    url: String,
+    sha256: String,
+    #[serde(rename = "fileName")]
+    file_name: String,
+}
+
+#[derive(Deserialize, Serialize)]
+struct InstallApk {
+    path: String,
+}
+
+#[derive(Deserialize, Serialize)]
+struct DeleteUpdates {
+    files: Vec<String>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -68,6 +93,7 @@ struct PendingIntents {
 enum AndroidEvent {
     Intents,
     VolumeKey { direction: Direction },
+    UpdateProgress { downloaded: u64, total: Option<u64> },
 }
 
 #[derive(Deserialize, Serialize)]
@@ -100,6 +126,10 @@ fn start_bridge<R: Runtime>(app: AppHandle<R>, handle: PluginHandle<R>) {
                     "bookshelf-android://volume-key",
                     json!({ "direction": direction }),
                 ),
+                AndroidEvent::UpdateProgress { downloaded, total } => event_app.emit(
+                    "bookshelf-android://update-progress",
+                    json!({ "downloaded": downloaded, "total": total }),
+                ),
             },
         );
 
@@ -112,6 +142,10 @@ fn start_bridge<R: Runtime>(app: AppHandle<R>, handle: PluginHandle<R>) {
             log::warn!("Could not connect BookShelf Android events: {error}");
         }
         for request in requests {
+            if let Some((id, command, args)) = update_call(&request) {
+                spawn_update_call(app.clone(), handle.clone(), id, command, args);
+                continue;
+            }
             if let Err(error) = handle_request(&app, &handle, request) {
                 log::warn!("BookShelf Android request failed: {error}");
             }
@@ -141,9 +175,44 @@ fn handle_request<R: Runtime>(
         Request::SetVolumeKeys { args } => ("setVolumeKeys", json!(args)),
         Request::Haptic { args } => ("haptic", json!(args)),
         Request::BackgroundTask => ("backgroundTask", json!({})),
+        // Dispatched by `update_call` before this function runs.
+        Request::AppInfo { .. }
+        | Request::DownloadApk { .. }
+        | Request::InstallApk { .. }
+        | Request::ListUpdates { .. }
+        | Request::DeleteUpdates { .. } => return Ok(()),
     };
     handle.run_mobile_plugin::<Value>(command, args)?;
     Ok(())
+}
+
+fn update_call(request: &Request) -> Option<(u64, &'static str, Value)> {
+    Some(match request {
+        Request::AppInfo { id } => (*id, "appInfo", json!({})),
+        Request::DownloadApk { id, args } => (*id, "downloadApk", json!(args)),
+        Request::InstallApk { id, args } => (*id, "installApk", json!(args)),
+        Request::ListUpdates { id } => (*id, "listUpdates", json!({})),
+        Request::DeleteUpdates { id, args } => (*id, "deleteUpdates", json!(args)),
+        _ => return None,
+    })
+}
+
+fn spawn_update_call<R: Runtime>(
+    app: AppHandle<R>,
+    handle: PluginHandle<R>,
+    id: u64,
+    command: &'static str,
+    args: Value,
+) {
+    std::thread::spawn(move || {
+        let reply = match handle.run_mobile_plugin::<Value>(command, args) {
+            Ok(value) => json!({ "id": id, "value": value }),
+            Err(error) => json!({ "id": id, "error": error.to_string() }),
+        };
+        if let Err(error) = app.emit("bookshelf-android://reply", reply) {
+            log::warn!("Could not deliver the Android {command} result: {error}");
+        }
+    });
 }
 
 #[derive(Serialize)]

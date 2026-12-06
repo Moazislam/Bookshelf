@@ -102,7 +102,9 @@ The installers are not code-signed, so the first launch shows a warning:
 
 Desktop installs support in-app updates starting with BookShelf 0.4.0. If you use 0.3.x, download and install 0.4.0 manually once. To install a newer release, choose **Install** in the notification or **Install update** in **Settings → Updates**.
 
-Linux AppImage installs update in place. On `.deb`, `.rpm`, and Android installs, the update notification links to the GitHub release page for a manual download.
+Linux AppImage installs update in place. On `.deb` and `.rpm` installs, the update notification links to the GitHub release page for a manual download.
+
+Android release builds also update in-app. **Install** downloads `BookShelf_v<version>_android.apk` from the GitHub release, checks its SHA-256 digest, and hands it to Android's installer. The new APK is signed with the same key, so your library and reading positions are kept. The first time, Android asks you to allow BookShelf to install updates. You only need to do this once. Debug builds and releases without an APK digest open the release page instead.
 
 ### Sign desktop updates
 
@@ -139,6 +141,19 @@ Before publishing a tagged draft release, check that `latest.json` contains entr
    ```
 
 6. Choose **Install update** in **Settings → Updates** and check the download toast. Windows closes for the passive installer. On macOS or Linux, click **Restart to finish**. Verify that **Settings → Updates** shows `0.4.1` after launch.
+
+### Test an Android update on an emulator
+
+1. Create a throwaway keystore: `keytool -genkeypair -keystore test.jks -alias test -keyalg RSA -keysize 2048 -validity 10000`. Point the release signing config (the `ANDROID_KEYSTORE_*` values) at it.
+2. Build version N (for example `0.4.0` in `src-tauri/tauri.conf.json`) with `pnpm tauri android build --apk --target aarch64` and install it with `adb install`. Import a book and read a few pages.
+3. Bump the version to N+1 and build again with the same keystore. Copy that APK to a folder named `BookShelf_v<N+1>_android.apk`, run `python -m http.server 8765` there and expose it over HTTPS (for example `cloudflared tunnel --url http://localhost:8765`). Android blocks plain HTTP in release builds.
+4. Rebuild version N with `VITE_BOOKSHELF_TEST_RELEASE` set to a fake release payload, then reinstall it. The variable is read at build time and replaces the GitHub API response; leave it unset for real releases.
+
+   ```json
+   {"tag_name":"v<N+1>","html_url":"https://github.com/Moazislam/Bookshelf/releases/tag/v<N+1>","body":"Test","assets":[{"name":"BookShelf_v<N+1>_android.apk","browser_download_url":"https://<tunnel-host>/BookShelf_v<N+1>_android.apk","digest":"sha256:<output of sha256sum>"}]}
+   ```
+
+5. Open **Settings → Updates**, check for updates, and choose **Install update**. Allow the install permission when asked, then confirm Android's installer. After it restarts, the version is N+1 and the book and reading position are still there.
 
 ## Android
 

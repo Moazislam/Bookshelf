@@ -2,7 +2,7 @@
  * Typed wrappers for every Rust command. Components never call `invoke` directly.
  */
 import { invoke, convertFileSrc } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
+import { emit, listen } from "@tauri-apps/api/event";
 import type {
   Bookmark,
   Collection,
@@ -52,6 +52,39 @@ interface OcrModelProgress {
   pack: string;
   received: number;
   total: number;
+}
+
+export interface AndroidAppInfo {
+  /** A debug-signed build cannot be replaced by the release APK. */
+  debuggable: boolean;
+  /** Whether Android already lets BookShelf start the package installer. */
+  canInstall: boolean;
+}
+
+export interface AndroidApkDownload {
+  url: string;
+  sha256: string;
+  fileName: string;
+}
+
+let androidRequestId = 0;
+
+/** Native update commands reply by id, because a download outlives the ordered bridge worker. */
+async function androidCall<T>(command: string, args?: Record<string, unknown>): Promise<T> {
+  const id = ++androidRequestId;
+  let settle!: (reply: { value?: T; error?: string }) => void;
+  const response = new Promise<{ value?: T; error?: string }>((done) => { settle = done; });
+  const unlisten = await listen<{ id: number; value?: T; error?: string }>("bookshelf-android://reply", ({ payload }) => {
+    if (payload.id === id) settle(payload);
+  });
+  try {
+    await emit("bookshelf-android://request", { command, id, args });
+    const reply = await response;
+    if (reply.error !== undefined) throw new Error(reply.error);
+    return reply.value as T;
+  } finally {
+    unlisten();
+  }
 }
 
 const call = <T>(cmd: string, args?: Record<string, unknown>) => invoke<T>(cmd, args);
@@ -173,6 +206,15 @@ export const api = {
   searchInDocument: (documentId: string, query: string) => call<ContentHit[]>("search_in_document", { documentId, query }),
   getStats: (days = 30) => call<Stats>("get_stats", { days }),
   readingHistory: (limit = 300, before?: number) => call<HistoryEntry[]>("reading_history", { limit, before: before ?? null }),
+
+  // Android in-app updates (Kotlin bookshelf-android plugin)
+  androidAppInfo: () => androidCall<AndroidAppInfo>("appInfo"),
+  androidDownloadApk: (args: AndroidApkDownload) => androidCall<{ path: string }>("downloadApk", { ...args }),
+  androidInstallApk: (path: string) => androidCall<void>("installApk", { path }),
+  androidListUpdates: async () => (await androidCall<{ files: string[] }>("listUpdates")).files,
+  androidDeleteUpdates: (files: string[]) => androidCall<void>("deleteUpdates", { files }),
+  onAndroidUpdateProgress: (handler: (progress: { downloaded: number; total: number | null }) => void) =>
+    listen<{ downloaded: number; total: number | null }>("bookshelf-android://update-progress", ({ payload }) => handler(payload)),
 
   // settings & data
   getSettings: () => call<Record<string, unknown>>("get_settings"),
