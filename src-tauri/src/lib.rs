@@ -6,12 +6,18 @@ mod document_processing;
 mod error;
 mod filesystem;
 mod models;
+#[cfg(all(
+    feature = "native-ocr",
+    desktop,
+    not(all(target_os = "macos", target_arch = "x86_64"))
+))]
+mod ocr;
 mod state;
 
 #[cfg(test)]
 mod tests;
 
-use commands::{annotations, collections, documents, reading, search, settings, stats};
+use commands::{annotations, collections, documents, ocr as ocr_commands, reading, search, settings, stats};
 use database::Db;
 use state::AppState;
 use std::sync::Arc;
@@ -27,6 +33,12 @@ pub fn run() {
     let builder = builder.plugin(tauri_plugin_window_state::Builder::default().build());
     #[cfg(target_os = "android")]
     let builder = builder.plugin(android::init());
+    #[cfg(all(
+        feature = "native-ocr",
+        desktop,
+        not(all(target_os = "macos", target_arch = "x86_64"))
+    ))]
+    let builder = builder.manage(state::OcrState::default());
 
     builder
         .setup(|app| {
@@ -68,6 +80,11 @@ pub fn run() {
             documents::reveal_document,
             documents::read_text_document,
             documents::get_app_data_dir,
+            ocr_commands::ocr_status,
+            ocr_commands::ocr_download_models,
+            ocr_commands::ocr_delete_models,
+            ocr_commands::ocr_recognise_image,
+            ocr_commands::ocr_recognise_cbz,
             collections::list_collections,
             collections::create_collection,
             collections::update_collection,
