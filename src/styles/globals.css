@@ -208,12 +208,15 @@
 }
 
 /* Thin, quiet scrollbars. Mouse only: touch screens keep their own fading overlay bars,
-   which styling here would replace with fixed classic ones. */
-@media (pointer: fine) {
-  * { scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
-  *::-webkit-scrollbar { width: 10px; height: 10px; }
-  *::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 10px; border: 3px solid transparent; background-clip: content-box; }
-  *::-webkit-scrollbar-track { background: transparent; }
+   which styling here would replace with fixed classic ones. In the base layer so a
+   [scrollbar-width:none] utility can still hide one. */
+@layer base {
+  @media (pointer: fine) {
+    * { scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
+    *::-webkit-scrollbar { width: 10px; height: 10px; }
+    *::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 10px; border: 3px solid transparent; background-clip: content-box; }
+    *::-webkit-scrollbar-track { background: transparent; }
+  }
 }
 
 /* Highlight colour utilities shared by all readers */
