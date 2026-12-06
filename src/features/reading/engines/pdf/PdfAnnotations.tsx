@@ -162,6 +162,7 @@ export function PdfAnnotations({ pdf, page, scale, rotation, onNavigate, onHisto
     }, { signal });
     let layer: pdfjs.AnnotationLayer | undefined;
     let popupObserver: MutationObserver | undefined;
+    let viewObserver: ResizeObserver | undefined;
     void (async () => {
       const proxy = await pdf.getPage(page);
       const data = await proxy.getAnnotations({ intent: "display" });
@@ -221,6 +222,12 @@ export function PdfAnnotations({ pdf, page, scale, rotation, onNavigate, onHisto
       if (div.querySelector(".popupAnnotation")) {
         popupObserver = new MutationObserver(() => fitPopups(div));
         popupObserver.observe(div, { subtree: true, attributeFilter: ["hidden"] });
+        // Resizing a side panel or the window at a fixed zoom does not re-render the page.
+        const scroller = div.closest(".pdf-scroll");
+        if (scroller) {
+          viewObserver = new ResizeObserver(() => fitPopups(div));
+          viewObserver.observe(scroller);
+        }
         fitPopups(div);
       }
     })().catch((error) => {
@@ -233,6 +240,7 @@ export function PdfAnnotations({ pdf, page, scale, rotation, onNavigate, onHisto
     return () => {
       controller.abort();
       popupObserver?.disconnect();
+      viewObserver?.disconnect();
       mounted.current = null;
       layer?.destroy();
     };

@@ -227,12 +227,14 @@ export function SelectionPopover() {
     }
   };
 
+  // Phones dock the bar above the reader footer (page field and progress), which the
+  // reader measures into --reader-footer-h; the footer already includes the bottom safe area.
   return (
     <div
       ref={ref}
       data-reader-annotation=""
       style={phone ? undefined : style}
-      className="fixed z-50 flex items-center gap-1 rounded-xl border border-border bg-surface p-1.5 shadow-lg max-md:inset-x-2 max-md:bottom-[calc(env(safe-area-inset-bottom,0px)+0.5rem)] max-md:mx-auto max-md:w-fit max-md:max-w-[calc(100%-1rem)] max-md:flex-wrap max-md:justify-center max-md:motion-safe:animate-scale-in md:animate-scale-in"
+      className="fixed z-50 flex items-center gap-1 rounded-xl border border-border bg-surface p-1.5 shadow-lg max-md:inset-x-2 max-md:bottom-[calc(max(env(safe-area-inset-bottom,0px),var(--reader-footer-h,0px))+0.5rem)] max-md:mx-auto max-md:w-fit max-md:max-w-[calc(100%-1rem)] max-md:flex-wrap max-md:justify-center max-md:motion-safe:animate-scale-in md:animate-scale-in"
       onMouseDown={(e) => e.preventDefault()}
     >
       {doc.format === "cbz" || doc.format === "pptx" ? null : <ColorDots onPick={(c) => create(c)} />}
@@ -285,7 +287,9 @@ export function HighlightPopover({ onAddNote }: { onAddNote: (highlightId: strin
     set({ activeHighlight: null });
   };
   useBackHandler(Boolean(active && h), dismiss, BackPriority.selection);
-  if (!active || !h) return null;
+  // Phones keep the Sheet mounted while it closes: it shows its cached contents during the
+  // exit (including a swipe-down release), so the same root element is returned below.
+  if (!active || !h) return phone ? <Sheet open={false} title="Highlight" onOpenChange={() => {}}>{null}</Sheet> : null;
 
   const remove = async () => {
     try {

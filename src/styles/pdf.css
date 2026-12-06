@@ -135,13 +135,19 @@
   contain: strict;
   pointer-events: none;
 }
+/* Popups are sized against the PDF viewport (--pdf-view-*, set on .pdf-scroll), which can be
+   much narrower than the window when side panels are open. --popup-w/-h are screen-space limits. */
+.annotationLayer {
+  --popup-w: min(calc(var(--pdf-view-w, 100vw) * 0.7), 24rem);
+  --popup-h: min(calc(var(--pdf-view-h, 100dvh) * 0.5), 24rem);
+}
 .annotationLayer .popupAnnotation {
   width: max-content;
-  max-width: min(70vw, 24rem);
+  max-width: var(--popup-w);
   height: auto;
 }
 .annotationLayer .popup {
-  max-height: min(50dvh, 24rem);
+  max-height: var(--popup-h);
   overflow: auto;
   padding: 0.5rem 0.625rem;
   background: #ffff99;
@@ -154,7 +160,9 @@
   user-select: text;
 }
 .annotationLayer .popupAnnotation.focused .popup { outline-width: 2px; }
-.annotationLayer:is([data-main-rotation="90"], [data-main-rotation="270"]) .popupAnnotation:not(.norotate) .popup { max-height: min(65vw, 24rem); }
+/* A popup that turns with a quarter-rotated page swaps its screen axes. */
+.annotationLayer:is([data-main-rotation="90"], [data-main-rotation="270"]) .popupAnnotation:not(.norotate) { max-width: var(--popup-h); }
+.annotationLayer:is([data-main-rotation="90"], [data-main-rotation="270"]) .popupAnnotation:not(.norotate) .popup { max-height: var(--popup-w); }
 .annotationLayer .popup .title { font-weight: 700; }
 .annotationLayer .popupContent { white-space: pre-wrap; }
 .annotationLayer[data-main-rotation="90"] .norotate { transform: rotate(270deg); }

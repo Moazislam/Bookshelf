@@ -1,10 +1,11 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { BookmarkPlus, ChevronDown, Pencil, Plus, ScanText, Search, StickyNote, Trash, X } from "lucide-react";
 import { toast } from "sonner";
 import { api, errorMessage } from "@/services/api";
 import { needsOcr, useOcr } from "@/services/ocr";
 import { useReader, HIGHLIGHT_COLORS, isCustomColor, swatchOf, type TocItem } from "./store";
 import { jumpToHighlight } from "./AnnotationPopovers";
+import { fitPanelWidths, maxPanelWidth, PANEL_MIN } from "./readerLayout";
 import { PdfThumbnails } from "./engines/PdfEngine";
 import { ComicThumbnails } from "./engines/ComicEngine";
 import { Button, EmptyState, Input, Progress, Spinner } from "@/components/ui";
@@ -24,9 +25,55 @@ const PptxThumbnails = lazy(() => import("./engines/pptx/PptxThumbnails"));
 // Resizable side panel
 // ---------------------------------------------------------------------------
 
-type SidePanelProps = { side: "left" | "right"; open: boolean; onClose: () => void; children: React.ReactNode; storageKey: string };
+type PanelSide = "left" | "right";
+type PanelWidth = { width: number; maxWidth: number; onResize: (width: number, done: boolean) => void };
+type SidePanelProps = { side: PanelSide; open: boolean; onClose: () => void; children: React.ReactNode } & PanelWidth;
 
 const panelTitles = { left: "Navigate document", right: "Document details" };
+const widthKeys = { left: "bookshelf.reader.leftWidth", right: "bookshelf.reader.rightWidth" };
+const defaultWidths = { left: 280, right: 340 };
+
+function storedWidth(side: PanelSide) {
+  try {
+    return Number(localStorage.getItem(widthKeys[side])) || defaultWidths[side];
+  } catch {
+    return defaultWidths[side];
+  }
+}
+
+/**
+ * Desktop panel widths, budgeted together against the reader row so the book keeps its
+ * minimum width. The remembered widths stay untouched: they come back when the window grows.
+ */
+export function useSidePanelWidths(leftOpen: boolean, rightOpen: boolean) {
+  const [requested, setRequested] = useState(() => ({ left: storedWidth("left"), right: storedWidth("right") }));
+  const [available, setAvailable] = useState(Infinity);
+  const rowRef = useCallback((row: HTMLDivElement | null) => {
+    if (!row) return;
+    // Measure before the first paint, then follow window and layout changes.
+    setAvailable(row.clientWidth);
+    const observer = new ResizeObserver(() => setAvailable(row.clientWidth));
+    observer.observe(row);
+    return () => observer.disconnect();
+  }, []);
+  // A closing panel keeps the width it had while open for its exit animation.
+  const left = fitPanelWidths(available, requested.left, rightOpen ? requested.right : 0).left;
+  const right = fitPanelWidths(available, leftOpen ? requested.left : 0, requested.right).right;
+  const panel = (side: PanelSide, width: number, other: number): PanelWidth => ({
+    width,
+    maxWidth: maxPanelWidth(available, other),
+    onResize: (next, done) => {
+      setRequested((current) => ({ ...current, [side]: next }));
+      if (!done) return;
+      try {
+        localStorage.setItem(widthKeys[side], String(next));
+      } catch {
+        /* ignore */
+      }
+    },
+  });
+  return { rowRef, left: panel("left", left, rightOpen ? right : 0), right: panel("right", right, leftOpen ? left : 0) };
+}
 
 export function SidePanel(props: SidePanelProps) {
   const phone = usePhoneLayout();
@@ -45,38 +92,23 @@ export function SidePanel(props: SidePanelProps) {
   );
 }
 
-function DesktopSidePanel({ side, open, onClose, children, storageKey }: SidePanelProps) {
-  const [width, setWidth] = useState(() => {
-    try {
-      return Number(localStorage.getItem(storageKey)) || (side === "left" ? 280 : 340);
-    } catch {
-      return side === "left" ? 280 : 340;
-    }
-  });
+function DesktopSidePanel({ side, open, onClose, children, width, maxWidth, onResize }: SidePanelProps) {
   const [present, setPresent] = useState(open);
   if (open && !present) setPresent(true);
-  const dragging = useRef(false);
   useBackHandler(open, onClose, BackPriority.readerPanel);
   const onPointerDown = (e: React.PointerEvent) => {
-    dragging.current = true;
     (e.target as HTMLElement).setPointerCapture(e.pointerId);
     const startX = e.clientX, startW = width;
+    let last = width;
     const move = (ev: PointerEvent) => {
       const d = side === "left" ? ev.clientX - startX : startX - ev.clientX;
-      setWidth(Math.min(560, Math.max(220, startW + d)));
+      last = Math.min(maxWidth, Math.max(PANEL_MIN, startW + d));
+      onResize(last, false);
     };
     const up = () => {
-      dragging.current = false;
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
-      setWidth((w) => {
-        try {
-          localStorage.setItem(storageKey, String(w));
-        } catch {
-          /* ignore */
-        }
-        return w;
-      });
+      onResize(last, true);
     };
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
@@ -133,7 +165,8 @@ function PanelTabs<T extends string>({ value, onChange, tabs }: { value: T; onCh
 
   return (
     <div className="shrink-0 overflow-x-auto border-b border-border [scrollbar-width:none]">
-      <div ref={row} className="relative inline-flex min-w-full items-center gap-0.5 px-1.5 pt-2 align-top">
+      {/* pb-1 and px-1.5: the scroller clips the 4px focus outline of the tabs at its edges. */}
+      <div ref={row} className="relative inline-flex min-w-full items-center gap-0.5 px-1.5 pb-1 pt-2 align-top">
         {tabs.map((t) => (
           <button
             key={t.value}
@@ -405,10 +438,11 @@ function HighlightsTab() {
   }
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex items-center gap-1.5 px-3 py-2.5">
-        <button onClick={() => setFilter("all")} className={cn("h-6 rounded-full px-2.5 text-[12px] font-medium", filter === "all" ? "bg-fg text-bg" : "text-muted hover:bg-bg-subtle")}>All</button>
+      {/* Many custom colours wrap onto more rows; the gaps leave room for the ring and focus outline. */}
+      <div className="flex flex-wrap items-center gap-1.5 px-3 py-2.5">
+        <button onClick={() => setFilter("all")} className={cn("h-6 shrink-0 rounded-full px-2.5 text-[12px] font-medium", filter === "all" ? "bg-fg text-bg" : "text-muted hover:bg-bg-subtle")}>All</button>
         {[...HIGHLIGHT_COLORS, ...new Set(highlights.map((h) => h.color).filter(isCustomColor))].map((c) => (
-          <button key={c} onClick={() => setFilter(c)} aria-label={`Show ${c}`} className={cn("size-5 rounded-full border-2 border-sidebar", filter === c && "ring-2 ring-fg/40")} style={{ background: swatchOf(c) }} />
+          <button key={c} onClick={() => setFilter(c)} aria-label={`Show ${c}`} className={cn("size-5 shrink-0 rounded-full border-2 border-sidebar", filter === c && "ring-2 ring-fg/40")} style={{ background: swatchOf(c) }} />
         ))}
       </div>
       {shown.length === 0 ? (

@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { observeElementOffset, useVirtualizer } from "@tanstack/react-virtual";
 import { openPdf, type PDFDocumentProxy } from "@/services/pdf";
 import { isMobile } from "@/services/api";
@@ -818,28 +818,32 @@ export function PdfEngine({ doc, initial, presenting = false }: { doc: Document;
   });
   return (
     <div className="relative flex h-full flex-col">
-      <div
-        ref={scrollRef}
-        className={cn("pdf-scroll min-h-0 flex-1", presenting ? "select-none overflow-hidden bg-black [&_.textLayer]:pointer-events-none" : "overflow-auto bg-bg-subtle")}
-        style={presenting ? { touchAction: "pan-y", scrollbarGutter: "auto" } : undefined}
-        onMouseUp={onMouseUp}
-        onClick={presenting ? (e) => {
-          if (!(e.target as Element).closest(ANNOTATION_ACTIONS) && window.getSelection()?.isCollapsed !== false) turn(1);
-        } : undefined}
-      >
-        <div ref={stageRef} className="pdf-scroll-stage">
-          <div ref={contentRef} className="relative" style={{ width: contentWidth, height }}>
-            {layout === "continuous" ? [...rows.values()].sort((a, b) => a.index - b.index).flatMap((item) => renderRow(item.index, item.start)) : renderRow(singleRow, singleTop)}
+      {/* The zoom HUD is anchored to the scroll viewport, so it stays below the Find row. */}
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        <div
+          ref={scrollRef}
+          className={cn("pdf-scroll min-h-0 flex-1", presenting ? "select-none overflow-hidden bg-black [&_.textLayer]:pointer-events-none" : "overflow-auto bg-bg-subtle")}
+          // --pdf-view-*: native PDF comment popups size themselves against this viewport.
+          style={{ ...(box.w > 0 && { "--pdf-view-w": `${box.w}px`, "--pdf-view-h": `${box.h}px` }), ...(presenting && { touchAction: "pan-y", scrollbarGutter: "auto" }) } as CSSProperties}
+          onMouseUp={onMouseUp}
+          onClick={presenting ? (e) => {
+            if (!(e.target as Element).closest(ANNOTATION_ACTIONS) && window.getSelection()?.isCollapsed !== false) turn(1);
+          } : undefined}
+        >
+          <div ref={stageRef} className="pdf-scroll-stage">
+            <div ref={contentRef} className="relative" style={{ width: contentWidth, height }}>
+              {layout === "continuous" ? [...rows.values()].sort((a, b) => a.index - b.index).flatMap((item) => renderRow(item.index, item.start)) : renderRow(singleRow, singleTop)}
+            </div>
           </div>
+        </div>
+        <div
+          aria-hidden="true"
+          className={cn("pdf-zoom-hud pointer-events-none absolute left-1/2 top-4 z-10 -translate-x-1/2 rounded-full bg-surface px-3 py-1.5 text-[12px] font-medium tabular-nums shadow-md", hud === null || presenting ? "opacity-0" : "opacity-100")}
+        >
+          {hud ?? percent}%
         </div>
       </div>
       {!presenting && <PdfFindBar find={find} />}
-      <div
-        aria-hidden="true"
-        className={cn("pdf-zoom-hud pointer-events-none absolute left-1/2 top-4 z-10 -translate-x-1/2 rounded-full bg-surface px-3 py-1.5 text-[12px] font-medium tabular-nums shadow-md", hud === null || presenting ? "opacity-0" : "opacity-100")}
-      >
-        {hud ?? percent}%
-      </div>
     </div>
   );
 }
