@@ -4,14 +4,16 @@
 //!   bookfile://localhost/doc/<id>          whole document (supports Range)
 //!   bookfile://localhost/cbz/<id>/<index>  a single comic page image
 //!   bookfile://localhost/cover/<id>        cached cover thumbnail
+//!   bookfile://localhost/model/<pack>/<file>  a downloaded translation model file
 //!
 //! (On Windows the webview sees these as http://bookfile.localhost/...)
 
 use crate::document_processing::{Format, cbz, cover::image_mime};
+use crate::languages;
 use crate::state::AppState;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use tauri::http::{Request, Response, StatusCode, header};
 
 type Resp = Response<Vec<u8>>;
@@ -26,6 +28,7 @@ pub fn handle(state: &AppState, request: &Request<Vec<u8>>) -> Resp {
         ["doc", id] => serve_document(state, id, request),
         ["cbz", id, index] => serve_cbz_page(state, id, index),
         ["cover", id] => serve_cover(state, id),
+        ["model", pack, file] => serve_model(state, pack, file),
         _ => Err((StatusCode::NOT_FOUND, "Unknown resource".to_string())),
     };
     result.unwrap_or_else(|(code, msg)| {
@@ -146,9 +149,76 @@ fn serve_cover(state: &AppState, id: &str) -> Result<Resp, (StatusCode, String)>
         .unwrap())
 }
 
+/// The path of a language pack file, only for pack and file ids listed in `languages::PACKS`.
+/// The path is built from the table's own strings, never from the request.
+fn model_path(data_dir: &Path, pack: &str, file: &str) -> Option<PathBuf> {
+    let pack = languages::pack(pack)?;
+    let file = pack.files.iter().find(|candidate| candidate.id == file)?;
+    Some(data_dir.join("lang-models").join(pack.id).join(file.id))
+}
+
+fn serve_model(state: &AppState, pack: &str, file: &str) -> Result<Resp, (StatusCode, String)> {
+    let path = model_path(&state.data_dir, pack, file).ok_or((StatusCode::NOT_FOUND, "Unknown model file".to_string()))?;
+    let bytes = std::fs::read(&path).map_err(|_| (StatusCode::NOT_FOUND, "Language pack not installed".to_string()))?;
+    Ok(base(StatusCode::OK)
+        .header(header::CONTENT_TYPE, "application/octet-stream")
+        .header(header::CONTENT_LENGTH, bytes.len())
+        // ~30 MB files that the translation worker keeps in memory: no second copy in the webview cache.
+        .header(header::CACHE_CONTROL, "no-store")
+        .body(bytes)
+        .unwrap())
+}
+
 #[cfg(test)]
 mod tests {
-    use super::parse_range;
+    use super::{model_path, parse_range};
+    use std::path::Path;
+
+    #[test]
+    fn model_route_serves_only_listed_files() {
+        let data = Path::new("data");
+        assert_eq!(
+            model_path(data, "en-de", "vocab.deen.spm"),
+            Some(data.join("lang-models").join("en-de").join("vocab.deen.spm"))
+        );
+        for (pack, file) in [
+            ("en-de", "vocab.enfr.spm"), // a file of another pack
+            ("en-es", "vocab.enes.spm"), // an unknown pack
+            ("..", "vocab.deen.spm"),
+            ("en-de", ".."),
+            ("en-de", "../en-fr/vocab.enfr.spm"),
+            ("en-de", "..%2F..%2Fbookshelf.db"),
+            ("%2e%2e", "vocab.deen.spm"),
+            ("en-de", "%2e%2e%2fvocab.deen.spm"),
+            ("en-de", "vocab.deen.spm%00"),
+            ("EN-DE", "vocab.deen.spm"),
+            ("en-de", ""),
+        ] {
+            assert_eq!(model_path(data, pack, file), None, "{pack}/{file}");
+        }
+    }
+
+    #[test]
+    fn model_route_rejects_traversal_in_the_uri() {
+        // `handle` splits the raw (still percent-encoded) path on '/', so traversal either
+        // changes the number of segments or reaches `model_path` as an unlisted name.
+        for uri in [
+            "bookfile://localhost/model/en-de/../../bookshelf.db",
+            "bookfile://localhost/model/en-de/..%2F..%2Fbookshelf.db",
+            "bookfile://localhost/model/%2E%2E/vocab.deen.spm",
+            "http://bookfile.localhost/model/en-de/vocab.deen.spm/..",
+            "http://bookfile.localhost/model/en-de/%2e%2e%5cbookshelf.db",
+        ] {
+            let uri: tauri::http::Uri = uri.parse().unwrap();
+            let parts: Vec<&str> = uri.path().trim_start_matches('/').split('/').collect();
+            let resolved = match parts.as_slice() {
+                ["model", pack, file] => model_path(Path::new("data"), pack, file),
+                _ => None,
+            };
+            assert_eq!(resolved, None, "{uri}");
+        }
+    }
+
     #[test]
     fn ranges() {
         assert_eq!(parse_range("bytes=0-99", 1000), Some((0, 99)));

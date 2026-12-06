@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
-import { BookOpenText, Copy, MessageSquare, StickyNote, Trash } from "lucide-react";
+import { BookOpenText, Copy, Languages, MessageSquare, StickyNote, Trash } from "lucide-react";
+import { openTranslate } from "@/features/translate/TranslateCard";
 import { toast } from "sonner";
 import { api, errorMessage } from "@/services/api";
 import { androidHaptic } from "@/services/androidSystem";
@@ -252,6 +253,22 @@ export function SelectionPopover() {
         <Tooltip content="Define" side="top">
           <Button variant="ghost" size="icon-sm" onClick={() => useDefine.getState().open({ word, rect: selection.rect })} aria-label="Define">
             <BookOpenText />
+          </Button>
+        </Tooltip>
+      )}
+      {doc.format === "cbz" || doc.format === "pptx" ? null : (
+        <Tooltip content="Translate" side="top">
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Translate"
+            onClick={() => {
+              openTranslate({ text: selection.text, rect: selection.rect, docId: doc.id, language: doc.language });
+              if (phone) dismiss();
+              else set({ selection: null });
+            }}
+          >
+            <Languages />
           </Button>
         </Tooltip>
       )}

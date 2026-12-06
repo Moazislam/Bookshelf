@@ -32,6 +32,7 @@ import { LeftPanel, RightPanel, SidePanel, useSidePanelWidths, type LeftTab, typ
 import { HighlightMotion, HighlightPopover, SelectionPopover } from "@/features/reading/AnnotationPopovers";
 import { DefineHost } from "@/features/dictionary/DefineCard";
 import { ChapterProgressTicks, PageScrubber } from "@/features/reading/PageScrubber";
+import { TranslateCard } from "@/features/translate/TranslateCard";
 import { PdfEngine, type ZoomMode } from "@/features/reading/engines/PdfEngine";
 import { PdfDisplayControls, PdfHistoryControls, PdfPageBox } from "@/features/reading/engines/pdf/PdfReaderControls";
 import { EpubEngine } from "@/features/reading/engines/EpubEngine";
@@ -906,6 +907,7 @@ function ReaderContent() {
         <Tooltip content="Overall progress" side="top"><span>{Math.round(progress * 100)}%</span></Tooltip>
       </footer>
 
+      {!presenting && <TranslateCard />}
       {!presenting && <SelectionPopover />}
       {!presenting && <DefineHost />}
       {!presenting && <HighlightPopover onAddNote={addNoteForHighlight} />}
