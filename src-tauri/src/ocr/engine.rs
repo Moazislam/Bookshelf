@@ -36,24 +36,49 @@ pub(crate) fn recognition_packs(langs: &[String]) -> AppResult<Vec<&'static str>
     Ok(packs)
 }
 
-pub(crate) fn cpu_supported() -> bool {
+/// Why enhanced recognition cannot run here, or `None` when it can. Checked before any ONNX
+/// Runtime call, because ort panics (and the release build aborts) instead of returning an error.
+pub(crate) fn unsupported_reason() -> Option<String> {
     // The prebuilt ONNX Runtime can fault on older x86_64 CPUs before returning an error.
     #[cfg(target_arch = "x86_64")]
-    return std::is_x86_feature_detected!("avx2");
-    #[cfg(not(target_arch = "x86_64"))]
-    true
+    if !std::is_x86_feature_detected!("avx2") {
+        return Some("Enhanced text recognition requires AVX2 on this CPU".into());
+    }
+    #[cfg(target_os = "android")]
+    if let Err(err) = load_onnx_runtime() {
+        return Some(err.clone());
+    }
+    None
+}
+
+/// Android uses ort's `load-dynamic`: `libonnxruntime.so` from the onnxruntime-android AAR is
+/// packaged next to libbookshelf_lib.so, and the app's linker namespace resolves the bare name
+/// there (also when the libraries stay inside the APK). Loading it explicitly turns a missing or
+/// too old library into an error; otherwise ort's first call would panic. The result is kept,
+/// because a library that failed to load will not load later in the same process either.
+#[cfg(target_os = "android")]
+fn load_onnx_runtime() -> Result<(), &'static String> {
+    static LOADED: std::sync::OnceLock<Result<(), String>> = std::sync::OnceLock::new();
+    LOADED
+        .get_or_init(|| {
+            ort::init_from("libonnxruntime.so")
+                .map(drop)
+                .map_err(|err| format!("Could not load ONNX Runtime: {err}"))
+        })
+        .as_ref()
+        .map(|_| ())
 }
 
 impl Engine {
     pub(crate) fn new(dir: &Path, packs: &[&'static str]) -> AppResult<Self> {
-        if !cpu_supported() {
-            return Err(AppError::Other(
-                "Enhanced text recognition requires AVX2 on this CPU".into(),
-            ));
+        if let Some(reason) = unsupported_reason() {
+            return Err(AppError::Other(reason));
         }
         let mut recognisers = Vec::with_capacity(packs.len());
-        // Limit each session's pool so a background OCR job leaves CPU for the reader.
-        let threads = std::thread::available_parallelism().map_or(1, |n| n.get().min(4));
+        // Limit each session's pool so a background OCR job leaves CPU for the reader. Phones get
+        // 2: past that, little cores and thermal throttling add heat and UI jank, not speed.
+        let max_threads = if cfg!(target_os = "android") { 2 } else { 4 };
+        let threads = std::thread::available_parallelism().map_or(1, |n| n.get().min(max_threads));
         for id in packs {
             let pack = PACKS
                 .iter()

@@ -14,7 +14,7 @@ tauri-build = { version = "2", features = [] }
 
 [features]
 default = ["native-ocr"]
-native-ocr = ["dep:oar-ocr", "dep:sha2", "dep:ureq", "dep:unicode-bidi"]
+native-ocr = ["dep:oar-ocr", "dep:ort", "dep:sha2", "dep:ureq", "dep:unicode-bidi"]
 
 [dependencies]
 tauri = { version = "2", features = [] }
@@ -45,6 +45,18 @@ tauri-plugin-process = "2.4.0"
 # ort's default ONNX Runtime distribution has no Intel macOS build.
 [target.'cfg(not(any(target_os = "android", target_os = "ios", all(target_os = "macos", target_arch = "x86_64"))))'.dependencies]
 oar-ocr = { version = "0.11.2", optional = true }
+sha2 = { version = "0.10", optional = true }
+ureq = { version = "3", default-features = false, features = ["rustls"], optional = true }
+unicode-bidi = { version = "0.3", optional = true }
+
+# Android (arm64 phones, x86_64 emulators): oar-ocr on Microsoft's prebuilt libonnxruntime.so from
+# the onnxruntime-android AAR (see gen/android/app/build.gradle.kts), opened at run time. The direct
+# `ort` dependency turns on `load-dynamic` (Cargo unifies it into oar-ocr's copy) and lets
+# ocr/engine.rs open the library itself. `load-dynamic` skips ort's binary download, so oar-ocr's
+# `download-binaries` default is left off.
+[target.'cfg(target_os = "android")'.dependencies]
+oar-ocr = { version = "0.11.2", default-features = false, features = ["simd"], optional = true }
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic"], optional = true }
 sha2 = { version = "0.10", optional = true }
 ureq = { version = "3", default-features = false, features = ["rustls"], optional = true }
 unicode-bidi = { version = "0.3", optional = true }

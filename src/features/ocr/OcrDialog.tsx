@@ -76,8 +76,10 @@ function OcrSetup({ docId, pages }: { docId: string; pages: number }) {
   const downloadProgress = modelDownload ? modelDownload.received / modelDownload.total : 0;
   const engine = ocrEngineFor(langs, preference, modelStatus);
   const ready = engine === "paddle" ? langs : langs.filter((l) => installed.has(l));
-  // Rounded from the desktop benchmark of full pages rendered at 2,000 px wide.
-  const perPage = engine === "paddle" ? 5 : isMobile() ? 6 : 10;
+  // Seconds per page. Desktop values are rounded from a benchmark of full pages rendered at
+  // 2,000 px wide. Mobile PaddleOCR runs on 2 threads; its value is scaled from that benchmark
+  // and still needs confirming on a mid-range phone.
+  const perPage = engine === "paddle" ? (isMobile() ? 8 : 5) : isMobile() ? 6 : 10;
 
   const download = async () => {
     try {
@@ -116,6 +118,7 @@ function OcrSetup({ docId, pages }: { docId: string; pages: number }) {
           <div className="text-[13px] font-medium">Enhanced text recognition</div>
           <p className="mt-0.5 text-[12px] text-muted">
             Faster and more accurate. Downloads once (≈ {formatBytes(downloadSize)}), then works offline.
+            {isMobile() && (onMobileData() ? " You're on mobile data: Wi-Fi recommended." : " Wi-Fi recommended.")}
           </p>
           {modelDownload && (
             <div className="mt-2">
@@ -261,6 +264,11 @@ export function LanguagePicker({ selected, onChange }: { selected?: string[]; on
       })}
     </div>
   );
+}
+
+/** Android's WebView reports the network type; elsewhere it is unknown and this returns false. */
+function onMobileData() {
+  return (navigator as Navigator & { connection?: { type?: string } }).connection?.type === "cellular";
 }
 
 function estimate(seconds: number) {

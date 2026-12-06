@@ -1,8 +1,8 @@
 /**
  * OCR for scanned books: PDFs whose pages are only images, and comics (CBZ).
- * Desktop recognition uses PaddleOCR when the selected language packs are
- * installed. Tesseract runs in a web worker on mobile and as the fallback.
- * Both engines work offline once their models are installed.
+ * Desktop and Android recognition use PaddleOCR when the selected language
+ * packs are installed. Tesseract runs in a web worker as the fallback (and on
+ * iOS). Both engines work offline once their models are installed.
  * The recognised text goes into the normal full-text index, one chunk per page,
  * so library search and "find in document" work like for any other PDF.
  *
@@ -13,7 +13,7 @@
 import { toast } from "sonner";
 import { create } from "zustand";
 import type { Worker as OcrWorker } from "tesseract.js";
-import { api, errorMessage, fileUrl, isMobile, isTauri, type OcrModelPack, type OcrPage, type OcrStatus } from "@/services/api";
+import { api, errorMessage, fileUrl, isTauri, type OcrModelPack, type OcrPage, type OcrStatus } from "@/services/api";
 import { BUILT_IN, CACHE_PATH, isInstalled, languageName, paddlePacksFor } from "@/services/ocrLanguages";
 import { openPdf } from "@/services/pdf";
 import { useLibrary } from "@/stores/library";
@@ -95,10 +95,19 @@ export const defaultOcrLanguages = () => {
   return Array.isArray(v) && v.length ? v : [BUILT_IN];
 };
 
+let unsupportedLogged = false;
+
 export async function refreshOcrModelStatus() {
-  if (!isTauri() || isMobile()) return null;
+  if (!isTauri()) return null;
   try {
     const status = await api.ocrStatus();
+    // Builds without PaddleOCR (or a phone where ONNX Runtime would not load) explain why.
+    // Tesseract takes over silently, so the reason only goes to the log, once.
+    const reason = (status as OcrStatus & { reason?: string }).reason;
+    if (!status.supported && reason && !unsupportedLogged) {
+      unsupportedLogged = true;
+      console.warn("Enhanced OCR unavailable; using Tesseract:", reason);
+    }
     useOcr.setState({ modelStatus: status });
     return status;
   } catch (e) {
@@ -109,7 +118,7 @@ export async function refreshOcrModelStatus() {
 }
 
 export function ocrEngineFor(langs: string[], preference: Settings["ocr.engine"], status: OcrStatus | null): OcrEngine {
-  if (preference === "tesseract" || isMobile() || !status?.supported) return "tesseract";
+  if (preference === "tesseract" || !status?.supported) return "tesseract";
   const packs = paddlePacksFor(langs);
   return packs?.every((id) => status.installedPacks.includes(id)) ? "paddle" : "tesseract";
 }

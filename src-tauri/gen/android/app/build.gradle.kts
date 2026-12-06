@@ -7,6 +7,23 @@ plugins {
     id("rust")
 }
 
+// PaddleOCR's runtime (src-tauri/src/ocr/engine.rs opens it from Rust). Only libonnxruntime.so is
+// taken from Microsoft's AAR: as an `implementation` dependency it would also bring its Java
+// binding and a telemetry ContentProvider that starts with the app. Keep the version's C API at or
+// below the one the `ort` crate in Cargo.lock targets (ort 2.0.0-rc.15: ONNX Runtime 1.31).
+val onnxRuntime: Configuration by configurations.creating
+dependencies {
+    onnxRuntime("com.microsoft.onnxruntime:onnxruntime-android:1.31.1@aar")
+}
+val onnxRuntimeLibs = layout.buildDirectory.dir("onnxruntime")
+val extractOnnxRuntime = tasks.register<Sync>("extractOnnxRuntime") {
+    from(zipTree(onnxRuntime.singleFile)) { include("jni/*/libonnxruntime.so") }
+    into(onnxRuntimeLibs)
+}
+tasks.matching { it.name.startsWith("merge") && it.name.endsWith("JniLibFolders") }.configureEach {
+    dependsOn(extractOnnxRuntime)
+}
+
 val tauriProperties = Properties().apply {
     val propFile = file("tauri.properties")
     if (propFile.exists()) {
@@ -57,6 +74,12 @@ android {
     buildFeatures {
         buildConfig = true
     }
+    packaging {
+        // Deflate native libraries in the APK: libonnxruntime.so is 34 MB stored but 13 MB
+        // compressed. Android extracts them once at install instead of mapping them from the APK.
+        jniLibs.useLegacyPackaging = true
+    }
+    sourceSets.getByName("main").jniLibs.srcDir(onnxRuntimeLibs.get().dir("jni").asFile)
 }
 
 kotlin {

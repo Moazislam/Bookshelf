@@ -8,7 +8,7 @@ mod filesystem;
 mod models;
 #[cfg(all(
     feature = "native-ocr",
-    desktop,
+    any(desktop, target_os = "android"),
     not(all(target_os = "macos", target_arch = "x86_64"))
 ))]
 mod ocr;
@@ -38,7 +38,7 @@ pub fn run() {
     let builder = builder.plugin(android::init());
     #[cfg(all(
         feature = "native-ocr",
-        desktop,
+        any(desktop, target_os = "android"),
         not(all(target_os = "macos", target_arch = "x86_64"))
     ))]
     let builder = builder.manage(state::OcrState::default());
