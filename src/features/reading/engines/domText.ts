@@ -1,6 +1,6 @@
 function textNodes(root: Node): Text[] {
   const out: Text[] = [];
-  const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const w = root.ownerDocument!.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   while (w.nextNode()) out.push(w.currentNode as Text);
   return out;
 }
@@ -25,7 +25,7 @@ export function wrapRange(root: HTMLElement, start: number, end: number, make: (
 }
 
 export function offsetOf(root: HTMLElement, node: Node, offset: number) {
-  const r = document.createRange();
+  const r = root.ownerDocument.createRange();
   r.setStart(root, 0);
   r.setEnd(node, offset);
   return r.toString().length;
@@ -46,6 +46,6 @@ export function markFindMatches(root: HTMLElement, findQuery: string) {
     const lower = (root.textContent ?? "").toLowerCase();
     const hits: number[] = [];
     for (let i = lower.indexOf(q); i !== -1 && hits.length < 500; i = lower.indexOf(q, i + q.length)) hits.push(i);
-    for (const i of hits.reverse()) wrapRange(root, i, i + q.length, () => Object.assign(document.createElement("mark"), { className: "bs-search" }));
+    for (const i of hits.reverse()) wrapRange(root, i, i + q.length, () => Object.assign(root.ownerDocument.createElement("mark"), { className: "bs-search" }));
   }
 }

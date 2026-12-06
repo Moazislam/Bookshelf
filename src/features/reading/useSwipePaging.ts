@@ -6,6 +6,7 @@ interface PagingOptions {
   active: boolean;
   paginated: boolean;
   epub: boolean;
+  framed?: boolean;
   pdf: boolean;
   onCenterTap: () => void;
 }
@@ -26,7 +27,7 @@ function canPanHorizontally(target: Element, host: HTMLElement) {
   return false;
 }
 
-export function useSwipePaging(surface: RefObject<HTMLElement | null>, { active, paginated, epub, pdf, onCenterTap }: PagingOptions) {
+export function useSwipePaging(surface: RefObject<HTMLElement | null>, { active, paginated, epub, framed = epub, pdf, onCenterTap }: PagingOptions) {
   const centerTap = useRef(onCenterTap);
   centerTap.current = onCenterTap;
 
@@ -125,8 +126,8 @@ export function useSwipePaging(surface: RefObject<HTMLElement | null>, { active,
     const root = new AbortController();
     listen(host, root.signal);
 
-    // EPUB sections render into same-origin sandboxed frames. Touch events stay
-    // inside the frame, and page turns can replace the frame or its document.
+    // Touch events stay inside same-origin reading frames, and the engine can
+    // replace a frame or its document as it renders new content.
     const frames = new Map<HTMLIFrameElement, { stop: () => void }>();
     const syncFrames = () => {
       for (const [frame, { stop }] of frames) {
@@ -147,7 +148,7 @@ export function useSwipePaging(surface: RefObject<HTMLElement | null>, { active,
         frames.set(frame, { stop: () => { events?.abort(); frame.removeEventListener("load", attach); } });
       }
     };
-    const observer = epub ? new MutationObserver(syncFrames) : null;
+    const observer = framed ? new MutationObserver(syncFrames) : null;
     if (observer) {
       syncFrames();
       observer.observe(host, { childList: true, subtree: true });
@@ -159,5 +160,5 @@ export function useSwipePaging(surface: RefObject<HTMLElement | null>, { active,
       observer?.disconnect();
       for (const { stop } of frames.values()) stop();
     };
-  }, [surface, active, paginated, epub, pdf]);
+  }, [surface, active, paginated, epub, framed, pdf]);
 }
