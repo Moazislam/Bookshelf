@@ -7,6 +7,7 @@ import {
   BookmarkCheck,
   ChevronLeft,
   ChevronRight,
+  Headphones,
   Maximize,
   Minimize,
   PanelLeft,
@@ -34,6 +35,8 @@ import { HighlightMotion, HighlightPopover, SelectionPopover } from "@/features/
 import { DefineHost } from "@/features/dictionary/DefineCard";
 import { ChapterProgressTicks, PageScrubber } from "@/features/reading/PageScrubber";
 import { TranslateCard } from "@/features/translate/TranslateCard";
+import { ReadAloudBar } from "@/features/readAloud/ReadAloudBar";
+import { useReadAloud } from "@/features/readAloud/useReadAloud";
 import { PdfEngine, type ZoomMode } from "@/features/reading/engines/PdfEngine";
 import { PdfDisplayControls, PdfHistoryControls, PdfPageBox } from "@/features/reading/engines/pdf/PdfReaderControls";
 import { EpubEngine } from "@/features/reading/engines/EpubEngine";
@@ -448,6 +451,10 @@ function ReaderContent() {
   const showRight = (open: boolean) => phone ? setPhonePanel(open ? "right" : null) : setRightOpen(open);
 
   const readerReady = Boolean(doc && doc.id === id && !doc.missing && !error && initial !== undefined);
+  const readAloud = useReadAloud(readerReady ? id : undefined);
+  const { open: readAloudOpen, close: closeReadAloud } = readAloud;
+  const readAloudSource = engine?.readAloud;
+  useBackHandler(readAloudOpen, closeReadAloud, BackPriority.readAloud);
   const volumePagingEnabled = readerReady && Boolean(engine) && volumeKeys && isMobile();
   const toggleImmersive = useCallback(() => {
     setPhonePanel(null);
@@ -776,7 +783,7 @@ function ReaderContent() {
     ...(palette && { "--reading-bg": palette.bg, "--reading-fg": palette.fg }),
     // Full screen reveals the toolbar over the reader: PDF Find and the scrubber move below it.
     "--reader-chrome-top": `${fullscreen && !chromeHidden ? headerHeight : 0}px`,
-    // Phones dock the selection bar above the footer (0 while the footer is hidden).
+    // Phones dock the selection bar above the bottom controls.
     "--reader-footer-h": `${footerHeight}px`,
   } as CSSProperties;
   const phoneChrome = "max-md:bg-(--reading-bg) max-md:text-(color:--reading-fg)";
@@ -793,6 +800,7 @@ function ReaderContent() {
     setLeftTab("search");
   };
   const startPresentation = () => {
+    closeReadAloud();
     setDesktopDisplay(false);
     setMenu(null);
     setPhonePanel(null);
@@ -800,6 +808,14 @@ function ReaderContent() {
     engine?.clearSelection?.();
     setPresenting(true);
   };
+  const showReadAloud = doc.format !== "cbz" && doc.format !== "pptx";
+  const startReadAloud = () => { if (readAloudSource) readAloud.start(readAloudSource); };
+  const restoreReadAloudFocus = () => {
+    const trigger = document.getElementById(phone ? "reader-controls" : "reader-read-aloud");
+    const headerVisible = !immersive && !presenting && !(fullscreen && chromeHidden);
+    (headerVisible && trigger ? trigger : surface.current)?.focus({ preventScroll: true });
+  };
+  const footerHidden = fullscreen || immersive || presenting;
 
   return (
     <div className={cn("flex h-full flex-col bg-bg", phoneChrome)} style={readingStyle} onMouseMove={(e) => fullscreen && setChromeHidden(e.clientY > 70 && !(e.target instanceof Element && e.target.closest("header, [role='search']")))}>
@@ -820,6 +836,9 @@ function ReaderContent() {
               <IconButton label="Next" onClick={() => engine?.next()}><ChevronRight /></IconButton>
               <IconButton label="Find in document" shortcut="Ctrl+F" onClick={openFind}><Search /></IconButton>
             </span>
+            {showReadAloud && (
+              <IconButton id="reader-read-aloud" label="Read aloud" active={readAloudOpen} disabled={!readAloudSource} onClick={startReadAloud}><Headphones /></IconButton>
+            )}
             <ResponsivePopover open={desktopDisplay} onOpenChange={setDesktopDisplay} title="Display settings" trigger={<Button data-tour="reader-display" variant="ghost" size="icon" aria-label="Display settings"><Type /></Button>} align="end" className="p-4">
               <TypographyPopover format={doc.format} onPresent={startPresentation} />
             </ResponsivePopover>
@@ -837,7 +856,7 @@ function ReaderContent() {
             open={menu !== null}
             onOpenChange={(open) => setMenu(open ? "actions" : null)}
             title={menu === "display" ? "Display settings" : "Reader controls"}
-            trigger={<Button data-tour="reader-controls" variant="ghost" size="icon" aria-label="Reader controls"><Ellipsis /></Button>}
+            trigger={<Button id="reader-controls" data-tour="reader-controls" variant="ghost" size="icon" aria-label="Reader controls"><Ellipsis /></Button>}
           >
             {menu === "display" ? (
               <>
@@ -848,6 +867,7 @@ function ReaderContent() {
               <>
                 <ReaderMenuRow icon={PanelLeft} onClick={() => selectMenuAction(() => { setLeftTab("contents"); showLeft(true); })}>Contents & bookmarks</ReaderMenuRow>
                 <ReaderMenuRow icon={Search} onClick={() => selectMenuAction(openFind)}>Find in document</ReaderMenuRow>
+                {readAloudSource && <ReaderMenuRow icon={Headphones} onClick={() => selectMenuAction(startReadAloud)}>Read aloud</ReaderMenuRow>}
                 <ReaderMenuRow icon={Type} onClick={() => setMenu("display")}>Display settings</ReaderMenuRow>
                 {doc.format === "pdf" && <div className="flex min-h-12 flex-wrap items-center justify-between px-3"><span className="text-sm font-medium">Zoom</span><PdfZoomControls state={pdfZoom} /></div>}
                 <ReaderMenuRow icon={PanelRight} onClick={() => selectMenuAction(() => showRight(true))}>Highlights, notes & info</ReaderMenuRow>
@@ -878,7 +898,7 @@ function ReaderContent() {
         </SidePanel>
         <main data-tour="reader-surface" className="relative min-w-0 flex-1">
           <div className="absolute inset-0 overflow-clip">
-            <div ref={surface} className="relative h-full">
+            <div ref={surface} tabIndex={-1} className="relative h-full">
               <Suspense fallback={<EngineLoading />}>
                 {doc.format === "pdf" ? (
                   <PdfEngine key={doc.id} doc={doc} initial={initial ?? null} presenting={presenting}
@@ -894,19 +914,29 @@ function ReaderContent() {
         </SidePanel>
       </div>
 
-      <footer ref={footerRef} data-reader-footer="" className={cn("flex min-h-7 shrink-0 items-center gap-3 border-t border-border bg-bg px-4 pb-safe-b text-[11px] tabular-nums text-subtle transition-opacity duration-(--motion-fast) ease-(--motion-ease)", phoneChrome, (fullscreen || immersive || presenting) && "hidden", idleChromeHidden && "pointer-events-none opacity-0")}>
-        {doc.format === "pdf" && engine && location?.page && location.total ? (
-          <PdfPageBox page={location.page} total={location.total} jump={(page) => engine.goTo(String(page))} />
-        ) : <span>{location?.page && location.total && doc.format !== "epub" ? `${location.page} / ${location.total}` : location?.label}</span>}
-        <div className="relative h-1 flex-1 overflow-hidden rounded-full bg-border/70">
-          <div className="h-full origin-left bg-accent" style={{ transform: `scaleX(${progress})` }} />
-          <ChapterProgressTicks surface={surface} />
-        </div>
-        <Tooltip content="Overall progress" side="top"><span>{Math.round(progress * 100)}%</span></Tooltip>
-      </footer>
+      <div ref={footerRef} data-reader-footer="" className="shrink-0">
+        {readAloudOpen && (
+          <ReadAloudBar
+            player={readAloud}
+            phone={phone}
+            className={cn(phoneChrome, footerHidden && "pb-[max(0.25rem,env(safe-area-inset-bottom,0px))]")}
+            returnFocus={restoreReadAloudFocus}
+          />
+        )}
+        <footer className={cn("flex min-h-7 items-center gap-3 border-t border-border bg-bg px-4 pb-safe-b text-[11px] tabular-nums text-subtle transition-opacity duration-(--motion-fast) ease-(--motion-ease)", phoneChrome, footerHidden && "hidden", idleChromeHidden && "pointer-events-none opacity-0")}>
+          {doc.format === "pdf" && engine && location?.page && location.total ? (
+            <PdfPageBox page={location.page} total={location.total} jump={(page) => engine.goTo(String(page))} />
+          ) : <span>{location?.page && location.total && doc.format !== "epub" ? `${location.page} / ${location.total}` : location?.label}</span>}
+          <div className="relative h-1 flex-1 overflow-hidden rounded-full bg-border/70">
+            <div className="h-full origin-left bg-accent" style={{ transform: `scaleX(${progress})` }} />
+            <ChapterProgressTicks surface={surface} />
+          </div>
+          <Tooltip content="Overall progress" side="top"><span>{Math.round(progress * 100)}%</span></Tooltip>
+        </footer>
+      </div>
 
       {!presenting && <TranslateCard />}
-      {!presenting && <SelectionPopover />}
+      {!presenting && <SelectionPopover onReadAloud={readAloudSource ? (selection) => readAloud.start(readAloudSource, selection) : undefined} />}
       {!presenting && <DefineHost />}
       {!presenting && <HighlightPopover onAddNote={addNoteForHighlight} />}
       {!presenting && <HighlightMotion surface={surface} />}

@@ -1,12 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
-import { BookOpenText, Copy, Languages, MessageSquare, StickyNote, Trash } from "lucide-react";
+import { BookOpenText, Copy, Headphones, Languages, MessageSquare, StickyNote, Trash } from "lucide-react";
 import { openTranslate } from "@/features/translate/TranslateCard";
 import { toast } from "sonner";
 import { api, errorMessage } from "@/services/api";
 import { androidHaptic } from "@/services/androidSystem";
 import { BackPriority, useBackHandler } from "@/hooks/useBackHandler";
 import { useReducedMotion } from "@/hooks/useReducedMotion";
-import { useReader, HIGHLIGHT_COLORS, isCustomColor, swatchOf } from "./store";
+import { useReader, HIGHLIGHT_COLORS, isCustomColor, swatchOf, type PendingSelection } from "./store";
 import { ColorWheel } from "./ColorWheel";
 import { useDefine } from "@/features/dictionary/store";
 import { singleWord } from "@/features/dictionary/language";
@@ -193,7 +193,7 @@ function ColorDots({ value, inline, action, onPick }: {
   );
 }
 
-export function SelectionPopover() {
+export function SelectionPopover({ onReadAloud }: { onReadAloud?: (selection: PendingSelection) => void }) {
   const selection = useReader((s) => s.selection);
   const doc = useReader((s) => s.doc);
   const engine = useReader((s) => s.engine);
@@ -232,8 +232,7 @@ export function SelectionPopover() {
     }
   };
 
-  // Phones dock the bar above the reader footer (page field and progress), which the
-  // reader measures into --reader-footer-h; the footer already includes the bottom safe area.
+  // Phones dock the bar above the reader's bottom controls.
   return (
     <div
       ref={ref}
@@ -269,6 +268,21 @@ export function SelectionPopover() {
             }}
           >
             <Languages />
+          </Button>
+        </Tooltip>
+      )}
+      {onReadAloud && (
+        <Tooltip content="Read aloud" side="top">
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Read selection aloud"
+            onClick={() => {
+              onReadAloud(selection);
+              dismiss();
+            }}
+          >
+            <Headphones />
           </Button>
         </Tooltip>
       )}

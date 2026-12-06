@@ -29,7 +29,7 @@ function readNativePageText(pdf: PDFDocumentProxy, page: number) {
   return pending;
 }
 
-async function readPageText(
+export async function readPageText(
   pdf: PDFDocumentProxy, page: number, readOcrLines: PdfOcrLineLoader | undefined,
   readIndexedText: PdfIndexedTextLoader | undefined, signal: AbortSignal,
 ) {

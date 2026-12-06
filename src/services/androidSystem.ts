@@ -5,12 +5,17 @@ export const isAndroidApp = () => isTauri() && /Android/i.test(navigator.userAge
 
 type Direction = "next" | "prev";
 type Haptic = "tick" | "longPress";
+type SpeechRequest =
+  | { command: "ttsVoices" }
+  | { command: "ttsSpeak"; args: { utteranceId: string; text: string; voiceId?: string; lang?: string; rate: number } }
+  | { command: "ttsStop"; args: { utteranceId: string } };
 type Request =
   | { command: "takePendingIntents"; id: number }
   | { command: "setSystemBars"; args: { statusColor: string; navColor: string; lightIcons: boolean } }
   | { command: "setImmersive" | "setKeepScreenOn" | "setVolumeKeys"; args: { on: boolean } }
   | { command: "haptic"; args: { kind: Haptic } }
-  | { command: "backgroundTask" };
+  | { command: "backgroundTask" }
+  | (SpeechRequest & { id: number });
 
 let sent = Promise.resolve();
 
@@ -52,6 +57,34 @@ export async function listenAndroidIntents(handler: () => void) {
 }
 
 let requestId = 0;
+let speechDispatch = Promise.resolve();
+
+export async function requestAndroidSpeech<T>(payload: SpeechRequest): Promise<T> {
+  const id = ++requestId;
+  type Reply = { id: number } & ({ value: T } | { error: string });
+  let settle!: (reply: Reply) => void;
+  let reject!: (error: Error) => void;
+  let unlisten: (() => void) | undefined;
+  let timeout: number | undefined;
+  const response = new Promise<Reply>((resolve, fail) => { settle = resolve; reject = fail; });
+  // Register the reply listener before dispatch and keep play/stop in caller order.
+  const dispatch = speechDispatch.then(async () => {
+    unlisten = await listen<Reply>("bookshelf-android://tts-reply", ({ payload: reply }) => {
+      if (reply.id === id) settle(reply);
+    });
+    timeout = window.setTimeout(() => reject(new Error("Android text-to-speech did not respond")), 12000);
+    await request({ ...payload, id });
+  });
+  speechDispatch = dispatch.catch(() => {});
+  try {
+    const [, reply] = await Promise.all([dispatch, response]);
+    if ("error" in reply) throw new Error(reply.error);
+    return reply.value;
+  } finally {
+    window.clearTimeout(timeout);
+    unlisten?.();
+  }
+}
 
 export async function takePendingAndroidIntents(): Promise<string[][]> {
   if (!isAndroidApp()) return [];

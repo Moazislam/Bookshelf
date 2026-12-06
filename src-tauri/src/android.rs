@@ -38,6 +38,25 @@ enum Request {
     InstallApk { id: u64, args: InstallApk },
     ListUpdates { id: u64 },
     DeleteUpdates { id: u64, args: DeleteUpdates },
+    TtsVoices { id: u64 },
+    TtsSpeak { id: u64, args: SpeechRequest },
+    TtsStop { id: u64, args: StopSpeech },
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SpeechRequest {
+    utterance_id: String,
+    text: String,
+    voice_id: Option<String>,
+    lang: Option<String>,
+    rate: f32,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct StopSpeech {
+    utterance_id: String,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -92,8 +111,26 @@ struct PendingIntents {
 #[serde(tag = "type", rename_all = "camelCase")]
 enum AndroidEvent {
     Intents,
-    VolumeKey { direction: Direction },
-    UpdateProgress { downloaded: u64, total: Option<u64> },
+    VolumeKey {
+        direction: Direction,
+    },
+    UpdateProgress {
+        downloaded: u64,
+        total: Option<u64>,
+    },
+    TtsProgress {
+        id: String,
+        status: SpeechStatus,
+        message: Option<String>,
+    },
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+enum SpeechStatus {
+    Start,
+    End,
+    Error,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -130,6 +167,17 @@ fn start_bridge<R: Runtime>(app: AppHandle<R>, handle: PluginHandle<R>) {
                     "bookshelf-android://update-progress",
                     json!({ "downloaded": downloaded, "total": total }),
                 ),
+                AndroidEvent::TtsProgress {
+                    id,
+                    status,
+                    message,
+                } => {
+                    let mut progress = json!({ "id": id, "type": status });
+                    if let Some(message) = message {
+                        progress["message"] = json!(message);
+                    }
+                    event_app.emit("bookshelf-android://tts-progress", progress)
+                }
             },
         );
 
@@ -141,9 +189,33 @@ fn start_bridge<R: Runtime>(app: AppHandle<R>, handle: PluginHandle<R>) {
         {
             log::warn!("Could not connect BookShelf Android events: {error}");
         }
+        // Speech engine initialization can wait on another Android app. Keep
+        // speech requests ordered on their own worker so reader actions stay responsive.
+        let (send_speech, speech_requests) =
+            std::sync::mpsc::channel::<(u64, &'static str, Value)>();
+        let speech_app = app.clone();
+        let speech_handle = handle.clone();
+        std::thread::spawn(move || {
+            for (id, command, args) in speech_requests {
+                reply_to_call(
+                    &speech_app,
+                    &speech_handle,
+                    "bookshelf-android://tts-reply",
+                    id,
+                    command,
+                    args,
+                );
+            }
+        });
         for request in requests {
             if let Some((id, command, args)) = update_call(&request) {
                 spawn_update_call(app.clone(), handle.clone(), id, command, args);
+                continue;
+            }
+            if let Some(call) = speech_call(&request) {
+                if send_speech.send(call).is_err() {
+                    log::warn!("BookShelf Android speech bridge has stopped");
+                }
                 continue;
             }
             if let Err(error) = handle_request(&app, &handle, request) {
@@ -175,15 +247,27 @@ fn handle_request<R: Runtime>(
         Request::SetVolumeKeys { args } => ("setVolumeKeys", json!(args)),
         Request::Haptic { args } => ("haptic", json!(args)),
         Request::BackgroundTask => ("backgroundTask", json!({})),
-        // Dispatched by `update_call` before this function runs.
+        // Handled on the bridge before this function runs.
         Request::AppInfo { .. }
         | Request::DownloadApk { .. }
         | Request::InstallApk { .. }
         | Request::ListUpdates { .. }
-        | Request::DeleteUpdates { .. } => return Ok(()),
+        | Request::DeleteUpdates { .. }
+        | Request::TtsVoices { .. }
+        | Request::TtsSpeak { .. }
+        | Request::TtsStop { .. } => return Ok(()),
     };
     handle.run_mobile_plugin::<Value>(command, args)?;
     Ok(())
+}
+
+fn speech_call(request: &Request) -> Option<(u64, &'static str, Value)> {
+    Some(match request {
+        Request::TtsVoices { id } => (*id, "ttsVoices", json!({})),
+        Request::TtsSpeak { id, args } => (*id, "ttsSpeak", json!(args)),
+        Request::TtsStop { id, args } => (*id, "ttsStop", json!(args)),
+        _ => return None,
+    })
 }
 
 fn update_call(request: &Request) -> Option<(u64, &'static str, Value)> {
@@ -205,14 +289,32 @@ fn spawn_update_call<R: Runtime>(
     args: Value,
 ) {
     std::thread::spawn(move || {
-        let reply = match handle.run_mobile_plugin::<Value>(command, args) {
-            Ok(value) => json!({ "id": id, "value": value }),
-            Err(error) => json!({ "id": id, "error": error.to_string() }),
-        };
-        if let Err(error) = app.emit("bookshelf-android://reply", reply) {
-            log::warn!("Could not deliver the Android {command} result: {error}");
-        }
+        reply_to_call(
+            &app,
+            &handle,
+            "bookshelf-android://reply",
+            id,
+            command,
+            args,
+        );
     });
+}
+
+fn reply_to_call<R: Runtime>(
+    app: &AppHandle<R>,
+    handle: &PluginHandle<R>,
+    event: &str,
+    id: u64,
+    command: &str,
+    args: Value,
+) {
+    let reply = match handle.run_mobile_plugin::<Value>(command, args) {
+        Ok(value) => json!({ "id": id, "value": value }),
+        Err(error) => json!({ "id": id, "error": error.to_string() }),
+    };
+    if let Err(error) = app.emit(event, reply) {
+        log::warn!("Could not deliver the Android {command} result: {error}");
+    }
 }
 
 #[derive(Serialize)]

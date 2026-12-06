@@ -57,6 +57,9 @@ export interface Settings {
   "reading.volumeKeys": boolean;
   /** Custom highlight colours from the colour wheel, most recent first. */
   "reading.customHighlightColors": string[];
+  "readAloud.rate": 0.75 | 1 | 1.25 | 1.5 | 2;
+  /** Voice IDs selected by primary language code. */
+  "readAloud.voices": Record<string, string>;
   "library.folder": string | null;
   "library.copyOnImport": boolean;
   "library.extractText": boolean;
@@ -130,6 +133,8 @@ export const DEFAULT_SETTINGS: Settings = {
   "reading.keepScreenOn": isMobile(),
   "reading.volumeKeys": false,
   "reading.customHighlightColors": [],
+  "readAloud.rate": 1,
+  "readAloud.voices": {},
   "library.folder": null,
   "library.copyOnImport": false,
   "library.extractText": true,
