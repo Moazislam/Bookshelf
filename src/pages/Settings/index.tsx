@@ -319,7 +319,10 @@ function LanguagesSettings() {
           {dictionaries.map((pack) => <LanguagePackRow key={pack.id} pack={pack} />)}
         </>
       )}
-      <div className="py-4 text-[12px] text-subtle">Translation models by Mozilla (Firefox Translations), MPL 2.0.</div>
+      <div className="py-4 text-[12px] text-subtle">
+        Translation models by Mozilla (Firefox Translations), MPL 2.0.
+        {dictionaries.length > 0 && " Dictionary data from Wiktionary, CC BY-SA 4.0."}
+      </div>
     </Group>
   );
 }
