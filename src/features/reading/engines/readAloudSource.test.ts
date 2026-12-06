@@ -2,7 +2,7 @@
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
-import { createDomReadAloudPage, useReadAloudHighlight, waitForReadAloudElement } from "./readAloudSource";
+import { createDomReadAloudPage, revealReadAloudRange, useReadAloudHighlight, waitForReadAloudElement } from "./readAloudSource";
 
 afterEach(() => {
   document.body.replaceChildren();
@@ -164,4 +164,38 @@ it("waits for EPUB navigation even when the target section is already mounted", 
   expect(settled).not.toHaveBeenCalled();
   finish();
   await expect(waiting).resolves.toBe(page);
+});
+
+function revealView(height: number) {
+  const view = document.createElement("div");
+  Object.defineProperties(view, { clientWidth: { value: 400 }, clientHeight: { value: height } });
+  vi.spyOn(view, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 400, height));
+  view.scrollBy = vi.fn() as unknown as HTMLElement["scrollBy"];
+  return view;
+}
+
+function sentenceLines(...lines: [top: number, height: number][]) {
+  return {
+    startContainer: document.body,
+    getClientRects: () => lines.map(([top, height]) => new DOMRect(10, top, 300, height)),
+  } as unknown as Range;
+}
+
+it("leaves a sentence alone while all of its lines are in view", () => {
+  const view = revealView(500);
+  revealReadAloudRange(sentenceLines([100, 20], [120, 20]), view);
+  expect(view.scrollBy).not.toHaveBeenCalled();
+});
+
+it("scrolls when only the last line of a wrapped sentence is hidden", () => {
+  const view = revealView(500);
+  revealReadAloudRange(sentenceLines([470, 20], [490, 20]), view);
+  // Both lines (40px) are centred: 470 - (500 - 40) / 2.
+  expect(view.scrollBy).toHaveBeenCalledWith({ top: 240, left: 0, behavior: "instant" });
+});
+
+it("starts at the first line when a sentence is taller than the view", () => {
+  const view = revealView(100);
+  revealReadAloudRange(sentenceLines([300, 60], [360, 60]), view);
+  expect(view.scrollBy).toHaveBeenCalledWith({ top: 300, left: 0, behavior: "instant" });
 });

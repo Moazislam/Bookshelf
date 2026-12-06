@@ -188,13 +188,19 @@ function offsetAt(runs: TextRun[], range: Range, atStart = true) {
 }
 
 export function revealReadAloudRange(range: Range, viewport: HTMLElement) {
-  const rect = firstTextRect(range);
-  if (!rect) return;
-  const text = hostRect(rect, range.startContainer.ownerDocument!);
+  const rects = [...range.getClientRects()].filter((rect) => rect.width > 0 && rect.height > 0);
+  if (!rects.length) return;
+  const doc = range.startContainer.ownerDocument!;
+  const text = hostRect(rects[0], doc);
+  // A sentence can wrap: keep its last line in view too, not just the first.
+  const bottom = Math.max(...rects.map((rect) => hostRect(rect, doc).bottom));
   const box = viewportRect(viewport);
-  if (text.top >= box.top && text.bottom <= box.bottom && text.left >= box.left && text.right <= box.right) return;
+  const fitsVertically = text.top >= box.top && bottom <= box.bottom;
+  if (fitsVertically && text.left >= box.left && text.right <= box.right) return;
+  // Centre the whole sentence, or start at its first line when it is taller than the view.
+  const height = bottom - text.top;
   viewport.scrollBy({
-    top: text.top < box.top || text.bottom > box.bottom ? text.top - box.top - (box.height - text.height) / 2 : 0,
+    top: fitsVertically ? 0 : text.top - box.top - Math.max(0, (box.height - height) / 2),
     left: text.left < box.left || text.right > box.right ? text.left - box.left - (box.width - text.width) / 2 : 0,
     behavior: "instant",
   });

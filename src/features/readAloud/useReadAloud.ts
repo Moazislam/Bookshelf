@@ -56,6 +56,10 @@ function createSession(
     onVoices(available);
   };
   const unsubscribeVoices = backend.subscribeVoices(() => { void refreshVoices(); });
+  // Android's speech engine can miss the first voice request while it starts up. Once it speaks, it is ready.
+  const unsubscribeStart = backend.subscribe((event) => {
+    if (event.type === "start" && !voices?.length) void refreshVoices();
+  });
   const close = () => {
     input?.controller.abort();
     clearHighlight();
@@ -86,6 +90,7 @@ function createSession(
       clearHighlight();
       disposed = true;
       unsubscribeVoices();
+      unsubscribeStart();
       playback.dispose();
     },
   };
