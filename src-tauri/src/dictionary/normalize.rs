@@ -1,7 +1,7 @@
 //! Word normalisation for offline dictionary lookups.
 //!
 //! Shared by the pack builder (`tools/dictpack`, which includes this file with `#[path]`) and the
-//! app. Pure std: no I/O, no Unicode-normalisation crate. `tools/dictpack/SCHEMA.md` describes how
+//! app. `tools/dictpack/SCHEMA.md` describes how
 //! the keys and ranks produced here are stored in and queried from a pack.
 //!
 //! Two sides use the same building blocks:
@@ -14,6 +14,8 @@
 //! Bump [`NORMALIZE_VERSION`] whenever a change alters the keys either function produces: packs
 //! record the version they were built with, and the app should only query packs whose version
 //! matches its own.
+
+use unicode_normalization::UnicodeNormalization;
 
 /// Version of the key rules. Stored in every pack's `meta.normalize_version`.
 pub const NORMALIZE_VERSION: u32 = 1;
@@ -53,8 +55,8 @@ const FR_ELISIONS: [&str; 12] = [
 
 /// Arabic conjunctions: none, wa-, fa-.
 const AR_CONJ: [&str; 3] = ["", "\u{0648}", "\u{0641}"];
-/// Arabic prepositions/article after the conjunction: none, bi-, li-, ka-, al-, bi+al, ka+al, li+al (للـ).
-const AR_MID: [&str; 8] = [
+/// Arabic prepositions and article (plain alef or alef-wasla) after the conjunction.
+const AR_MID: [&str; 11] = [
     "",
     "\u{0628}",
     "\u{0644}",
@@ -63,18 +65,22 @@ const AR_MID: [&str; 8] = [
     "\u{0628}\u{0627}\u{0644}",
     "\u{0643}\u{0627}\u{0644}",
     "\u{0644}\u{0644}",
+    "\u{0671}\u{0644}",
+    "\u{0628}\u{0671}\u{0644}",
+    "\u{0643}\u{0671}\u{0644}",
 ];
 /// Shortest stem, in letters, left after removing Arabic proclitics.
 const AR_MIN_STEM: usize = 2;
 
 /// Cleans a raw token: maps curly/modifier apostrophes to `'`, drops invisible characters (soft
 /// hyphen, zero-width space/joiners, BOM) and trims leading/trailing punctuation, quotes, symbols
-/// and whitespace. Letters, digits and combining marks (including Arabic harakat) are kept.
+/// and whitespace. Composes letters and combining marks into Unicode NFC.
 pub fn clean_token(token: &str) -> String {
     let mapped: String = token
         .chars()
         .filter(|c| !is_invisible(*c))
         .map(|c| if is_apostrophe(c) { '\'' } else { c })
+        .nfc()
         .collect();
     mapped.trim_matches(|c: char| !is_word_char(c)).to_string()
 }
@@ -397,6 +403,13 @@ mod tests {
     }
 
     #[test]
+    fn canonically_equivalent_spellings_share_index_and_query_keys() {
+        assert_eq!(index_keys("de", "Ha\u{0308}user"), index_keys("de", "Häuser"));
+        assert_eq!(lookup_keys("de", "Ha\u{0308}user"), lookup_keys("de", "Häuser"));
+        assert_eq!(index_keys("ar", "ا\u{0654}كل"), index_keys("ar", "أكل"));
+    }
+
+    #[test]
     fn arabic_proclitics_are_split() {
         let k = keys("ar", "وبالكتاب");
         assert_eq!(k[0], "وبالكتاب");
@@ -418,6 +431,14 @@ mod tests {
         assert_eq!(k[1], ("والكتاب".to_string(), Q_FOLDED));
         assert!(k.iter().any(|(key, r)| key == "كتاب" && *r == Q_SPLIT_EXACT));
         assert_eq!(fold_case("ar", "كـــتاب"), "كتاب");
+    }
+
+    #[test]
+    fn arabic_alef_wasla_article_is_split() {
+        for token in ["ٱلْكِتَابُ", "وَبِٱلْكِتَابِ", "كَٱلْكِتَابِ"] {
+            assert_eq!(rank_of("ar", token, "كتاب"), Some(Q_SPLIT_EXACT));
+        }
+        assert_eq!(lookup_keys("ar", "ٱلْكِتَابُ")[0], ("ٱلْكِتَابُ".into(), Q_EXACT));
     }
 
     #[test]

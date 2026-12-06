@@ -34,6 +34,7 @@ uuid = { version = "1", features = ["v4"] }
 thiserror = "2"
 percent-encoding = "2"
 log = "0.4"
+unicode-normalization = "0.1"
 
 # Desktop only: Android/iOS have no recycle bin or window state to restore.
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]

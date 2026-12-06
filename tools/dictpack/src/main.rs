@@ -5,12 +5,12 @@
 //! Pass 1 streams the input once and writes entries, senses and staging rows into one build
 //! database per language. Pass 2 resolves form-of/alt-of links to lemma entries inside each
 //! database, folds the staged keys into `lookup`, then `VACUUM INTO` the final pack, checks it,
-//! gzips it and records sizes and hashes in `manifest.json`. Memory stays bounded: everything
-//! large lives in SQLite on disk.
+//! gzips it and records sizes and hashes in `manifest.json`. The build stages all files before
+//! publishing them. Memory stays bounded: corpus-wide state lives in SQLite on disk.
 
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::error::Error;
 use std::fs::{self, File};
 use std::io::{self, BufRead, BufReader, BufWriter, Read, Write};
@@ -21,7 +21,7 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use flate2::Compression;
 use flate2::read::MultiGzDecoder;
 use flate2::write::GzEncoder;
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
@@ -32,6 +32,7 @@ mod normalize;
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
 const SCHEMA_VERSION: u32 = 1;
+const MAX_RECORD_BYTES: usize = 16 * 1024 * 1024;
 const DEFAULT_SOURCE_URL: &str = "https://kaikki.org/dictionary/raw-wiktextract-data.jsonl.gz";
 const LICENSE: &str = "CC BY-SA 4.0";
 const CREDIT: &str = "From English Wiktionary contributors, extracted by Wiktextract via Kaikki. \
@@ -89,12 +90,27 @@ CREATE TABLE lookup(
 ) WITHOUT ROWID;
 ";
 
-/// Build-only tables, dropped before the pack is vacuumed.
+/// Build-only tables and indexes, dropped before the pack is vacuumed.
 const STAGING_SQL: &str = "
 CREATE TABLE stage_lookup(key TEXT NOT NULL, entry_id INTEGER NOT NULL, kind INTEGER NOT NULL, rank INTEGER NOT NULL);
 CREATE TABLE stage_head(key0 TEXT NOT NULL, key1 TEXT NOT NULL, pos TEXT NOT NULL, entry_id INTEGER NOT NULL);
-CREATE TABLE stage_link(form TEXT NOT NULL, lemma TEXT NOT NULL, kind INTEGER NOT NULL, pos TEXT NOT NULL);
+CREATE TABLE stage_link(form TEXT NOT NULL, key0 TEXT NOT NULL, key1 TEXT NOT NULL, lemma TEXT NOT NULL, kind INTEGER NOT NULL, pos TEXT NOT NULL);
+CREATE UNIQUE INDEX stage_source_title ON source(title);
 ";
+
+const HEAD_TIERS: [&str; 4] = [
+    "SELECT DISTINCT entry_id FROM stage_head WHERE key0 = ?1 AND pos = ?2",
+    "SELECT DISTINCT entry_id FROM stage_head WHERE key0 = ?1",
+    "SELECT DISTINCT entry_id FROM stage_head WHERE key1 = ?1 AND pos = ?2",
+    "SELECT DISTINCT entry_id FROM stage_head WHERE key1 = ?1",
+];
+
+const LINK_TIERS: [&str; 4] = [
+    "SELECT DISTINCT lemma, pos FROM stage_link WHERE key0 = ?1 AND pos = ?2",
+    "SELECT DISTINCT lemma, pos FROM stage_link WHERE key0 = ?1",
+    "SELECT DISTINCT lemma, pos FROM stage_link WHERE key1 = ?1 AND pos = ?2",
+    "SELECT DISTINCT lemma, pos FROM stage_link WHERE key1 = ?1",
+];
 
 const USAGE: &str = "\
 usage: dictpack --input <path|-> [--gz] --out <dir> [--langs en,de,fr,ar] [--max-glosses 3]
@@ -198,6 +214,8 @@ struct RawEntry {
     original_title: Option<String>,
     lang: Option<String>,
     pos: Option<String>,
+    form_of: Vec<RawLink>,
+    alt_of: Vec<RawLink>,
     senses: Vec<RawSense>,
     forms: Vec<RawForm>,
     sounds: Vec<RawSound>,
@@ -207,6 +225,7 @@ struct RawEntry {
 #[serde(default)]
 struct RawSense {
     glosses: Vec<String>,
+    tags: Vec<String>,
     form_of: Vec<RawLink>,
     alt_of: Vec<RawLink>,
 }
@@ -293,7 +312,6 @@ struct Pack {
     conn: Connection,
     lang_name: Option<String>,
     next_entry: i64,
-    sources: HashMap<String, i64>,
     stats: Stats,
 }
 
@@ -318,13 +336,10 @@ struct PackFile {
 }
 
 impl Pack {
-    fn create(lang: &str, out: &Path) -> Result<Pack> {
+    fn create(lang: &str, staging: &Path) -> Result<Pack> {
         let stem = format!("dict-{lang}-v{SCHEMA_VERSION}");
-        let build_path = out.join(format!("{stem}.build.sqlite"));
-        let final_path = out.join(format!("{stem}.sqlite"));
-        for path in [&build_path, &final_path] {
-            remove_if_exists(path)?;
-        }
+        let build_path = staging.join(format!("{stem}.build.sqlite"));
+        let final_path = staging.join(format!("{stem}.sqlite"));
         let conn = Connection::open(&build_path)?;
         conn.execute_batch("PRAGMA page_size = 4096; PRAGMA synchronous = OFF; PRAGMA cache_size = -131072;")?;
         conn.query_row("PRAGMA journal_mode = OFF", [], |_| Ok(()))?;
@@ -339,7 +354,6 @@ impl Pack {
             conn,
             lang_name: None,
             next_entry: 1,
-            sources: HashMap::new(),
             stats: Stats::default(),
         })
     }
@@ -362,27 +376,16 @@ impl Pack {
             self.lang_name = e.lang.clone().filter(|l| !l.trim().is_empty());
         }
 
-        // Senses that only point at a lemma become links; the rest give up to max_glosses glosses.
+        // Entry links coexist with any definitions. Pointer senses contribute links instead of glosses.
+        let has_entry_links = !e.form_of.is_empty() || !e.alt_of.is_empty();
+        self.stage_links(word, pos, &e.form_of, &e.alt_of)?;
         let mut glosses: Vec<String> = Vec::new();
         for sense in &e.senses {
-            let link = if !sense.form_of.is_empty() {
-                Some((KIND_FORM, &sense.form_of))
-            } else if !sense.alt_of.is_empty() {
-                Some((KIND_ALT, &sense.alt_of))
-            } else {
-                None
-            };
-            if let Some((kind, targets)) = link {
-                for target in targets {
-                    let Some(lemma) = target.word.as_deref().map(str::trim) else { continue };
-                    if lemma.is_empty() || lemma == word {
-                        continue;
-                    }
-                    self.conn
-                        .prepare_cached("INSERT INTO stage_link(form, lemma, kind, pos) VALUES (?1, ?2, ?3, ?4)")?
-                        .execute(params![word, lemma, kind, pos])?;
-                    self.stats.links += 1;
-                }
+            if !sense.form_of.is_empty() || !sense.alt_of.is_empty() {
+                self.stage_links(word, pos, &sense.form_of, &sense.alt_of)?;
+                continue;
+            }
+            if has_entry_links && sense.tags.iter().any(|tag| matches!(tag.as_str(), "form-of" | "alt-of")) {
                 continue;
             }
             if glosses.len() >= max_glosses {
@@ -465,16 +468,40 @@ impl Pack {
         Ok(())
     }
 
-    fn source_id(&mut self, title: &str) -> Result<i64> {
-        if let Some(id) = self.sources.get(title) {
-            return Ok(*id);
+    fn stage_links(&mut self, word: &str, pos: &str, form_of: &[RawLink], alt_of: &[RawLink]) -> Result<()> {
+        if form_of.is_empty() && alt_of.is_empty() {
+            return Ok(());
         }
-        let id = self.sources.len() as i64 + 1;
+        let key0 = normalize::clean_token(word);
+        let key1 = normalize::fold_case(&self.lang, &key0);
+        let mut insert = self.conn.prepare_cached(
+            "INSERT INTO stage_link(form, key0, key1, lemma, kind, pos) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        )?;
+        for (kind, links) in [(KIND_FORM, form_of), (KIND_ALT, alt_of)] {
+            for target in links {
+                let Some(lemma) = target.word.as_deref().map(str::trim) else { continue };
+                if lemma.is_empty() || lemma == word {
+                    continue;
+                }
+                insert.execute(params![word, key0, key1, lemma, kind, pos])?;
+                self.stats.links += 1;
+            }
+        }
+        Ok(())
+    }
+
+    fn source_id(&self, title: &str) -> Result<i64> {
+        let id = self.conn
+            .prepare_cached("SELECT id FROM source WHERE title = ?1")?
+            .query_row([title], |row| row.get(0))
+            .optional()?;
+        if let Some(id) = id {
+            return Ok(id);
+        }
         self.conn
-            .prepare_cached("INSERT INTO source(id, title) VALUES (?1, ?2)")?
-            .execute(params![id, title])?;
-        self.sources.insert(title.to_string(), id);
-        Ok(id)
+            .prepare_cached("INSERT INTO source(title) VALUES (?1)")?
+            .execute([title])?;
+        Ok(self.conn.last_insert_rowid())
     }
 
     /// Pass 2: point every staged form-of/alt-of link at its lemma's entries.
@@ -482,49 +509,52 @@ impl Pack {
         self.conn.execute_batch(
             "CREATE INDEX stage_head_key0 ON stage_head(key0, pos);
              CREATE INDEX stage_head_key1 ON stage_head(key1, pos);
-             CREATE INDEX stage_link_form ON stage_link(form);",
+             CREATE INDEX stage_link_key0 ON stage_link(key0, pos);
+             CREATE INDEX stage_link_key1 ON stage_link(key1, pos);",
         )?;
         let conn = &self.conn;
         let mut links = conn.prepare("SELECT form, lemma, kind, pos FROM stage_link ORDER BY rowid")?;
         let mut rows = links.query([])?;
+        let mut insert =
+            conn.prepare_cached("INSERT INTO stage_lookup(key, entry_id, kind, rank) VALUES (?1, ?2, ?3, ?4)")?;
         while let Some(row) = rows.next()? {
             let form: String = row.get(0)?;
             let lemma: String = row.get(1)?;
             let kind: i64 = row.get(2)?;
             let pos: String = row.get(3)?;
-            let mut ids = lemma_entries(conn, &self.lang, &lemma, &pos)?;
-            if ids.is_empty() {
-                // One hop through another link, e.g. colours → colour (alt of) → color.
-                let next: Vec<String> = conn
-                    .prepare_cached("SELECT DISTINCT lemma FROM stage_link WHERE form = ?1 LIMIT 8")?
-                    .query_map([&lemma], |r| r.get(0))?
-                    .collect::<rusqlite::Result<_>>()?;
-                for hop in next {
-                    for id in lemma_entries(conn, &self.lang, &hop, &pos)? {
-                        if !ids.contains(&id) {
-                            ids.push(id);
-                        }
-                    }
-                }
-            }
-            if ids.is_empty() {
-                self.stats.links_unresolved += 1;
-                continue;
-            }
-            self.stats.links_resolved += 1;
-            let mut insert =
-                conn.prepare_cached("INSERT INTO stage_lookup(key, entry_id, kind, rank) VALUES (?1, ?2, ?3, ?4)")?;
-            for (key, rank) in normalize::index_keys(&self.lang, &form) {
-                for id in &ids {
+            let keys = normalize::index_keys(&self.lang, &form);
+            let mut resolved = false;
+            let mut stage_entry = |hit: &Row<'_>| -> Result<()> {
+                let id: i64 = hit.get(0)?;
+                for (key, rank) in &keys {
                     insert.execute(params![key, id, kind, rank])?;
                 }
+                resolved = true;
+                Ok(())
+            };
+            if !visit_matches(conn, HEAD_TIERS, &self.lang, &lemma, &pos, &mut stage_entry)? {
+                // One hop through another link, e.g. colors → color → colour.
+                visit_matches(conn, LINK_TIERS, &self.lang, &lemma, &pos, |pointer| {
+                    let target: String = pointer.get(0)?;
+                    let target_pos: String = pointer.get(1)?;
+                    visit_matches(conn, HEAD_TIERS, &self.lang, &target, &target_pos, &mut stage_entry)?;
+                    Ok(())
+                })?;
+            }
+            if resolved {
+                self.stats.links_resolved += 1;
+            } else {
+                self.stats.links_unresolved += 1;
             }
         }
         Ok(())
     }
 
-    fn finish(mut self, info: &BuildInfo, limit_bytes: u64, out: &Path) -> Result<Option<PackFile>> {
+    fn finish(mut self, info: &BuildInfo, limit_bytes: u64, staging: &Path) -> Result<Option<PackFile>> {
         let lang = self.lang.clone();
+        if self.stats.entries == 0 && !info.truncated {
+            return Err(format!("[{lang}] zero entries for requested language {lang:?}").into());
+        }
         let started = Instant::now();
         eprintln!("[{lang}] resolving {} links", self.stats.links);
         self.resolve_links()?;
@@ -533,7 +563,8 @@ impl Pack {
                SELECT key, entry_id, kind, MIN(rank) FROM stage_lookup GROUP BY key, entry_id, kind;
              DROP TABLE stage_lookup;
              DROP TABLE stage_head;
-             DROP TABLE stage_link;",
+             DROP TABLE stage_link;
+             DROP INDEX stage_source_title;",
         )?;
 
         let entry_count: i64 = self.conn.query_row("SELECT COUNT(*) FROM entry", [], |r| r.get(0))?;
@@ -600,9 +631,9 @@ impl Pack {
         }
 
         let file = format!("dict-{lang}-v{SCHEMA_VERSION}.sqlite.gz");
-        let (installed_sha256, compressed_bytes, compressed_sha256) = gzip_and_hash(&self.final_path, &out.join(&file))?;
+        let (installed_sha256, compressed_bytes, compressed_sha256) = gzip_and_hash(&self.final_path, &staging.join(&file))?;
         fs::remove_file(&self.final_path)?;
-        eprintln!("[{lang}] wrote {file} ({})", mib(compressed_bytes));
+        eprintln!("[{lang}] staged {file} ({})", mib(compressed_bytes));
         Ok(Some(PackFile {
             id: format!("wiktionary-{lang}-{GLOSS_LANG}"),
             lang,
@@ -616,32 +647,37 @@ impl Pack {
     }
 }
 
-/// Entry ids for a lemma word: exact key with the same part of speech, then exact key with any
-/// part of speech, then the same two steps on the case-folded (Arabic: harakat-free) key.
-fn lemma_entries(conn: &Connection, lang: &str, lemma: &str, pos: &str) -> Result<Vec<i64>> {
+/// Visit every match in the first matching tier, with exact before folded and matching POS first.
+fn visit_matches(
+    conn: &Connection,
+    tiers: [&str; 4],
+    lang: &str,
+    lemma: &str,
+    pos: &str,
+    mut visit: impl FnMut(&Row<'_>) -> Result<()>,
+) -> Result<bool> {
     let key0 = normalize::clean_token(lemma);
     if key0.is_empty() {
-        return Ok(Vec::new());
+        return Ok(false);
     }
     let key1 = normalize::fold_case(lang, &key0);
-    let steps: [(&str, &str, bool); 4] = [
-        ("SELECT DISTINCT entry_id FROM stage_head WHERE key0 = ?1 AND pos = ?2 ORDER BY entry_id", &key0, true),
-        ("SELECT DISTINCT entry_id FROM stage_head WHERE key0 = ?1 ORDER BY entry_id", &key0, false),
-        ("SELECT DISTINCT entry_id FROM stage_head WHERE key1 = ?1 AND pos = ?2 ORDER BY entry_id", &key1, true),
-        ("SELECT DISTINCT entry_id FROM stage_head WHERE key1 = ?1 ORDER BY entry_id", &key1, false),
-    ];
-    for (sql, key, with_pos) in steps {
+    let keys = [&key0, &key0, &key1, &key1];
+    for (i, (sql, key)) in tiers.into_iter().zip(keys).enumerate() {
         let mut stmt = conn.prepare_cached(sql)?;
-        let ids: Vec<i64> = if with_pos {
-            stmt.query_map(params![key, pos], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?
+        let mut rows = if i % 2 == 0 {
+            stmt.query(params![key, pos])?
         } else {
-            stmt.query_map(params![key], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?
+            stmt.query([key])?
         };
-        if !ids.is_empty() {
-            return Ok(ids);
+        if let Some(first) = rows.next()? {
+            visit(first)?;
+            while let Some(row) = rows.next()? {
+                visit(row)?;
+            }
+            return Ok(true);
         }
     }
-    Ok(Vec::new())
+    Ok(false)
 }
 
 fn print_table_sizes(conn: &Connection) -> Result<()> {
@@ -690,10 +726,101 @@ fn gzip_and_hash(src: &Path, dst: &Path) -> Result<(String, u64, String)> {
     Ok((hex(&src_hash.finalize()), sink.bytes, hex(&sink.hash.finalize())))
 }
 
-fn remove_if_exists(path: &Path) -> Result<()> {
-    match fs::remove_file(path) {
-        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e.into()),
-        _ => Ok(()),
+enum Record {
+    Eof,
+    Line,
+    Oversized,
+}
+
+fn read_record(reader: &mut impl BufRead, line: &mut Vec<u8>) -> io::Result<Record> {
+    line.clear();
+    let read = reader.take(MAX_RECORD_BYTES as u64).read_until(b'\n', line)?;
+    if read == 0 {
+        return Ok(Record::Eof);
+    }
+    if read < MAX_RECORD_BYTES || line.ends_with(b"\n") {
+        return Ok(Record::Line);
+    }
+    match reader.fill_buf()?.first() {
+        None => Ok(Record::Line),
+        Some(b'\n') => {
+            reader.consume(1);
+            Ok(Record::Line)
+        }
+        Some(_) => {
+            reader.skip_until(b'\n')?;
+            Ok(Record::Oversized)
+        }
+    }
+}
+
+struct StagingDir {
+    path: PathBuf,
+    retain: bool,
+}
+
+impl StagingDir {
+    fn create(out: &Path) -> Result<Self> {
+        let path = out.join(".dictpack-staging");
+        // Exclusive creation prevents two builders from publishing into the same directory.
+        fs::create_dir(&path).map_err(|e| format!("cannot create staging directory {}: {e}", path.display()))?;
+        Ok(Self { path, retain: false })
+    }
+
+    fn publish(&mut self, out: &Path, packs: &[PackFile]) -> Result<()> {
+        let backups = self.path.join("previous");
+        fs::create_dir(&backups)?;
+        let mut files = Vec::new();
+        // Prepare every backup before replacing anything. Publish the manifest last.
+        for name in packs.iter().map(|pack| pack.file.as_str()).chain(["manifest.json"]) {
+            let dest = out.join(name);
+            let backup = match fs::symlink_metadata(&dest) {
+                Ok(meta) if meta.is_file() => {
+                    let backup = backups.join(name);
+                    if fs::hard_link(&dest, &backup).is_err() {
+                        fs::copy(&dest, &backup).map_err(|e| format!("cannot back up {}: {e}", dest.display()))?;
+                    }
+                    Some(backup)
+                }
+                Ok(_) => return Err(format!("cannot replace {}: expected a regular file", dest.display()).into()),
+                Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+                Err(e) => return Err(format!("cannot inspect {}: {e}", dest.display()).into()),
+            };
+            files.push((self.path.join(name), dest, backup));
+        }
+
+        for (index, (staged, dest, _)) in files.iter().enumerate() {
+            if let Err(error) = fs::rename(staged, dest) {
+                let mut rollback_errors = Vec::new();
+                for (_, dest, backup) in files[..index].iter().rev() {
+                    let restore = match backup {
+                        Some(backup) => fs::rename(backup, dest),
+                        None => fs::remove_file(dest),
+                    };
+                    if let Err(e) = restore {
+                        rollback_errors.push(format!("{}: {e}", dest.display()));
+                    }
+                }
+                let mut message = format!("cannot publish {}: {error}", dest.display());
+                if !rollback_errors.is_empty() {
+                    self.retain = true;
+                    message.push_str(&format!(
+                        "; rollback failed ({}); backups kept in {}",
+                        rollback_errors.join(", "), backups.display()
+                    ));
+                }
+                return Err(message.into());
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Drop for StagingDir {
+    fn drop(&mut self) {
+        if !self.retain && let Err(e) = fs::remove_dir_all(&self.path) {
+            eprintln!("warning: cannot remove staging directory {}: {e}", self.path.display());
+        }
     }
 }
 
@@ -747,17 +874,18 @@ fn run() -> Result<()> {
     let decoded: Box<dyn Read> = if args.gz { Box::new(MultiGzDecoder::new(hashed)) } else { Box::new(hashed) };
     let mut reader = BufReader::with_capacity(1 << 20, decoded);
 
-    let mut packs: Vec<Pack> = args.langs.iter().map(|l| Pack::create(l, &args.out)).collect::<Result<_>>()?;
+    let mut staging = StagingDir::create(&args.out)?;
+    let mut packs: Vec<Pack> = args.langs.iter().map(|l| Pack::create(l, &staging.path)).collect::<Result<_>>()?;
 
     let mut line = Vec::with_capacity(1 << 16);
     let mut lines: u64 = 0;
     let mut bad_lines: u64 = 0;
+    let mut oversized_lines: u64 = 0;
     let mut truncated = false;
     loop {
-        line.clear();
-        match reader.read_until(b'\n', &mut line) {
-            Ok(0) => break,
-            Ok(_) => {}
+        let record = match read_record(&mut reader, &mut line) {
+            Ok(Record::Eof) => break,
+            Ok(record) => record,
             Err(e) if args.allow_truncated => {
                 eprintln!("warning: input ended with a read error after {lines} lines ({e}); building from what was read");
                 truncated = true;
@@ -769,7 +897,7 @@ fn run() -> Result<()> {
                 )
                 .into());
             }
-        }
+        };
         lines += 1;
         if lines.is_multiple_of(1_000_000) {
             eprintln!(
@@ -777,6 +905,13 @@ fn run() -> Result<()> {
                 mib(raw_bytes.get()),
                 started.elapsed().as_secs_f64()
             );
+        }
+        if matches!(record, Record::Oversized) {
+            oversized_lines += 1;
+            if oversized_lines <= 5 {
+                eprintln!("warning: skipping oversized record on line {lines} (exceeds 16 MiB)");
+            }
+            continue;
         }
         if line.iter().all(u8::is_ascii_whitespace) {
             continue;
@@ -809,7 +944,8 @@ fn run() -> Result<()> {
     drop(reader);
     let source_sha256 = hex(&hash.borrow().clone().finalize());
     eprintln!(
-        "read {lines} lines ({} input, sha256 {source_sha256}) in {:.0}s; {bad_lines} unparsable",
+        "read {lines} lines ({} input, sha256 {source_sha256}) in {:.0}s; skipped {bad_lines} unparsable and \
+         {oversized_lines} oversized records",
         mib(raw_bytes.get()),
         started.elapsed().as_secs_f64()
     );
@@ -828,7 +964,7 @@ fn run() -> Result<()> {
     let mut failed = Vec::new();
     for pack in packs {
         let lang = pack.lang.clone();
-        match pack.finish(&info, limit_bytes, &args.out)? {
+        match pack.finish(&info, limit_bytes, &staging.path)? {
             Some(file) => built.push(file),
             None => failed.push(lang),
         }
@@ -864,7 +1000,8 @@ fn run() -> Result<()> {
         })).collect::<Vec<_>>(),
     });
     let manifest_path = args.out.join("manifest.json");
-    fs::write(&manifest_path, serde_json::to_string_pretty(&manifest)? + "\n")?;
+    fs::write(staging.path.join("manifest.json"), serde_json::to_string_pretty(&manifest)? + "\n")?;
+    staging.publish(&args.out, &built)?;
     eprintln!("wrote {} in {:.0}s", manifest_path.display(), started.elapsed().as_secs_f64());
     Ok(())
 }

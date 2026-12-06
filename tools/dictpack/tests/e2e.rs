@@ -6,7 +6,7 @@
 mod normalize;
 
 use std::fs::{self, File};
-use std::io::{self, Read};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::OnceLock;
@@ -23,6 +23,7 @@ struct Hit {
     headword: String,
     title: String,
     score: i64,
+    pos: String,
 }
 
 /// Builds the packs once and unpacks them; returns the output directory.
@@ -65,7 +66,7 @@ fn query(conn: &Connection, keys: &[(String, normalize::Rank)]) -> Vec<Hit> {
            FROM q JOIN lookup AS l ON l.key = q.key
            GROUP BY l.entry_id
          )
-         SELECT e.id, e.headword, COALESCE(s.title, e.headword), best.score
+         SELECT e.id, e.headword, COALESCE(s.title, e.headword), best.score, e.pos
          FROM best
          JOIN entry AS e ON e.id = best.entry_id
          LEFT JOIN source AS s ON s.id = e.source_id
@@ -79,7 +80,7 @@ fn query(conn: &Connection, keys: &[(String, normalize::Rank)]) -> Vec<Hit> {
     }
     let mut stmt = conn.prepare(&sql).unwrap();
     stmt.query_map(rusqlite::params_from_iter(params), |r| {
-        Ok(Hit { entry_id: r.get(0)?, headword: r.get(1)?, title: r.get(2)?, score: r.get(3)? })
+        Ok(Hit { entry_id: r.get(0)?, headword: r.get(1)?, title: r.get(2)?, score: r.get(3)?, pos: r.get(4)? })
     })
     .unwrap()
     .collect::<Result<_, _>>()
@@ -130,6 +131,37 @@ fn english_forms_resolve_to_lemmas() {
 }
 
 #[test]
+fn entry_links_resolve_and_keep_real_definitions() {
+    let housen = lookup("en", "housen");
+    assert_eq!(headwords(&housen), ["house"]);
+    assert_eq!(housen[0].pos, "noun");
+    assert_eq!(housen[0].score, 1, "form lookup kind");
+    let caff = lookup("en", "caff");
+    assert_eq!(headwords(&caff), ["café"]);
+    assert_eq!(caff[0].score, 2, "alternative-spelling lookup kind");
+
+    let housing = lookup("en", "housing");
+    assert_eq!(headwords(&housing), ["housing", "house", "house"]);
+    assert_eq!(housing[1].pos, "noun", "entry link in the mixed record");
+    assert_eq!(glosses("en", housing[0].entry_id), ["A protective enclosure."]);
+}
+
+#[test]
+fn second_hop_stops_at_the_first_matching_key_and_pos_tier() {
+    for (word, expected) in [
+        ("abodes", &["noun"][..]),      // Exact, same part of speech.
+        ("aboded", &["verb"]),         // Exact, any, before folded noun.
+        ("abodings", &["noun"]),       // Folded, same; skip both verb pointers.
+        ("abodest", &["noun", "verb"]), // Folded, any.
+    ] {
+        let hits = lookup("en", word);
+        let positions: Vec<&str> = hits.iter().map(|hit| hit.pos.as_str()).collect();
+        assert_eq!(positions, expected, "{word}");
+        assert!(hits.iter().all(|hit| hit.headword == "house" && hit.score == 1));
+    }
+}
+
+#[test]
 fn english_glosses_are_trimmed_to_three_without_examples() {
     let house = &lookup("en", "house")[0];
     let g = glosses("en", house.entry_id);
@@ -144,13 +176,14 @@ fn english_glosses_are_trimmed_to_three_without_examples() {
     // Pure form-of and alt-of records do not become entries; phrases, affixes and other languages are dropped.
     let headwords: Vec<String> =
         conn.prepare("SELECT headword FROM entry ORDER BY id").unwrap().query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
-    assert_eq!(headwords, ["house", "house", "colour", "café"]);
+    assert_eq!(headwords, ["house", "house", "colour", "café", "housing"]);
     assert!(lookup("en", "casa").is_empty());
 }
 
 #[test]
 fn german_exact_forms_and_aliases() {
     assert_eq!(headwords(&lookup("de", "Häuser"))[0], "Haus");
+    assert_eq!(headwords(&lookup("de", "Ha\u{0308}user"))[0], "Haus");
     assert_eq!(headwords(&lookup("de", "häuser"))[0], "Haus");
     assert_eq!(headwords(&lookup("de", "Haeuser"))[0], "Haus");
     // Maße and Masse each keep their own result first.
@@ -186,6 +219,7 @@ fn arabic_clitics_harakat_and_hamza() {
     assert_eq!(hits[0].headword, "كِتَاب", "display headword is the vocalised canonical form");
     assert_eq!(lookup("ar", "كِتَابٌ")[0].title, "كتاب");
     assert_eq!(lookup("ar", "وَالْكِتَابِ")[0].title, "كتاب");
+    assert_eq!(lookup("ar", "ٱلْكِتَابُ")[0].title, "كتاب");
     // Exact vowelled form of the plural, and the bare skeleton (book plural vs. verb "to write").
     assert_eq!(lookup("ar", "كُتُب")[0].title, "كتاب");
     let bare: Vec<String> = lookup("ar", "كتب").into_iter().map(|h| h.title).collect();
@@ -251,10 +285,11 @@ fn truncated_gzip_needs_allow_truncated() {
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
-    io::Write::write_all(&mut encoder, &fs::read(FIXTURE).unwrap()).unwrap();
+    let first_record = fs::read_to_string(FIXTURE).unwrap().lines().next().unwrap().to_owned();
+    writeln!(encoder, "{first_record}").unwrap();
     let gz = encoder.finish().unwrap();
     let partial = dir.join("partial.jsonl.gz");
-    fs::write(&partial, &gz[..gz.len() * 2 / 3]).unwrap();
+    fs::write(&partial, &gz[..gz.len() - 8]).unwrap();
 
     let run = |extra: &[&str]| {
         Command::new(env!("CARGO_BIN_EXE_dictpack"))
@@ -271,6 +306,110 @@ fn truncated_gzip_needs_allow_truncated() {
     let lenient = run(&["--allow-truncated"]);
     assert!(lenient.status.success(), "{}", String::from_utf8_lossy(&lenient.stderr));
     assert!(String::from_utf8_lossy(&lenient.stderr).contains("warning: input ended with a read error"));
-    let manifest = fs::read_to_string(dir.join("out/manifest.json")).unwrap();
-    assert!(manifest.contains("\"truncated\": true"));
+    let manifest: serde_json::Value = serde_json::from_slice(&fs::read(dir.join("out/manifest.json")).unwrap()).unwrap();
+    assert_eq!(manifest["source"]["truncated"], true);
+    assert_eq!(manifest["packs"][0]["entry_count"], 1);
+    assert_eq!(manifest["packs"][1]["entry_count"], 0);
+}
+
+#[test]
+fn empty_language_in_complete_input_fails_even_with_allow_truncated() {
+    let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join("dictpack-empty-language");
+    for extra in [&[][..], &["--allow-truncated"][..]] {
+        let outcome = Command::new(env!("CARGO_BIN_EXE_dictpack"))
+            .args(["--input", FIXTURE, "--langs", "en,it", "--out"])
+            .arg(&out)
+            .args(extra)
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&outcome.stderr);
+        assert!(!outcome.status.success(), "{stderr}");
+        assert!(stderr.contains("[it] zero entries"), "{stderr}");
+        assert_eq!(fs::read_dir(&out).unwrap().count(), 0);
+    }
+}
+
+#[test]
+fn late_size_failure_preserves_published_packs_and_manifest() {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("dictpack-atomic");
+    fs::create_dir_all(&dir).unwrap();
+    let out = dir.join("out");
+    let run = |input: &Path, date: &str| {
+        Command::new(env!("CARGO_BIN_EXE_dictpack"))
+            .args(["--input"])
+            .arg(input)
+            .args(["--langs", "en,de", "--limit-mb", "1", "--out"])
+            .arg(&out)
+            .env("SOURCE_DATE_EPOCH", date)
+            .output()
+            .unwrap()
+    };
+    let original = run(Path::new(FIXTURE), "1765000000");
+    assert!(original.status.success(), "{}", String::from_utf8_lossy(&original.stderr));
+    let names = ["dict-en-v1.sqlite.gz", "dict-de-v1.sqlite.gz", "manifest.json"];
+    let before = names.map(|name| fs::read(out.join(name)).unwrap());
+
+    let larger = dir.join("larger.jsonl");
+    {
+        let mut input = io::BufWriter::new(File::create(&larger).unwrap());
+        writeln!(input, r#"{{"word":"new","lang_code":"en","senses":[{{"glosses":["replacement"]}}]}}"#).unwrap();
+        let gloss = "word ".repeat(60);
+        for i in 0..6000 {
+            writeln!(input, r#"{{"word":"Wort{i}","lang_code":"de","senses":[{{"glosses":["{gloss}"]}}]}}"#).unwrap();
+        }
+        input.flush().unwrap();
+    }
+    let failed = run(&larger, "1765000000");
+    let stderr = String::from_utf8_lossy(&failed.stderr);
+    assert!(!failed.status.success(), "{stderr}");
+    assert!(stderr.contains("[en] staged"), "{stderr}");
+    assert!(stderr.contains("over the 1 MiB limit: de"), "{stderr}");
+    assert_eq!(names.map(|name| fs::read(out.join(name)).unwrap()), before);
+    assert_eq!(fs::read_dir(&out).unwrap().count(), names.len());
+
+    let replacement = run(Path::new(FIXTURE), "1765086400");
+    assert!(replacement.status.success(), "{}", String::from_utf8_lossy(&replacement.stderr));
+    for (name, previous) in names.into_iter().zip(before) {
+        assert_ne!(fs::read(out.join(name)).unwrap(), previous, "{name}");
+    }
+}
+
+#[test]
+fn oversized_record_is_drained_and_following_record_is_read() {
+    const MIB: usize = 1024 * 1024;
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("dictpack-oversized");
+    fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("padded.jsonl");
+    {
+        let mut input = io::BufWriter::new(File::create(&path).unwrap());
+        let padding = vec![b' '; MIB];
+        for (word, size) in [("boundary", 16 * MIB), ("oversize", 18 * MIB), ("following", 0)] {
+            let record = format!(r#"{{"word":"{word}","lang_code":"en","senses":[{{"glosses":["test"]}}]}}"#);
+            input.write_all(record.as_bytes()).unwrap();
+            if size > 0 {
+                let remaining = size - record.len();
+                for _ in 0..remaining / MIB {
+                    input.write_all(&padding).unwrap();
+                }
+                input.write_all(&padding[..remaining % MIB]).unwrap();
+                input.write_all(b"\n").unwrap();
+            }
+        }
+        input.flush().unwrap();
+    }
+    let out = dir.join("out");
+    let outcome = Command::new(env!("CARGO_BIN_EXE_dictpack"))
+        .arg("--input")
+        .arg(&path)
+        .args(["--langs", "en", "--out"])
+        .arg(&out)
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&outcome.stderr);
+    assert!(outcome.status.success(), "{stderr}");
+    assert!(stderr.contains("skipping oversized record on line 2"), "{stderr}");
+    assert!(stderr.contains("skipped 0 unparsable and 1 oversized records"), "{stderr}");
+    let manifest: serde_json::Value = serde_json::from_slice(&fs::read(out.join("manifest.json")).unwrap()).unwrap();
+    assert_eq!(manifest["packs"][0]["entry_count"], 2);
+    assert_eq!(manifest["source"]["sha256"], sha256_file(&path));
 }

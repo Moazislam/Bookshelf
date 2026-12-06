@@ -27,3 +27,13 @@
 {"word": "أكل", "lang": "Arabic", "lang_code": "ar", "pos": "verb", "forms": [{"form": "أَكَلَ", "tags": ["canonical"]}, {"form": "ʔakala", "tags": ["romanization"]}, {"form": "يَأْكُلُ", "tags": ["non-past"]}], "senses": [{"glosses": ["to eat"]}]}
 {"word": "casa", "lang": "Spanish", "lang_code": "es", "pos": "noun", "senses": [{"glosses": ["house"]}]}
 {"title": "Wiktionary:Main Page", "redirect": "Wiktionary:Main_Page"}
+{"word": "housen", "lang": "English", "lang_code": "en", "pos": "noun", "form_of": [{"word": "house"}], "senses": [{"glosses": ["Old plural of house."], "tags": ["form-of", "plural"]}]}
+{"word": "caff", "lang": "English", "lang_code": "en", "pos": "noun", "alt_of": [{"word": "café"}]}
+{"word": "housing", "lang": "English", "lang_code": "en", "pos": "noun", "form_of": [{"word": "house"}], "senses": [{"glosses": ["A protective enclosure."]}]}
+{"word": "abode", "lang": "English", "lang_code": "en", "pos": "noun", "alt_of": [{"word": "house"}]}
+{"word": "abode", "lang": "English", "lang_code": "en", "pos": "verb", "alt_of": [{"word": "house"}]}
+{"word": "Abode", "lang": "English", "lang_code": "en", "pos": "verb", "alt_of": [{"word": "house"}]}
+{"word": "abodes", "lang": "English", "lang_code": "en", "pos": "noun", "form_of": [{"word": "abode"}]}
+{"word": "abodings", "lang": "English", "lang_code": "en", "pos": "noun", "form_of": [{"word": "ABODE"}]}
+{"word": "aboded", "lang": "English", "lang_code": "en", "pos": "noun", "form_of": [{"word": "Abode"}]}
+{"word": "abodest", "lang": "English", "lang_code": "en", "pos": "adj", "form_of": [{"word": "ABODE"}]}

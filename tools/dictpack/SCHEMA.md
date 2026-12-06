@@ -15,6 +15,10 @@ A build writes the following files to `--out`:
 | `dict-<lang>-v1.sqlite.gz` | the pack, gzip-compressed. Gunzip it to install; the app opens it read-only. |
 | `manifest.json` | one record per pack. |
 
+The builder stages the packs under `--out/.dictpack-staging`. It replaces the published files only
+after every requested pack passes validation and size checks, and moves `manifest.json` into place
+last. A validation or size failure leaves the previous output set intact.
+
 ```json
 {
   "schema_version": 1,
@@ -88,8 +92,8 @@ CREATE TABLE lookup(
 ```
 
 There are no other tables or indexes. Lookups use the `lookup` primary key, which starts with
-`key`. Senses use the `sense` primary key, which starts with `entry_id`. The build finishes with
-`VACUUM`, `PRAGMA integrity_check` and `PRAGMA foreign_key_check`.
+`key`. Senses use the `sense` primary key, which starts with `entry_id`. The builder writes out the
+pack with `VACUUM INTO` and runs `PRAGMA integrity_check` and `PRAGMA foreign_key_check`.
 
 ### `entry`
 
@@ -125,27 +129,30 @@ Maps a normalised key to the entries it can mean. `kind` says how the key relate
 | `kind` | Name | The key is... |
 | --- | --- | --- |
 | 0 | headword | the entry's own word: the page word or the canonical form. |
-| 1 | form | an inflected form of the entry, for example `houses` → house or `Häuser` → Haus. It comes from the entry's `forms[]` or from a separate form-of record whose senses only point at this lemma. |
-| 2 | alt | an alternative spelling, for example `color` → colour. It comes from a record whose senses are only `alt_of` pointers. |
+| 1 | form | an inflected form of the entry, for example `houses` → house or `Häuser` → Haus. It comes from the entry's `forms[]` or from a `form_of` pointer. |
+| 2 | alt | an alternative spelling, for example `color` → colour. It comes from an `alt_of` pointer. |
 
-Form-of and alt-of records do not become entries. A record whose senses are all pointers becomes
-only `lookup` rows that point at the lemma's entries. A record that mixes pointers and real
-definitions keeps the real definitions as its entry and turns the pointers into `lookup` rows.
+The builder reads `form_of` and `alt_of` from both records and their senses. A pointer-only record
+produces `lookup` rows for its lemma entries. A record that mixes pointers and real definitions
+also keeps an entry with those definitions.
 
 The builder resolves a pointer to entries in this order and stops at the first step that finds
 something:
 1. the lemma's exact key, with the same part of speech;
 2. the exact key, with any part of speech;
-3. the same two steps on the case-folded key; for Arabic, the harakat-free key.
+3. the folded key, with the same part of speech;
+4. the folded key, with any part of speech.
 
-If the lemma is itself only a pointer, the builder follows one more hop, for example
-`colors` → `color` → `colour`. Pointers that resolve to nothing are dropped.
+For Arabic, the folded key is harakat-free. If no entry matches, the builder uses the same tiers
+to find intermediary pointers and follows one more hop. It uses each matched pointer's part of
+speech to resolve its target, as in `colors` → `color` → `colour`. Pointers that resolve to nothing
+are dropped.
 
 `rank` is the **index rank**: how far the key is from the word as written.
 
 | `rank` | Constant | The key is... |
 | --- | --- | --- |
-| 0 | `RANK_EXACT` | the cleaned word exactly as written, with case and diacritics kept. |
+| 0 | `RANK_EXACT` | the cleaned word in Unicode NFC, with case and diacritics kept. |
 | 1 | `RANK_FOLDED` | lowercased. For Arabic, harakat (U+064B..U+0652, U+0670) and tatweel (U+0640) are also stripped. |
 | 2 | `RANK_ALIAS` | a spelling alias (see below). |
 
@@ -179,6 +186,7 @@ CC BY-SA 4.0."
 
 ## What is left out
 
+- Records larger than 16 MiB before the JSONL newline are skipped and reported in the build log.
 - Multi-word headwords and forms (anything containing whitespace), because a tap is one token.
 - Parts of speech `prefix`, `suffix`, `infix`, `interfix`, `circumfix`, `affix`, `character`,
   `symbol`, `punct` and `romanization`, plus any part of speech passed with `--skip-pos`.
@@ -186,11 +194,15 @@ CC BY-SA 4.0."
   `transliteration` or `auxiliary`. The `canonical` form becomes the headword instead of a form
   key.
 
+A build fails if any requested language has zero entries. A build started with `--allow-truncated`
+may contain empty packs if the input ended with a gzip or read error.
+
 ## Key rules (`normalize.rs`, `NORMALIZE_VERSION` 1)
 
 **Cleaning, for every language:**
 - Map `’ ‘ ʼ ′ ` ´` to `'`.
 - Drop the soft hyphen, zero-width characters and BOM.
+- Compose the token into Unicode NFC before generating keys.
 - Trim leading and trailing characters that are not letters, digits or combining marks.
 
 **Folding (rank 1):** lowercase. For Arabic, also strip harakat and tatweel.
@@ -206,9 +218,9 @@ CC BY-SA 4.0."
 **Splits:** these exist only in `lookup_keys`; packs never store split keys.
 - `fr`: one elision prefix is removed: `jusqu' lorsqu' puisqu' qu' l' d' j' m' n' s' t' c'`, in
   any case.
-- `ar`: proclitics are removed from the harakat-free form. The conjunction و/ف is followed by one
-  of ب ل ك ال بال كال لل, in any combination, and at least 2 letters must remain. Candidates with
-  fewer letters removed come first.
+- `ar`: proclitics are removed from the harakat-free form. An optional conjunction و/ف combines
+  with any of ب ل ك ال بال كال لل. The article can use alef-wasla `ٱل`, also in `بٱل` and `كٱل`.
+  At least 2 letters must remain. Candidates with fewer letters removed come first.
 - `en`: a possessive `'s` is removed.
 - `de`: no token splits. Compound splitting is a separate fallback (below).
 
@@ -223,8 +235,8 @@ CC BY-SA 4.0."
 | 4 | `Q_ALIAS` | the whole token's alias |
 | 5 | `Q_SPLIT_ALIAS` | a split candidate's alias |
 
-The whole token always comes before its splits. For example, `aujourd'hui` is found whole and
-never as `hui`. Exact and folded keys always come before aliases.
+The whole token's exact and folded keys rank first, followed by the exact and folded split keys.
+With `l'été`, the exact split `été` ranks 2, ahead of the whole-token alias `l'ete` at rank 4.
 
 ## Lookup: what the app runs
 
