@@ -897,7 +897,7 @@ function ReaderContent() {
         <SidePanel side="left" open={leftPanelOpen} onClose={() => showLeft(false)} {...panelWidths.left}>
           <LeftPanel tab={leftTab} setTab={setLeftTab} onPickSearchResult={() => { if (phone) showLeft(false); }} />
         </SidePanel>
-        <main data-reader-surface="" data-tour="reader-surface" data-scrubbed={!immersive && !presenting ? "" : undefined} tabIndex={-1} className="relative min-w-0 flex-1 focus:outline-none">
+        <main data-reader-surface="" data-tour="reader-surface" tabIndex={-1} className="relative min-w-0 flex-1 focus:outline-none">
           <div className="absolute inset-0 overflow-clip">
             <div ref={surface} tabIndex={-1} className="relative h-full">
               <Suspense fallback={<EngineLoading />}>
@@ -908,7 +908,7 @@ function ReaderContent() {
               </Suspense>
             </div>
           </div>
-          {!immersive && !presenting && <PageScrubber key={doc.id} />}
+          {!immersive && !presenting && <PageScrubber key={doc.id} surface={surface} />}
         </main>
         <SidePanel side="right" open={rightPanelOpen} onClose={() => showRight(false)} {...panelWidths.right}>
           <RightPanel tab={rightTab} setTab={setRightTab} openNoteId={openNoteId} setOpenNoteId={setOpenNoteId} />

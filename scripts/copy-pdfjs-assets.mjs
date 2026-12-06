@@ -13,6 +13,7 @@ for (const dir of ["cmaps", "standard_fonts", "wasm"]) {
   const src = join(pdfjsRoot, dir);
   if (existsSync(src)) cpSync(src, join(pdfDest, dir), { recursive: true });
 }
+copyFileSync(join(process.cwd(), "THIRD_PARTY_NOTICES.md"), join(pdfDest, "THIRD_PARTY_NOTICES.md"));
 console.log("pdf.js assets copied to public/pdfjs");
 
 // OCR. Only the LSTM engine builds with SIMD are shipped (~1.3 MB each once

@@ -1,4 +1,4 @@
-import { countArabicLetters } from "@/utils/unicode";
+import { countArabicLetters, languageFromTag } from "@/lib/language";
 
 /** Languages with an offline dictionary pack (`dict-<code>`). */
 export const DICTIONARY_LANGUAGES = ["en", "de", "fr", "ar"] as const;
@@ -12,14 +12,6 @@ export const DICTIONARY_LANGUAGE_NAMES: Record<DictionaryLanguage, string> = {
 };
 
 const LETTER = /\p{L}/u;
-const CODES: Record<string, DictionaryLanguage> = { eng: "en", deu: "de", ger: "de", fra: "fr", fre: "fr", ara: "ar" };
-
-/** The first part of a BCP 47 or ISO 639 tag ("de-AT" -> "de"), if it names a dictionary language. */
-function fromTag(tag: string | null | undefined): DictionaryLanguage | null {
-  const primary = tag?.trim().toLowerCase().split(/[-_]/)[0];
-  if (!primary) return null;
-  return (DICTIONARY_LANGUAGES as readonly string[]).includes(primary) ? (primary as DictionaryLanguage) : CODES[primary] ?? null;
-}
 
 /**
  * Arabic-script letters take precedence over metadata. Otherwise use a supported Latin-script
@@ -27,7 +19,7 @@ function fromTag(tag: string | null | undefined): DictionaryLanguage | null {
  */
 export function pickDictionaryLanguage(bookLanguage: string | null | undefined, word: string): DictionaryLanguage {
   if (countArabicLetters(word) > 0) return "ar";
-  const book = fromTag(bookLanguage);
+  const book = languageFromTag(bookLanguage);
   return book && book !== "ar" ? book : "en";
 }
 

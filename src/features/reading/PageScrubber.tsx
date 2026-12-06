@@ -6,6 +6,7 @@ import { PdfRenderQueue } from "./engines/pdf/renderQueue";
 import { useReader, type TocItem } from "./store";
 
 const HIDE_AFTER_MS = 1500;
+const REVEAL_EDGE_PX = 8;
 const THUMB_H = 40;
 const PREVIEW_H = 142;
 const PREVIEW_DELAY_MS = 65;
@@ -139,7 +140,7 @@ function PdfPreview({ pdf, page }: { pdf: PDFDocumentProxy; page: number }) {
  * position changes (scrolling, page turns), shows "page / total" in a bubble,
  * and jumps to the dragged-to page. Engines opt in by implementing `goToPage`.
  */
-export function PageScrubber() {
+export function PageScrubber({ surface }: { surface: RefObject<HTMLElement | null> }) {
   const location = useReader((s) => s.location);
   const goToPage = useReader((s) => s.engine?.goToPage);
   const doc = useReader((s) => s.doc);
@@ -149,6 +150,7 @@ export function PageScrubber() {
   const chapters = usePdfChapterTicks();
   const page = location?.page;
   const total = location?.total;
+  const canScrub = !!goToPage && !!page && !!total && total >= 2;
 
   const trackRef = useRef<HTMLDivElement>(null);
   const [trackH, setTrackH] = useState(0);
@@ -192,9 +194,25 @@ export function PageScrubber() {
     const ro = new ResizeObserver(([e]) => setTrackH(e.contentRect.height));
     ro.observe(el);
     return () => ro.disconnect();
-  }, [goToPage, total]);
+  }, [canScrub]);
 
-  if (!goToPage || !page || !total || total < 2) return null;
+  useEffect(() => {
+    const host = surface.current;
+    if (!host || !canScrub || selecting) return;
+    const finePointer = window.matchMedia("(pointer: fine)");
+    const onMove = (event: PointerEvent) => {
+      if (!finePointer.matches || event.pointerType !== "mouse" || event.buttons !== 0) return;
+      // This margin is outside the track and the EPUB frames, even at the smallest book margin.
+      const { right } = host.getBoundingClientRect();
+      if (event.clientX < right - REVEAL_EDGE_PX || event.clientX >= right) return;
+      const track = trackRef.current?.getBoundingClientRect();
+      if (track && event.clientY >= track.top && event.clientY < track.bottom) reveal();
+    };
+    host.addEventListener("pointermove", onMove, { capture: true, passive: true });
+    return () => host.removeEventListener("pointermove", onMove, true);
+  }, [canScrub, reveal, selecting, surface]);
+
+  if (!canScrub) return null;
 
   const pageAt = (clientY: number) => {
     const b = trackRef.current!.getBoundingClientRect();
@@ -251,7 +269,7 @@ export function PageScrubber() {
     <div
       className={cn(
         // --reader-chrome-top: the full-screen toolbar while it is revealed over the reader.
-        "absolute bottom-3 right-0 top-[calc(0.75rem+var(--reader-chrome-top,0px))] z-30 w-9 touch-none select-none transition-opacity duration-(--motion-normal) ease-(--motion-ease) md:right-2.5",
+        "absolute bottom-3 right-0 top-[calc(0.75rem+var(--reader-chrome-top,0px))] z-30 w-9 touch-none select-none transition-opacity duration-(--motion-normal) ease-(--motion-ease) md:right-2.5 [@media(pointer:fine)]:right-2.5",
         shownTrack ? "opacity-100" : "pointer-events-none opacity-0",
       )}
       role="slider"
@@ -261,6 +279,7 @@ export function PageScrubber() {
       aria-valuenow={shown}
       aria-valuetext={`${shown} of ${total}`}
       aria-hidden={!shownTrack}
+      data-page-scrubber=""
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={endDrag}
@@ -276,18 +295,6 @@ export function PageScrubber() {
       onClick={(e) => e.stopPropagation()}
       onMouseUp={(e) => e.stopPropagation()}
     >
-      {/* The reader hides its own vertical bar for this track, so pointing at the edge brings the track back. */}
-      {!shownTrack && !selecting && (
-        <div
-          aria-hidden
-          className="pointer-events-auto absolute inset-y-0 right-0 hidden w-3 [@media(pointer:fine)]:block"
-          onPointerEnter={() => {
-            hovering.current = true;
-            clearTimeout(hideTimer.current);
-            setVisible(true);
-          }}
-        />
-      )}
       <div ref={trackRef} className="relative h-full cursor-pointer">
         <div className="absolute inset-y-0 right-[15px] w-0.5 rounded-full bg-border/80" />
         <div aria-hidden className="pointer-events-none absolute inset-y-5 right-3 w-2">
