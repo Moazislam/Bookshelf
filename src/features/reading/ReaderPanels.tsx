@@ -12,6 +12,7 @@ import { TagChip } from "@/components/library/TagPicker";
 import { useDocDialogs } from "@/components/library/DocumentDialogs";
 import { useLibrary } from "@/stores/library";
 import { useDebouncedValue } from "@/hooks";
+import { BackPriority, useBackHandler } from "@/hooks/useBackHandler";
 import { cn, formatBytes, formatDate, FORMAT_LABEL, relativeTime, snippetParts, STATUS_LABEL } from "@/utils";
 import type { ContentHit, HighlightColor, Note } from "@/types";
 
@@ -21,7 +22,7 @@ const PptxThumbnails = lazy(() => import("./engines/pptx/PptxThumbnails"));
 // Resizable side panel
 // ---------------------------------------------------------------------------
 
-export function SidePanel({ side, open, children, storageKey }: { side: "left" | "right"; open: boolean; children: React.ReactNode; storageKey: string }) {
+export function SidePanel({ side, open, onClose, children, storageKey }: { side: "left" | "right"; open: boolean; onClose: () => void; children: React.ReactNode; storageKey: string }) {
   const [width, setWidth] = useState(() => {
     try {
       return Number(localStorage.getItem(storageKey)) || (side === "left" ? 280 : 340);
@@ -30,6 +31,7 @@ export function SidePanel({ side, open, children, storageKey }: { side: "left" |
     }
   });
   const dragging = useRef(false);
+  useBackHandler(open, onClose, BackPriority.readerPanel);
   const onPointerDown = (e: React.PointerEvent) => {
     dragging.current = true;
     (e.target as HTMLElement).setPointerCapture(e.pointerId);
@@ -56,25 +58,32 @@ export function SidePanel({ side, open, children, storageKey }: { side: "left" |
   };
   if (!open) return null;
   return (
-    <aside
-      className={cn(
-        "relative flex h-full shrink-0 flex-col bg-sidebar",
-        side === "left" ? "border-r border-border" : "border-l border-border",
-        // Phones: float over the page instead of squeezing it.
-        "max-md:absolute max-md:inset-y-0 max-md:z-30 max-md:w-[88vw]! max-md:shadow-lg",
-        side === "left" ? "max-md:left-0" : "max-md:right-0",
-      )}
-      style={{ width }}
-    >
-      {children}
-      <div
-        onPointerDown={onPointerDown}
-        role="separator"
-        aria-orientation="vertical"
-        aria-label="Resize panel"
-        className={cn("absolute inset-y-0 z-10 w-1.5 cursor-col-resize hover:bg-accent/30 active:bg-accent/40", side === "left" ? "-right-[3px]" : "-left-[3px]")}
-      />
-    </aside>
+    <>
+      <div className="absolute inset-0 z-30 bg-black/30 md:hidden" aria-hidden="true" onClick={onClose} />
+      <aside
+        className={cn(
+          "relative flex h-full shrink-0 flex-col bg-sidebar",
+          side === "left" ? "border-r border-border" : "border-l border-border",
+          // Phones: float over the page instead of squeezing it.
+          "max-md:absolute max-md:inset-y-0 max-md:z-40 max-md:w-[88vw]! max-md:shadow-lg",
+          side === "left" ? "max-md:left-0" : "max-md:right-0",
+        )}
+        style={{ width }}
+      >
+        <div className="flex items-center justify-between border-b border-border px-2 pl-3 md:hidden">
+          <span className="text-sm font-semibold">{side === "left" ? "Navigate document" : "Document details"}</span>
+          <Button variant="ghost" size="icon" onClick={onClose} aria-label="Close reader panel"><X /></Button>
+        </div>
+        {children}
+        <div
+          onPointerDown={onPointerDown}
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Resize panel"
+          className={cn("absolute inset-y-0 z-10 hidden w-1.5 cursor-col-resize hover:bg-accent/30 active:bg-accent/40 md:block", side === "left" ? "-right-[3px]" : "-left-[3px]")}
+        />
+      </aside>
+    </>
   );
 }
 
@@ -85,7 +94,7 @@ function PanelTabs<T extends string>({ value, onChange, tabs }: { value: T; onCh
         <button
           key={t.value}
           onClick={() => onChange(t.value)}
-          className={cn("relative h-8 shrink-0 rounded-t-md px-2 text-[13px] font-medium transition-colors", value === t.value ? "text-fg" : "text-subtle hover:text-muted")}
+          className={cn("relative h-11 shrink-0 rounded-t-md px-2 text-[13px] font-medium transition-colors max-md:active:bg-bg-subtle md:h-8", value === t.value ? "text-fg" : "text-subtle hover:text-muted")}
         >
           {t.label}
           {t.count ? <span className="ml-1.5 text-[11px] text-subtle">{t.count}</span> : null}

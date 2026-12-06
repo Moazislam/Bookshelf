@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { api } from "@/services/api";
+import { api, isMobile } from "@/services/api";
 
 export type ThemeMode = "system" | "light" | "dark";
 export type Accent = "ember" | "ink" | "moss" | "plum" | "slate";
@@ -47,6 +47,8 @@ export interface Settings {
   "reading.comicFit": "width" | "height" | "both";
   "reading.comicSpread": boolean;
   "reading.pptxLayout": "single" | "scroll";
+  "reading.keepScreenOn": boolean;
+  "reading.volumeKeys": boolean;
   "library.folder": string | null;
   "library.copyOnImport": boolean;
   "library.extractText": boolean;
@@ -101,6 +103,8 @@ export const DEFAULT_SETTINGS: Settings = {
   "reading.comicFit": "height",
   "reading.comicSpread": false,
   "reading.pptxLayout": "single",
+  "reading.keepScreenOn": isMobile(),
+  "reading.volumeKeys": false,
   "library.folder": null,
   "library.copyOnImport": false,
   "library.extractText": true,

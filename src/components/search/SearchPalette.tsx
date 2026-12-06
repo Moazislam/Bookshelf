@@ -7,6 +7,7 @@ import { api } from "@/services/api";
 import { useUI } from "@/stores/ui";
 import { useLibrary } from "@/stores/library";
 import { useDebouncedValue } from "@/hooks";
+import { BackPriority, useBackHandler } from "@/hooks/useBackHandler";
 import { cn, FORMAT_LABEL, snippetParts } from "@/utils";
 import { Kbd, Spinner } from "@/components/ui";
 import { DocumentCover } from "@/components/library/DocumentCover";
@@ -43,6 +44,7 @@ export function SearchPalette() {
   const q = useDebouncedValue(query.trim(), 160);
   const [results, setResults] = useState<SearchResults | null>(null);
   const [loading, setLoading] = useState(false);
+  useBackHandler(open, () => setOpen(false), BackPriority.search);
 
   useEffect(() => {
     if (!open) setQuery("");
@@ -76,7 +78,7 @@ export function SearchPalette() {
     <DialogPrimitive.Root open={open} onOpenChange={setOpen}>
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/25 data-[state=open]:animate-fade-in" />
-        <DialogPrimitive.Content className="fixed left-1/2 top-[12vh] z-50 w-[calc(100vw-48px)] max-w-[640px] -translate-x-1/2 overflow-hidden rounded-xl border border-border bg-surface shadow-lg data-[state=open]:animate-scale-in">
+        <DialogPrimitive.Content data-back-managed="" className="fixed left-1/2 top-[12vh] z-50 w-[calc(100vw-48px)] max-w-[640px] -translate-x-1/2 overflow-hidden rounded-xl border border-border bg-surface shadow-lg data-[state=open]:animate-scale-in">
           <DialogPrimitive.Title className="sr-only">Search</DialogPrimitive.Title>
           <DialogPrimitive.Description className="sr-only">Search your library, notes and highlights</DialogPrimitive.Description>
           <Command shouldFilter={!q} loop className="flex max-h-[min(70vh,560px)] flex-col">

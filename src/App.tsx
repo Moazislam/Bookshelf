@@ -16,7 +16,10 @@ import { SettingsPage } from "@/pages/Settings";
 import { ReaderPage } from "@/pages/Reader";
 import { useLibrary } from "@/stores/library";
 import { useSettings } from "@/stores/settings";
-import { initImportListeners } from "@/features/documents/importer";
+import { initAndroidImportListeners, initImportListeners } from "@/features/documents/importer";
+import { readingPalette } from "@/features/reading/engines/common";
+import { listenAndroidBack } from "@/hooks/useBackHandler";
+import { isAndroidApp, setAndroidSystemBars } from "@/services/androidSystem";
 import { resumePendingPdfWork } from "@/services/pdfProcessing";
 import { isOcrRunning, resumeInterruptedOcr } from "@/services/ocr";
 import { startUpdateChecker } from "@/services/updates";
@@ -53,11 +56,51 @@ export default function App() {
       startUpdateChecker();
       await useLibrary.getState().loadAll();
       await initImportListeners();
+      initAndroidImportListeners((id) => {
+        const path = `/read/${id}`;
+        const currentPath = router.state.location.pathname;
+        if (currentPath !== path) void router.navigate(path, { replace: currentPath.startsWith("/read/") });
+      });
       // Resume work that an earlier shutdown interrupted, and flag moved files.
       resumePendingPdfWork(useLibrary.getState().documents);
       void resumeInterruptedOcr(useLibrary.getState().documents);
       api.checkMissingFiles().then((n) => { if (n) void useLibrary.getState().refreshDocuments(); }).catch(() => {});
     })();
+  }, []);
+
+  useEffect(() => {
+    if (!isAndroidApp()) return;
+    const root = document.documentElement;
+    let previousColor: string | undefined;
+    const syncBars = () => {
+      const path = router.state.location.pathname;
+      const color = path.startsWith("/read/")
+        ? readingPalette(useSettings.getState().values["reading.theme"]).bg
+        : getComputedStyle(root).getPropertyValue("--bg").trim();
+      if (color === previousColor) return;
+      previousColor = color;
+      setAndroidSystemBars(color);
+    };
+    syncBars();
+    const theme = new MutationObserver(syncBars);
+    theme.observe(root, { attributes: true, attributeFilter: ["class", "data-palette"] });
+    const stopRoute = router.subscribe(syncBars);
+    const stopSettings = useSettings.subscribe((state, previous) => {
+      if (state.values["reading.theme"] !== previous.values["reading.theme"]) syncBars();
+    });
+    let disposed = false;
+    let stopBack: (() => void) | undefined;
+    void listenAndroidBack(() => router.state.location.pathname === "/").then((stop) => {
+      if (disposed) stop();
+      else stopBack = stop;
+    }).catch((e) => console.warn("Could not listen for Android Back", e));
+    return () => {
+      disposed = true;
+      stopBack?.();
+      stopRoute();
+      stopSettings();
+      theme.disconnect();
+    };
   }, []);
 
   // Desktop: warn before quitting while OCR is running (it would resume next launch).

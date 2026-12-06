@@ -7,12 +7,14 @@ import * as TooltipPrimitive from "@radix-ui/react-tooltip";
 import * as ContextPrimitive from "@radix-ui/react-context-menu";
 import { cva, type VariantProps } from "class-variance-authority";
 import { Check, ChevronRight, X } from "lucide-react";
+import { BackPriority, useBackHandler } from "@/hooks/useBackHandler";
 import { cn } from "@/utils";
+import { Sheet, usePhoneLayout } from "./Sheet";
 
 // Button ------------------------------------------------------------------------
 
 export const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md font-medium transition-[background,color,box-shadow,opacity] duration-150 disabled:pointer-events-none disabled:opacity-45 [&_svg]:shrink-0 select-none",
+  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md font-medium transition-[background,color,box-shadow,opacity] duration-150 max-md:active:brightness-90 max-md:motion-reduce:transition-none disabled:pointer-events-none disabled:opacity-45 [&_svg]:shrink-0 select-none",
   {
     variants: {
       variant: {
@@ -27,8 +29,8 @@ export const buttonVariants = cva(
         sm: "h-7 px-2.5 text-[13px] [&_svg]:size-3.5",
         md: "h-8.5 px-3.5 text-[13px] [&_svg]:size-4",
         lg: "h-10 px-5 text-sm [&_svg]:size-4",
-        icon: "size-8 [&_svg]:size-4",
-        "icon-sm": "size-7 [&_svg]:size-3.5",
+        icon: "size-8 max-md:size-11 [&_svg]:size-4",
+        "icon-sm": "size-7 max-md:size-11 [&_svg]:size-3.5",
       },
     },
     defaultVariants: { variant: "secondary", size: "md" },
@@ -179,6 +181,7 @@ export function SegmentedControl<T extends string>({ value, onChange, options, c
           className={cn(
             "inline-flex items-center justify-center gap-1.5 rounded-[5px] font-medium transition-[color,background-color,border-color,transform] active:scale-[0.98] [&_svg]:size-3.5",
             size === "sm" ? "h-6 px-2 text-[12px]" : "h-7 px-2.5 text-[13px]",
+            "max-md:min-h-11 max-md:min-w-11 max-md:motion-reduce:transition-none",
             value === o.value ? "bg-surface text-fg shadow-sm" : "text-muted hover:text-fg",
           )}
         >
@@ -237,7 +240,7 @@ export function DialogFooter({ children, className }: { children: React.ReactNod
 const menuContent =
   "z-50 min-w-[180px] overflow-hidden rounded-lg border border-border bg-surface p-1 text-[13px] shadow-lg data-[state=open]:animate-scale-in";
 const menuItem =
-  "relative flex h-8 cursor-default select-none items-center gap-2.5 rounded-md px-2 text-fg outline-none data-[highlighted]:bg-bg-subtle data-[disabled]:opacity-40 [&_svg]:size-4 [&_svg]:text-muted";
+  "relative flex h-8 cursor-default select-none items-center gap-2.5 rounded-md px-2 text-fg outline-none data-[highlighted]:bg-bg-subtle data-[disabled]:opacity-40 [&_svg]:size-4 [&_svg]:text-muted max-md:min-h-11 max-md:active:bg-bg-subtle";
 
 export const DropdownMenu = DropdownPrimitive.Root;
 export const DropdownMenuTrigger = DropdownPrimitive.Trigger;
@@ -337,6 +340,42 @@ export function PopoverContent({ className, align = "center", sideOffset = 6, ..
     <PopoverPrimitive.Portal>
       <PopoverPrimitive.Content align={align} sideOffset={sideOffset} className={cn("z-50 rounded-lg border border-border bg-surface p-3 shadow-lg focus:outline-none data-[state=open]:animate-scale-in", className)} {...props} />
     </PopoverPrimitive.Portal>
+  );
+}
+
+interface ResponsivePopoverProps extends Pick<React.ComponentPropsWithoutRef<typeof PopoverContent>, "align" | "side" | "sideOffset" | "className"> {
+  title: string;
+  trigger: React.ReactElement;
+  children: React.ReactNode;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  desktop?: React.ReactNode;
+  sheetClassName?: string;
+  sheetBodyClassName?: string;
+}
+
+export function ResponsivePopover({ title, trigger, children, open, onOpenChange, desktop, sheetClassName, sheetBodyClassName, ...contentProps }: ResponsivePopoverProps) {
+  const phone = usePhoneLayout();
+  const [localOpen, setLocalOpen] = React.useState(false);
+  const expanded = open ?? localOpen;
+  const changeOpen = (next: boolean) => {
+    if (open === undefined) setLocalOpen(next);
+    onOpenChange?.(next);
+  };
+  useBackHandler(!phone && desktop === undefined && expanded, () => changeOpen(false), BackPriority.overlay);
+  if (phone) {
+    return (
+      <Sheet open={expanded} onOpenChange={changeOpen} title={title} trigger={trigger} className={sheetClassName} bodyClassName={sheetBodyClassName}>
+        {children}
+      </Sheet>
+    );
+  }
+  if (desktop !== undefined) return desktop;
+  return (
+    <Popover open={expanded} onOpenChange={changeOpen}>
+      <PopoverTrigger asChild>{trigger}</PopoverTrigger>
+      <PopoverContent data-back-managed="" {...contentProps}>{children}</PopoverContent>
+    </Popover>
   );
 }
 

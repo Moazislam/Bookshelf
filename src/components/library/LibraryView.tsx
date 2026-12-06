@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { ArrowUpDown, BookOpen, CircleDot, FolderPlus, LayoutGrid, List, ListFilter, Search, Star, Tag, Trash, Upload, X } from "lucide-react";
+import { ArrowUpDown, BookOpen, Check, CircleDot, FolderPlus, LayoutGrid, List, ListFilter, Plus, Search, Star, Tag, Trash, Upload, X } from "lucide-react";
 import {
   Button,
   DropdownMenu,
@@ -11,13 +11,12 @@ import {
   DropdownMenuTrigger,
   EmptyState,
   Input,
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
+  ResponsivePopover,
   SegmentedControl,
   Select,
   Skeleton,
 } from "@/components/ui";
+import { usePhoneLayout } from "@/components/ui/Sheet";
 import { DocumentCard, DocumentRow } from "./DocumentCard";
 import { useDocDialogs } from "./DocumentDialogs";
 import { collectionOptions } from "./CollectionDialog";
@@ -77,7 +76,21 @@ function descendants(collections: { id: string; parentId: string | null }[], id:
   return out;
 }
 
-export function LibraryView({ preset = {}, emptyTitle, emptyDescription }: { preset?: Preset; emptyTitle?: string; emptyDescription?: string }) {
+export function FirstBookCard() {
+  return (
+    <section className="rounded-2xl border border-border bg-surface p-6 shadow-sm">
+      <h2 className="font-serif text-[23px] font-medium">Add your first book</h2>
+      <p className="mt-2 text-sm text-muted">Pick a PDF, EPUB, comic or other document to start reading.</p>
+      <Button variant="primary" size="lg" className="mt-4 h-11" onClick={() => void pickAndImportFiles()}>
+        <Plus /> Add books
+      </Button>
+      <p className="mt-4 text-[13px] text-muted">Tip: in your Files app, tap Open with → BookShelf</p>
+    </section>
+  );
+}
+
+export function LibraryView({ preset = {}, emptyTitle, emptyDescription, showFirstBookCard }: { preset?: Preset; emptyTitle?: string; emptyDescription?: string; showFirstBookCard?: boolean }) {
+  const phone = usePhoneLayout();
   const loaded = useLibrary((s) => s.loaded);
   const documents = useLibrary((s) => s.documents);
   const collections = useLibrary((s) => s.collections);
@@ -89,6 +102,7 @@ export function LibraryView({ preset = {}, emptyTitle, emptyDescription }: { pre
 
   const [text, setText] = useState("");
   const [filters, setFilters] = useState<Filters>(EMPTY);
+  const [sortOpen, setSortOpen] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const lastClicked = useRef<string | null>(null);
   const sort = (SORTS.some((s) => s.key === sortSetting) ? sortSetting : "added") as SortKey;
@@ -173,7 +187,7 @@ export function LibraryView({ preset = {}, emptyTitle, emptyDescription }: { pre
 
   if (!loaded) {
     return (
-      <div className="grid grid-cols-2 sm:grid-cols-[repeat(auto-fill,minmax(160px,1fr))] gap-5 px-4 md:px-8 py-6">
+      <div className="grid grid-cols-2 min-[430px]:grid-cols-3 md:grid-cols-[repeat(auto-fill,minmax(160px,1fr))] gap-5 px-4 md:px-8 py-6">
         {Array.from({ length: 12 }).map((_, i) => (
           <div key={i}>
             <Skeleton className="aspect-[2/3] w-full" />
@@ -185,22 +199,31 @@ export function LibraryView({ preset = {}, emptyTitle, emptyDescription }: { pre
     );
   }
 
+  if (phone && showFirstBookCard && documents.length === 0) {
+    return <div className="mx-4 my-4"><FirstBookCard /></div>;
+  }
+
+  const sortTrigger = (
+    <Button className="h-11 md:h-8">
+      <ArrowUpDown /> <span className="md:hidden">Sort</span>
+      <span className="hidden md:inline">{SORTS.find((s) => s.key === sort)?.label}</span>
+    </Button>
+  );
+
   return (
     <div className="flex flex-col">
       {/* Toolbar */}
       <div className="sticky top-0 z-10 flex flex-wrap items-center gap-2 border-b border-border/60 bg-bg/90 px-4 md:px-8 py-3 backdrop-blur">
-        <div className="relative w-64">
+        <div className="relative w-full md:w-64">
           <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-subtle" />
-          <Input value={text} onChange={(e) => setText(e.target.value)} placeholder="Filter by title, author, tag…" className="h-8 pl-8" />
+          <Input value={text} onChange={(e) => setText(e.target.value)} placeholder="Filter by title, author, tag…" className="h-11 pl-8 md:h-8" />
         </div>
-        <Popover>
-          <PopoverTrigger asChild>
-            <Button size="md" className="h-8">
+        <ResponsivePopover title="Filters" align="start" className="w-[440px] p-4" trigger={(
+            <Button size="md" className="h-11 md:h-8">
               <ListFilter /> Filters
               {activeFilters > 0 && <span className="grid size-4.5 place-items-center rounded-full bg-accent text-[10px] font-semibold text-accent-fg">{activeFilters}</span>}
             </Button>
-          </PopoverTrigger>
-          <PopoverContent align="start" className="w-[440px] p-4">
+          )}>
             <div className="grid grid-cols-2 gap-x-6 gap-y-4 text-[13px]">
               <div>
                 <div className="mb-2 text-[12px] font-medium text-subtle">Format</div>
@@ -235,7 +258,7 @@ export function LibraryView({ preset = {}, emptyTitle, emptyDescription }: { pre
               </div>
               <label className="flex flex-col gap-1.5">
                 <span className="text-[12px] font-medium text-subtle">Author</span>
-                <Select value={filters.author} onChange={(e) => setFilters({ ...filters, author: e.target.value })} className="h-8">
+                <Select value={filters.author} onChange={(e) => setFilters({ ...filters, author: e.target.value })} className="h-11 md:h-8">
                   <option value="">Any author</option>
                   {authors.map((a) => <option key={a} value={a}>{a}</option>)}
                 </Select>
@@ -243,7 +266,7 @@ export function LibraryView({ preset = {}, emptyTitle, emptyDescription }: { pre
               {!preset.collectionId && (
                 <label className="flex flex-col gap-1.5">
                   <span className="text-[12px] font-medium text-subtle">Collection</span>
-                  <Select value={filters.collectionId} onChange={(e) => setFilters({ ...filters, collectionId: e.target.value })} className="h-8">
+                  <Select value={filters.collectionId} onChange={(e) => setFilters({ ...filters, collectionId: e.target.value })} className="h-11 md:h-8">
                     <option value="">Any collection</option>
                     {collectionOptions(collections).map((c) => <option key={c.id} value={c.id}>{"  ".repeat(c.depth * 2)}{c.label}</option>)}
                   </Select>
@@ -251,7 +274,7 @@ export function LibraryView({ preset = {}, emptyTitle, emptyDescription }: { pre
               )}
               <label className="flex flex-col gap-1.5">
                 <span className="text-[12px] font-medium text-subtle">Date added</span>
-                <Select value={filters.added} onChange={(e) => setFilters({ ...filters, added: e.target.value as Filters["added"] })} className="h-8">
+                <Select value={filters.added} onChange={(e) => setFilters({ ...filters, added: e.target.value as Filters["added"] })} className="h-11 md:h-8">
                   <option value="any">Any time</option>
                   <option value="7">Last 7 days</option>
                   <option value="30">Last 30 days</option>
@@ -259,7 +282,7 @@ export function LibraryView({ preset = {}, emptyTitle, emptyDescription }: { pre
                 </Select>
               </label>
               {!preset.favorites && (
-                <label className="flex items-end gap-2 pb-1.5">
+                <label className="flex items-end gap-2 pb-1.5 max-md:min-h-11 max-md:items-center">
                   <input type="checkbox" checked={filters.favorites} onChange={(e) => setFilters({ ...filters, favorites: e.target.checked })} className="size-4 accent-[var(--accent)]" />
                   <span>Favorites only</span>
                 </label>
@@ -267,27 +290,45 @@ export function LibraryView({ preset = {}, emptyTitle, emptyDescription }: { pre
             </div>
             {activeFilters > 0 && (
               <div className="mt-4 flex justify-end border-t border-border pt-3">
-                <Button variant="ghost" size="sm" onClick={() => setFilters(EMPTY)}>Clear all filters</Button>
+                <Button variant="ghost" size="sm" className="max-md:min-h-11" onClick={() => setFilters(EMPTY)}>Clear all filters</Button>
               </div>
             )}
-          </PopoverContent>
-        </Popover>
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button className="h-8">
-              <ArrowUpDown /> {SORTS.find((s) => s.key === sort)?.label}
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" className="w-48">
-            <DropdownMenuLabel>Sort by</DropdownMenuLabel>
+        </ResponsivePopover>
+        <ResponsivePopover
+          title="Sort by"
+          trigger={sortTrigger}
+          open={sortOpen}
+          onOpenChange={setSortOpen}
+          desktop={(
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>{sortTrigger}</DropdownMenuTrigger>
+              <DropdownMenuContent align="start" className="w-48">
+                <DropdownMenuLabel>Sort by</DropdownMenuLabel>
+                {SORTS.map((s) => (
+                  <DropdownMenuCheckboxItem key={s.key} checked={sort === s.key} onSelect={() => setSetting("library.sort", s.key)}>
+                    {s.label}
+                  </DropdownMenuCheckboxItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
+        >
+          <div role="group" aria-label="Sort by">
             {SORTS.map((s) => (
-              <DropdownMenuCheckboxItem key={s.key} checked={sort === s.key} onSelect={() => setSetting("library.sort", s.key)}>
+              <button
+                key={s.key}
+                type="button"
+                aria-pressed={sort === s.key}
+                className="flex min-h-12 w-full items-center justify-between rounded-md px-3 text-left text-[15px] active:bg-bg-subtle"
+                onClick={() => { setSetting("library.sort", s.key); setSortOpen(false); }}
+              >
                 {s.label}
-              </DropdownMenuCheckboxItem>
+                {sort === s.key && <Check className="size-4 text-accent" />}
+              </button>
             ))}
-          </DropdownMenuContent>
-        </DropdownMenu>
-        <span className="text-[12px] text-subtle">
+          </div>
+        </ResponsivePopover>
+        <span className="text-[12px] text-subtle max-[390px]:hidden">
           {filtered.length} {filtered.length === 1 ? "document" : "documents"}
         </span>
         <div className="ml-auto">
@@ -305,7 +346,7 @@ export function LibraryView({ preset = {}, emptyTitle, emptyDescription }: { pre
 
       {/* Bulk actions */}
       {selected.size > 0 && (
-        <div className="sticky top-[57px] z-10 mx-4 md:mx-8 mt-3 flex items-center gap-1.5 rounded-lg border border-accent/30 bg-accent-soft px-3 py-1.5 shadow-sm animate-slide-up">
+        <div className="sticky top-[57px] z-10 mx-4 md:mx-8 mt-3 flex items-center gap-1.5 rounded-lg border border-accent/30 bg-accent-soft px-3 py-1.5 shadow-sm animate-slide-up max-md:static max-md:flex-wrap max-md:[&_button]:min-h-11 max-md:motion-reduce:animate-none">
           <span className="mr-2 text-[13px] font-medium">{selected.size} selected</span>
           <DropdownMenu>
             <DropdownMenuTrigger asChild><Button variant="ghost" size="sm"><CircleDot /> Status</Button></DropdownMenuTrigger>
@@ -366,7 +407,7 @@ export function LibraryView({ preset = {}, emptyTitle, emptyDescription }: { pre
 
 function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; children: React.ReactNode }) {
   return (
-    <button onClick={onClick} className={cn("inline-flex h-7 items-center gap-1.5 rounded-md border px-2.5 text-[13px] transition-colors", on ? "border-accent/40 bg-accent-soft text-fg" : "border-border text-muted hover:text-fg")}>
+    <button onClick={onClick} className={cn("inline-flex h-7 items-center gap-1.5 rounded-md border px-2.5 text-[13px] transition-colors max-md:min-h-11 max-md:active:bg-bg-subtle max-md:motion-reduce:transition-none", on ? "border-accent/40 bg-accent-soft text-fg" : "border-border text-muted hover:text-fg")}>
       {children}
     </button>
   );
@@ -388,13 +429,14 @@ function useContainerWidth(ref: React.RefObject<HTMLDivElement | null>) {
 }
 
 function VirtualGrid({ docs, selected, onSelect }: { docs: Document[]; selected: Set<string>; onSelect: (id: string, e: React.MouseEvent) => void }) {
+  const phone = usePhoneLayout();
   const ref = useRef<HTMLDivElement>(null);
   const width = useContainerWidth(ref);
   const gap = 12;
   const minCard = 168;
-  const cols = Math.max(2, Math.floor((width + gap) / (minCard + gap)));
+  const cols = phone ? (width >= 398 ? 3 : 2) : Math.max(2, Math.floor((width + gap) / (minCard + gap)));
   const cardW = width ? (width - gap * (cols - 1)) / cols : minCard;
-  const rowH = cardW * 1.5 + 92;
+  const rowH = cardW * 1.5 + (phone ? 102 : 92);
   const rows = Math.ceil(docs.length / cols);
   const getScroll = useScrollParent();
   const virtualizer = useVirtualizer({
@@ -431,7 +473,7 @@ function VirtualList({ docs, selected, onSelect, tagName }: { docs: Document[]; 
   const selecting = selected.size > 0;
   return (
     <div className="mx-4 md:mx-8 my-4 overflow-hidden rounded-lg border border-border bg-surface/50">
-      <div className="grid h-9 grid-cols-[28px_minmax(0,3fr)_minmax(0,1.6fr)_80px_110px_110px_80px_32px] max-md:grid-cols-[28px_minmax(0,1fr)_32px] max-md:[&>*:nth-child(n+3):nth-child(-n+7)]:hidden items-center gap-3 border-b border-border bg-bg-subtle/60 px-3 text-[12px] font-medium text-subtle">
+      <div className="grid h-9 grid-cols-[28px_minmax(0,3fr)_minmax(0,1.6fr)_80px_110px_110px_80px_32px] max-md:grid-cols-[44px_minmax(0,1fr)_44px] max-md:[&>*:nth-child(n+3):nth-child(-n+7)]:hidden items-center gap-3 border-b border-border bg-bg-subtle/60 px-3 text-[12px] font-medium text-subtle">
         <span />
         <span>Title</span>
         <span>Author</span>

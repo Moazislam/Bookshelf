@@ -2,6 +2,7 @@ import { listen } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
 import { toast } from "sonner";
 import { api, errorMessage } from "@/services/api";
+import { isAndroidApp, listenAndroidIntents, takePendingAndroidIntents } from "@/services/androidSystem";
 import { enqueuePdfProcessing } from "@/services/pdfProcessing";
 import { refreshLibrary } from "@/stores/library";
 import { useUI } from "@/stores/ui";
@@ -9,13 +10,24 @@ import type { ImportProgress, ImportReport } from "@/types";
 
 export const SUPPORTED_EXTENSIONS = ["pdf", "epub", "txt", "md", "markdown", "cbz", "docx", "pptx"];
 
-let listening = false;
+let listenersReady: Promise<void> | undefined;
 const jobLabels = new Map<string, number>();
+type OpenDocument = (id: string) => void;
+const incomingJobs = new Map<string, OpenDocument>();
+const completedWhileStarting = new Map<string, { report: ImportReport; ready: Promise<void> }>();
+let startingIncomingJobs = 0;
+
+function openImportedDocument(report: ImportReport, openDocument: OpenDocument) {
+  const id = report.imported[0] ?? report.relinked[0] ?? report.duplicates[0]?.existingId;
+  if (id) openDocument(id);
+}
 
 /** Subscribe once to backend import events. */
-export async function initImportListeners() {
-  if (listening) return;
-  listening = true;
+export function initImportListeners() {
+  return listenersReady ??= registerImportListeners();
+}
+
+async function registerImportListeners() {
   await listen<ImportProgress>("import-progress", ({ payload }) => {
     useUI.getState().upsertTask({
       id: payload.jobId,
@@ -28,7 +40,13 @@ export async function initImportListeners() {
   await listen<ImportReport>("import-complete", async ({ payload }) => {
     const ui = useUI.getState();
     jobLabels.delete(payload.jobId);
-    await refreshLibrary();
+    const openDocument = incomingJobs.get(payload.jobId);
+    incomingJobs.delete(payload.jobId);
+    const ready = refreshLibrary().catch((e) => console.warn("Could not refresh the library after import", e));
+    // A duplicate can finish before the command returning its job ID does.
+    if (!openDocument && startingIncomingJobs) completedWhileStarting.set(payload.jobId, { report: payload, ready });
+    await ready;
+    if (openDocument) openImportedDocument(payload, openDocument);
     if (payload.pdfPending.length) enqueuePdfProcessing(payload.pdfPending);
 
     const added = payload.imported.length;
@@ -63,19 +81,55 @@ export async function initImportListeners() {
   });
 }
 
-export async function importPaths(paths: string[], collectionId?: string | null) {
+export async function importPaths(paths: string[], collectionId?: string | null, openDocument?: OpenDocument) {
   if (!paths.length) return;
+  if (openDocument) startingIncomingJobs++;
   try {
     const job = await api.importPaths(paths, collectionId);
     if (job.total === 0) {
       toast.message("No supported files found", { description: "BookShelf can import PDF, EPUB, CBZ, Word (.docx), PowerPoint (.pptx), TXT and Markdown files." });
       return;
     }
+    if (openDocument) {
+      const completed = completedWhileStarting.get(job.jobId);
+      if (completed) {
+        await completed.ready;
+        openImportedDocument(completed.report, openDocument);
+        return;
+      }
+      incomingJobs.set(job.jobId, openDocument);
+    }
     jobLabels.set(job.jobId, job.total);
     useUI.getState().upsertTask({ id: job.jobId, label: `Importing ${job.total} file${job.total > 1 ? "s" : ""}`, progress: 0, status: "running" });
   } catch (e) {
     toast.error("Import failed", { description: errorMessage(e) });
+  } finally {
+    if (openDocument && --startingIncomingJobs === 0) completedWhileStarting.clear();
   }
+}
+
+let incomingListenersReady: Promise<void> | undefined;
+
+export function initAndroidImportListeners(openDocument: OpenDocument) {
+  if (!isAndroidApp()) return;
+  incomingListenersReady ??= (async () => {
+    await initImportListeners();
+    let draining = Promise.resolve();
+    const drain = () => {
+      draining = draining.then(async () => {
+        for (const paths of await takePendingAndroidIntents()) {
+          await importPaths(paths, null, paths.length === 1 ? openDocument : undefined);
+        }
+      }).catch((e) => {
+        toast.error("Could not open files from Android", { description: errorMessage(e) });
+      });
+    };
+    await listenAndroidIntents(drain);
+    drain();
+  })().catch((e) => {
+    incomingListenersReady = undefined;
+    console.warn("Could not listen for incoming Android files", e);
+  });
 }
 
 export async function pickAndImportFiles(collectionId?: string | null) {

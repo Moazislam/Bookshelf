@@ -4,6 +4,7 @@ import { ArrowRight, BookOpen, Flame, Folder, Library, Settings2, Upload } from 
 import { Bar, BarChart, ResponsiveContainer, Tooltip as ChartTooltip, XAxis } from "recharts";
 import { Button, DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuLabel, DropdownMenuTrigger, EmptyState, Progress, Skeleton } from "@/components/ui";
 import { DocumentCover } from "@/components/library/DocumentCover";
+import { FirstBookCard } from "@/components/library/LibraryView";
 import { useAsync, useBreadcrumbs } from "@/hooks";
 import { useLibrary } from "@/stores/library";
 import { useSettings } from "@/stores/settings";
@@ -14,7 +15,7 @@ import type { Document } from "@/types";
 
 function Section({ title, to, children, action }: { title: string; to?: string; children: React.ReactNode; action?: React.ReactNode }) {
   return (
-    <section className="animate-slide-up">
+    <section className="animate-slide-up max-md:motion-reduce:animate-none">
       <div className="mb-3 flex items-baseline justify-between">
         <h2 className="font-serif text-[19px] font-medium">{title}</h2>
         {action ?? (to && (
@@ -42,7 +43,7 @@ function ContinueCard({ doc }: { doc: Document }) {
             <span>{relativeTime(doc.openedAt)}</span>
           </div>
           <Progress value={doc.progress} />
-          <Button size="sm" variant="primary" className="mt-3 w-full" onClick={() => navigate(`/read/${doc.id}`)} disabled={doc.missing}>
+          <Button size="sm" variant="primary" className="mt-3 w-full max-md:min-h-11" onClick={() => navigate(`/read/${doc.id}`)} disabled={doc.missing}>
             <BookOpen /> Continue reading
           </Button>
         </div>
@@ -76,10 +77,11 @@ export function DashboardPage() {
 
   if (loaded && documents.length === 0) {
     return (
-      <div className="mx-auto max-w-3xl px-4 md:px-8 py-16">
+      <div className="mx-auto max-w-3xl px-4 py-8 md:px-8 md:py-16">
         <h1 className="font-serif text-[34px] font-medium">{new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" })}</h1>
         <p className="mt-2 text-[15px] text-muted">A quiet place for everything you read</p>
-        <div className="mt-10 rounded-2xl border border-dashed border-border-strong bg-surface p-10 text-center">
+        <div className="mt-7 md:hidden"><FirstBookCard /></div>
+        <div className="mt-10 hidden rounded-2xl border border-dashed border-border-strong bg-surface p-10 text-center md:block">
           <div className="mx-auto grid size-14 place-items-center rounded-2xl bg-accent-soft text-accent">
             <Library className="size-6" />
           </div>
@@ -131,7 +133,7 @@ export function DashboardPage() {
               ))}
             </DropdownMenuContent>
           </DropdownMenu>
-          <Button variant="primary" onClick={() => pickAndImportFiles()}>
+          <Button variant="primary" className="hidden md:inline-flex" onClick={() => pickAndImportFiles()}>
             <Upload /> Import
           </Button>
         </div>
@@ -172,7 +174,7 @@ export function DashboardPage() {
         <Section title="Recently added" to="/library">
           <div className="grid grid-cols-[repeat(auto-fill,minmax(128px,1fr))] gap-4">
             {recent.map((d) => (
-              <Link key={d.id} to={`/read/${d.id}`} className="group">
+              <Link key={d.id} to={`/read/${d.id}`} className="group max-md:active:opacity-75">
                 <DocumentCover doc={d} className="aspect-[2/3] w-full rounded-[4px] shadow-md transition-opacity group-hover:opacity-90" />
                 <div className="mt-2 line-clamp-2 text-[13px] font-medium leading-snug">{d.title}</div>
                 <div className="truncate text-[12px] text-muted">{relativeTime(d.addedAt)}</div>
@@ -188,7 +190,7 @@ export function DashboardPage() {
             {collections.filter((c) => !c.parentId).length ? (
               <div className="grid grid-cols-2 gap-2.5">
                 {collections.filter((c) => !c.parentId).slice(0, 6).map((c) => (
-                  <Link key={c.id} to={`/collections/${c.id}`} className="flex items-center gap-3 rounded-lg border border-border bg-surface p-3 shadow-sm transition-colors hover:border-border-strong">
+                  <Link key={c.id} to={`/collections/${c.id}`} className="flex items-center gap-3 rounded-lg border border-border bg-surface p-3 shadow-sm transition-colors hover:border-border-strong max-md:active:bg-bg-subtle max-md:motion-reduce:transition-none">
                     <div className="grid size-9 shrink-0 place-items-center rounded-lg" style={{ background: `color-mix(in srgb, ${swatch(c.color)} 18%, var(--surface))` }}>
                       <Folder className="size-4" style={{ color: swatch(c.color) }} />
                     </div>

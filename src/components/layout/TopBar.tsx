@@ -10,11 +10,10 @@ import {
   DropdownMenuTrigger,
   IconButton,
   Kbd,
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
   Progress,
+  ResponsivePopover,
 } from "@/components/ui";
+import { usePhoneLayout } from "@/components/ui/Sheet";
 import { pickAndImportFiles, pickAndImportFolder } from "@/features/documents/importer";
 import { cn, relativeTime } from "@/utils";
 import { isMobile } from "@/services/api";
@@ -26,8 +25,7 @@ function TaskIndicator() {
   const running = tasks.filter((t) => t.status === "running");
   const errors = tasks.filter((t) => t.status === "error");
   return (
-    <Popover>
-      <PopoverTrigger asChild>
+    <ResponsivePopover title="Activity" align="end" className="w-80 p-0" trigger={(
         <Button variant="ghost" size="icon" aria-label="Background tasks" className="relative">
           {running.length ? (
             <LoaderCircle className="animate-spin text-accent" />
@@ -38,9 +36,8 @@ function TaskIndicator() {
           )}
           {running.length > 0 && <span className="absolute right-1 top-1 size-1.5 rounded-full bg-accent" />}
         </Button>
-      </PopoverTrigger>
-      <PopoverContent align="end" className="w-80 p-0">
-        <div className="border-b border-border px-3.5 py-2.5 text-[12px] font-medium text-subtle">Activity</div>
+      )}>
+        <div className="hidden border-b border-border px-3.5 py-2.5 text-[12px] font-medium text-subtle md:block">Activity</div>
         {tasks.length === 0 ? (
           <p className="px-3.5 py-6 text-center text-[13px] text-muted">No background tasks. Imports and indexing show up here.</p>
         ) : (
@@ -51,7 +48,7 @@ function TaskIndicator() {
                   {t.status === "running" ? <LoaderCircle className="size-3.5 animate-spin text-accent" /> : t.status === "error" ? <CircleExclamationPoint className="size-3.5 text-danger" /> : <CircleCheck className="size-3.5 text-success" />}
                   <span className="truncate text-[13px] font-medium">{t.label}</span>
                   {t.status !== "running" && (
-                    <button className="ml-auto text-[11px] text-subtle hover:text-fg" onClick={() => removeTask(t.id)}>
+                    <button className="ml-auto text-[11px] text-subtle hover:text-fg max-md:min-h-11 max-md:px-2 max-md:active:bg-bg-subtle" onClick={() => removeTask(t.id)}>
                       Dismiss
                     </button>
                   )}
@@ -63,8 +60,7 @@ function TaskIndicator() {
             ))}
           </ul>
         )}
-      </PopoverContent>
-    </Popover>
+    </ResponsivePopover>
   );
 }
 
@@ -96,12 +92,13 @@ export function ThemeToggle() {
 }
 
 export function TopBar() {
+  const phone = usePhoneLayout();
   const toggleSidebar = useUI((s) => s.toggleSidebar);
   const setNavOpen = useUI((s) => s.setMobileNavOpen);
   const setSearchOpen = useUI((s) => s.setSearchOpen);
   const crumbs = useUI((s) => s.breadcrumbs);
   // Below the md breakpoint the sidebar is a drawer rather than a column.
-  const onToggle = () => (window.matchMedia("(max-width: 767px)").matches ? setNavOpen(true) : toggleSidebar());
+  const onToggle = () => (phone ? setNavOpen(true) : toggleSidebar());
   return (
     <header className="shrink-0 border-b border-border bg-bg/80 pt-safe-t backdrop-blur">
      <div className="flex h-13 items-center gap-2 px-3">
@@ -125,7 +122,7 @@ export function TopBar() {
 
       <button
         onClick={() => setSearchOpen(true)}
-        className="mx-auto flex h-8.5 w-full min-w-0 max-w-[420px] flex-1 items-center sm:flex-none gap-2 rounded-md border border-border bg-surface px-3 text-[13px] text-subtle shadow-sm transition-colors hover:border-border-strong"
+        className="mx-auto flex h-8.5 w-full min-w-0 max-w-[420px] flex-1 items-center sm:flex-none gap-2 rounded-md border border-border bg-surface px-3 text-[13px] text-subtle shadow-sm transition-colors hover:border-border-strong max-md:h-11 max-md:active:bg-bg-subtle max-md:motion-reduce:transition-none"
       >
         <Search className="size-4" />
         <span className="truncate">Search documents, notes, highlights…</span>
@@ -159,7 +156,7 @@ export function TopBar() {
           </DropdownMenuContent>
         </DropdownMenu>
         <TaskIndicator />
-        <span className="hidden sm:contents">
+        <span className="hidden md:contents">
           <EyeComfortToggle />
           <ThemeToggle />
         </span>

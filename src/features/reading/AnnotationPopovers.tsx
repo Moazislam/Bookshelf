@@ -2,8 +2,11 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Copy, MessageSquare, StickyNote, Trash } from "lucide-react";
 import { toast } from "sonner";
 import { api, errorMessage } from "@/services/api";
+import { androidHaptic } from "@/services/androidSystem";
+import { BackPriority, useBackHandler } from "@/hooks/useBackHandler";
 import { useReader, HIGHLIGHT_COLORS, HL_SWATCH } from "./store";
 import { Button, Textarea, Tooltip } from "@/components/ui";
+import { Sheet, usePhoneLayout } from "@/components/ui/Sheet";
 import { cn } from "@/utils";
 import type { HighlightColor } from "@/types";
 
@@ -31,7 +34,7 @@ function ColorDots({ value, onPick }: { value?: HighlightColor; onPick: (c: High
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => onPick(c)}
             aria-label={`Highlight ${c}`}
-            className={cn("size-6 rounded-full border-2 border-surface shadow-sm transition-shadow", value === c && "ring-2 ring-fg/50")}
+            className={cn("size-10 shrink-0 rounded-full border-2 border-surface shadow-sm transition-shadow max-md:active:brightness-90 md:size-6", value === c && "ring-2 ring-fg/50")}
             style={{ background: HL_SWATCH[c] }}
           />
         </Tooltip>
@@ -46,7 +49,14 @@ export function SelectionPopover() {
   const engine = useReader((s) => s.engine);
   const set = useReader((s) => s.set);
   const lastColor = useReader((s) => s.lastColor);
+  const phone = usePhoneLayout();
   const { ref, style } = useFloating(selection?.rect);
+  const dismiss = () => {
+    engine?.clearSelection?.();
+    window.getSelection()?.removeAllRanges();
+    set({ selection: null });
+  };
+  useBackHandler(Boolean(selection), dismiss, BackPriority.selection);
   if (!selection || !doc) return null;
 
   const create = async (color: HighlightColor, withComment = false) => {
@@ -63,15 +73,21 @@ export function SelectionPopover() {
       const highlights = [...useReader.getState().highlights, h].sort((a, b) => a.sortKey - b.sortKey);
       set({ highlights, selection: null, lastColor: color, activeHighlight: withComment ? { id: h.id, rect: selection.rect } : null });
       engine?.clearSelection?.();
+      void androidHaptic();
     } catch (e) {
       toast.error("Could not save highlight", { description: errorMessage(e) });
     }
   };
 
   return (
-    <div ref={ref} style={style} className="fixed z-50 flex items-center gap-1 rounded-xl border border-border bg-surface p-1.5 shadow-lg animate-scale-in" onMouseDown={(e) => e.preventDefault()}>
+    <div
+      ref={ref}
+      style={phone ? undefined : style}
+      className="fixed z-50 flex items-center gap-1 rounded-xl border border-border bg-surface p-1.5 shadow-lg max-md:inset-x-2 max-md:bottom-[calc(env(safe-area-inset-bottom,0px)+0.5rem)] max-md:mx-auto max-md:w-fit max-md:max-w-[calc(100%-1rem)] max-md:flex-wrap max-md:justify-center max-md:motion-safe:animate-scale-in md:animate-scale-in"
+      onMouseDown={(e) => e.preventDefault()}
+    >
       {doc.format === "cbz" || doc.format === "pptx" ? null : <ColorDots onPick={(c) => create(c)} />}
-      <span className="mx-1 h-5 w-px bg-border" />
+      <span className="mx-1 hidden h-5 w-px bg-border md:block" />
       <Tooltip content="Highlight & comment" side="top">
         <Button variant="ghost" size="icon-sm" onClick={() => create(lastColor, true)} aria-label="Highlight and add comment">
           <MessageSquare />
@@ -85,7 +101,8 @@ export function SelectionPopover() {
           onClick={() => {
             void navigator.clipboard.writeText(selection.text);
             toast.success("Copied to clipboard");
-            set({ selection: null });
+            if (phone) dismiss();
+            else set({ selection: null });
           }}
         >
           <Copy />
@@ -101,11 +118,12 @@ export function HighlightPopover({ onAddNote }: { onAddNote: (highlightId: strin
   const set = useReader((s) => s.set);
   const h = highlights.find((x) => x.id === active?.id);
   const [comment, setComment] = useState("");
+  const phone = usePhoneLayout();
   const { ref, style } = useFloating(active?.rect);
   useEffect(() => setComment(h?.comment ?? ""), [h?.id, h?.comment]);
-  if (!active || !h) return null;
 
   const update = async (color?: HighlightColor, c?: string) => {
+    if (!h) return;
     try {
       const updated = await api.updateHighlight(h.id, color, c);
       set({ highlights: useReader.getState().highlights.map((x) => (x.id === h.id ? updated : x)) });
@@ -113,6 +131,13 @@ export function HighlightPopover({ onAddNote }: { onAddNote: (highlightId: strin
       toast.error("Could not update highlight", { description: errorMessage(e) });
     }
   };
+  const dismiss = () => {
+    if (phone && comment !== (h?.comment ?? "")) void update(undefined, comment);
+    set({ activeHighlight: null });
+  };
+  useBackHandler(Boolean(active && h), dismiss, BackPriority.selection);
+  if (!active || !h) return null;
+
   const remove = async () => {
     try {
       await api.deleteHighlight(h.id);
@@ -131,9 +156,9 @@ export function HighlightPopover({ onAddNote }: { onAddNote: (highlightId: strin
     }
   };
 
-  return (
-    <div ref={ref} style={style} className="fixed z-50 w-72 rounded-xl border border-border bg-surface p-3 shadow-lg animate-scale-in">
-      <div className="flex items-center justify-between">
+  const controls = (
+    <>
+      <div className="flex flex-wrap items-center justify-between gap-y-1">
         <ColorDots value={h.color} onPick={(c) => update(c)} />
         <div className="flex">
           <Tooltip content="Add a note" side="top">
@@ -157,9 +182,15 @@ export function HighlightPopover({ onAddNote }: { onAddNote: (highlightId: strin
         }}
         placeholder="Add a comment…"
         className="mt-2.5 min-h-16 text-[13px]"
-        autoFocus={!h.comment}
+        autoFocus={!phone && !h.comment}
       />
-      <p className="mt-1.5 text-[11px] text-subtle">Saved automatically · Ctrl+Enter to close</p>
+      <p className="mt-1.5 text-[11px] text-subtle">Saved automatically<span className="hidden md:inline"> · Ctrl+Enter to close</span></p>
+    </>
+  );
+  if (phone) return <Sheet open title="Highlight" onOpenChange={(open) => !open && dismiss()}>{controls}</Sheet>;
+  return (
+    <div ref={ref} style={style} className="fixed z-50 w-72 rounded-xl border border-border bg-surface p-3 shadow-lg animate-scale-in">
+      {controls}
     </div>
   );
 }

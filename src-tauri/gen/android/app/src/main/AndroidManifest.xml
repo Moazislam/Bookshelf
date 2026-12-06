@@ -6,8 +6,10 @@
     <uses-feature android:name="android.software.leanback" android:required="false" />
 
     <application
+        android:enableOnBackInvokedCallback="true"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:theme="@style/Theme.bookshelf"
         android:usesCleartextTraffic="${usesCleartextTraffic}">
         <activity
@@ -21,6 +23,65 @@
                 <category android:name="android.intent.category.LAUNCHER" />
                 <!-- AndroidTV support -->
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/pdf" />
+                <data android:mimeType="application/epub+zip" />
+                <data android:mimeType="application/vnd.comicbook+zip" />
+                <data android:mimeType="application/x-cbz" />
+                <data android:mimeType="text/plain" />
+                <data android:mimeType="text/markdown" />
+                <data android:mimeType="application/vnd.openxmlformats-officedocument.wordprocessingml.document" />
+                <data android:mimeType="application/vnd.openxmlformats-officedocument.presentationml.presentation" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/pdf" />
+                <data android:mimeType="application/epub+zip" />
+                <data android:mimeType="application/vnd.comicbook+zip" />
+                <data android:mimeType="application/x-cbz" />
+                <data android:mimeType="text/plain" />
+                <data android:mimeType="text/markdown" />
+                <data android:mimeType="application/vnd.openxmlformats-officedocument.wordprocessingml.document" />
+                <data android:mimeType="application/vnd.openxmlformats-officedocument.presentationml.presentation" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/octet-stream" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:host="*" />
+                <!-- Keep simple patterns for Android 11 and earlier. Suffixes on
+                     Android 12+ also match names with several dots. -->
+                <data android:pathPattern=".*\\.pdf" android:pathSuffix=".pdf" />
+                <data android:pathPattern=".*\\.epub" android:pathSuffix=".epub" />
+                <data android:pathPattern=".*\\.cbz" android:pathSuffix=".cbz" />
+                <data android:pathPattern=".*\\.txt" android:pathSuffix=".txt" />
+                <data android:pathPattern=".*\\.md" android:pathSuffix=".md" />
+                <data android:pathPattern=".*\\.markdown" android:pathSuffix=".markdown" />
+                <data android:pathPattern=".*\\.docx" android:pathSuffix=".docx" />
+                <data android:pathPattern=".*\\.pptx" android:pathSuffix=".pptx" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <!-- A missing MIME type only matches a filter without a MIME type. -->
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:host="*" />
+                <data android:pathPattern=".*\\.pdf" android:pathSuffix=".pdf" />
+                <data android:pathPattern=".*\\.epub" android:pathSuffix=".epub" />
+                <data android:pathPattern=".*\\.cbz" android:pathSuffix=".cbz" />
+                <data android:pathPattern=".*\\.txt" android:pathSuffix=".txt" />
+                <data android:pathPattern=".*\\.md" android:pathSuffix=".md" />
+                <data android:pathPattern=".*\\.markdown" android:pathSuffix=".markdown" />
+                <data android:pathPattern=".*\\.docx" android:pathSuffix=".docx" />
+                <data android:pathPattern=".*\\.pptx" android:pathSuffix=".pptx" />
             </intent-filter>
         </activity>
 

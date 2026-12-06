@@ -3,6 +3,7 @@ import { open, save, ask } from "@tauri-apps/plugin-dialog";
 import { Archive, BookOpen, Check, Database, FolderOpen, Keyboard, Library, Palette, RefreshCw, RotateCcw, Upload, Download, Wrench } from "lucide-react";
 import { toast } from "sonner";
 import { api, errorMessage, isMobile, isTauri } from "@/services/api";
+import { isAndroidApp } from "@/services/androidSystem";
 import { checkForUpdates, openReleasePage } from "@/services/updates";
 import { useBreadcrumbs, useAsync, formatShortcut } from "@/hooks";
 import { useSettings, DEFAULT_SHORTCUTS, DARK_PALETTES, LIGHT_PALETTES, type Accent, type Settings } from "@/stores/settings";
@@ -121,6 +122,16 @@ function Reading() {
   const set = useSettings((s) => s.set);
   return (
     <>
+      {isAndroidApp() && (
+        <Group title="Android">
+          <Row label="Keep screen on" description="Keep the display awake while a book is open.">
+            <Switch checked={v["reading.keepScreenOn"]} onChange={(x) => set("reading.keepScreenOn", x)} label="Keep screen on" />
+          </Row>
+          <Row label="Volume buttons turn pages" description="Use volume down for next and volume up for previous.">
+            <Switch checked={v["reading.volumeKeys"]} onChange={(x) => set("reading.volumeKeys", x)} label="Volume buttons turn pages" />
+          </Row>
+        </Group>
+      )}
       <Group title="PDF">
         <Row label="Default zoom">
           <Select value={String(v["reading.pdfZoom"])} onChange={(e) => set("reading.pdfZoom", e.target.value === "fit-width" || e.target.value === "fit-page" ? e.target.value : Number(e.target.value))} className="w-40">

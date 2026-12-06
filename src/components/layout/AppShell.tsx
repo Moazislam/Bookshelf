@@ -4,9 +4,11 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { Upload } from "lucide-react";
 import { Sidebar } from "./Sidebar";
 import { TopBar } from "./TopBar";
-import { BottomNav } from "./BottomNav";
+import { AddBooksButton, BottomNav } from "./BottomNav";
+import { usePhoneLayout } from "@/components/ui/Sheet";
 import { SearchPalette } from "@/components/search/SearchPalette";
 import { useShortcut } from "@/hooks";
+import { BackPriority, useBackHandler } from "@/hooks/useBackHandler";
 import { useUI } from "@/stores/ui";
 import { useSettings } from "@/stores/settings";
 import { importPaths, pickAndImportFiles } from "@/features/documents/importer";
@@ -52,8 +54,10 @@ export function AppShell() {
   const dragging = useFileDrop();
   const navigate = useNavigate();
   const location = useLocation();
+  const phone = usePhoneLayout();
   const navOpen = useUI((s) => s.mobileNavOpen);
   const setNavOpen = useUI((s) => s.setMobileNavOpen);
+  useBackHandler(phone && navOpen, () => setNavOpen(false), BackPriority.drawer);
   useEffect(() => setNavOpen(false), [location.pathname, setNavOpen]);
   useEffect(() => {
     // Allow the reader's "back" to land somewhere sensible on first launch.
@@ -70,8 +74,8 @@ export function AppShell() {
       </div>
       {navOpen && (
         <div className="fixed inset-0 z-50 md:hidden">
-          <div className="absolute inset-0 bg-black/40 animate-fade-in" onClick={() => setNavOpen(false)} />
-          <div className="absolute inset-y-0 left-0 shadow-lg animate-slide-in-left">
+          <div className="absolute inset-0 bg-black/40 motion-safe:animate-fade-in" onClick={() => setNavOpen(false)} />
+          <div className="absolute inset-y-0 left-0 shadow-lg motion-safe:animate-slide-in-left">
             <Sidebar drawer />
           </div>
         </div>
@@ -82,6 +86,9 @@ export function AppShell() {
           <Outlet />
         </main>
         <BottomNav />
+        {phone && (location.pathname === "/" || location.pathname === "/library") && (
+          <AddBooksButton key={location.pathname} />
+        )}
       </div>
       <SearchPalette />
       <GlobalShortcuts />
