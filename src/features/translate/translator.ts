@@ -2,9 +2,10 @@
  * Offline translation, main-thread side: routes (with a pivot through English), the
  * request queue, and the lifetime of the one translation worker.
  */
+import type { TextLanguage } from "@/lib/language";
 import { fileUrl } from "@/services/api";
 
-export type Lang = "en" | "de" | "fr" | "ar";
+export type Lang = TextLanguage;
 
 export const LANGUAGES: { code: Lang; name: string }[] = [
   { code: "en", name: "English" },

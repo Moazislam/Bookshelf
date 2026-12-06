@@ -14,6 +14,13 @@ describe("pickSpeechLanguage", () => {
     expect(pickSpeechLanguage("Das ist der Hund.")).toBe("de");
     expect(pickSpeechLanguage("Is this the book?", null)).toBe("en");
   });
+
+  it("keeps metadata for punctuation-only text and canonicalizes ISO 639 aliases", () => {
+    expect(pickSpeechLanguage("،؛؟١٢٣ًَ", "en-US")).toBe("en-US");
+    expect(pickSpeechLanguage("Berlin", "ger")).toBe("de");
+    expect(pickSpeechLanguage("Bonjour", "fre")).toBe("fr");
+    expect(pickSpeechLanguage("كِتاب،", "ara")).toBe("ar");
+  });
 });
 
 describe("pickSpeechVoice", () => {

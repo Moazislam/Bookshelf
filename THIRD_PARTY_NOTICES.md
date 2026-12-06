@@ -21,3 +21,18 @@ are listed with their licences in `pnpm-lock.yaml` and `src-tauri/Cargo.lock`.
   fetched from Firefox's Remote Settings CDN only when the user downloads a pack.
 - Licence: Mozilla Public License 2.0, as published in
   <https://github.com/mozilla/firefox-translations-models>.
+
+## Liberation Sans 1.07.4 (PDF.js standard fonts)
+
+BookShelf includes four Liberation Sans fonts from PDF.js. The build copies them from
+`pdfjs-dist/standard_fonts` to `public/pdfjs/standard_fonts` and packages them in
+`dist/pdfjs/standard_fonts`. The fonts are licensed under GPLv2 with the Liberation font
+exception. The full licence is in `LICENSE_LIBERATION` alongside the fonts.
+
+Download the [Liberation Fonts 1.07.4 source archive](https://deb.debian.org/debian/pool/main/f/fonts-liberation/fonts-liberation_1.07.4.orig.tar.gz).
+
+Under GPLv2 section 3(b), BookShelf offers anyone a complete machine-readable copy of the
+corresponding font source, including the build scripts, on a standard software distribution
+medium under the same licence. This offer is valid for at least three years after BookShelf
+distributes each copy containing the fonts. Any charge will be limited to the actual cost of
+physically supplying the source. Request a copy through the [BookShelf issue tracker](https://github.com/Moazislam/Bookshelf/issues).

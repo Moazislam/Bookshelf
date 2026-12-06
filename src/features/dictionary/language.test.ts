@@ -16,6 +16,12 @@ describe("pickDictionaryLanguage", () => {
     expect(pickDictionaryLanguage("ar", "house")).toBe("en");
   });
 
+  it("uses tag aliases and retains English as the default for Latin words with Arabic metadata", () => {
+    expect(pickDictionaryLanguage("ger", "Haus")).toBe("de");
+    expect(pickDictionaryLanguage("fre", "chat")).toBe("fr");
+    expect(pickDictionaryLanguage("ara", "house")).toBe("en");
+  });
+
   it("requires an Arabic-script letter to choose the Arabic dictionary", () => {
     expect(pickDictionaryLanguage("de", "Hallo،")).toBe("de");
     expect(pickDictionaryLanguage(null, "word١")).toBe("en");
