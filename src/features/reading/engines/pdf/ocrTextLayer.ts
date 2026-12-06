@@ -82,8 +82,14 @@ export function buildOcrTextLayer(container: HTMLElement, lines: readonly OcrLin
     // These are the same CSS variables pdf.js uses, so zoom needs no remeasurement.
     span.style.setProperty("--font-height", fontHeight);
     span.style.setProperty("--scale-x", String(scaleX));
-    // Keep line breaks in the DOM text used to derive highlight quote offsets.
-    if (content.hasChildNodes()) content.append("\n");
+    // The "\n" keeps line breaks in textContent, which highlight quote offsets use.
+    // The <br> (as pdf.js emits) keeps them in the selected text too: without it the
+    // collapsed "\n" joins lines ("lighthouse,but") in copy, share and read aloud.
+    if (content.hasChildNodes()) {
+      const br = doc.createElement("br");
+      br.setAttribute("role", "presentation");
+      content.append(br, "\n");
+    }
     content.append(span);
   }
   container.replaceChildren(content);
