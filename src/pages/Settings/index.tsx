@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { open, save, ask } from "@tauri-apps/plugin-dialog";
 import { Archive, BookOpen, Check, Database, FolderOpen, Keyboard, Library, Palette, RefreshCw, RotateCcw, Upload, Download, Wrench, CircleQuestionMark } from "lucide-react";
 import { toast } from "sonner";
-import { api, errorMessage, isMobile } from "@/services/api";
+import { api, errorMessage, isMobile, type LanguagePack } from "@/services/api";
 import { isAndroidApp } from "@/services/androidSystem";
 import { canSelfUpdateOnAndroid, checkForUpdates, getCurrentVersion, installUpdate, openReleasePage, restartToFinishUpdate, usesMobileUpdates } from "@/services/updates";
 import { useBreadcrumbs, useAsync, formatShortcut } from "@/hooks";
@@ -12,8 +12,9 @@ import { EyeComfortControls } from "@/components/layout/EyeComfort";
 import { refreshLibrary, useLibrary } from "@/stores/library";
 import { enqueuePdfProcessing } from "@/services/pdfProcessing";
 import { refreshOcrModelStatus, useOcr } from "@/services/ocr";
+import { downloadLanguagePack, refreshLanguages, useLanguages } from "@/stores/languages";
 import { LanguagePicker } from "@/features/ocr/OcrDialog";
-import { Button, Input, Kbd, SegmentedControl, Select, Slider, Spinner, Switch } from "@/components/ui";
+import { Button, Input, Kbd, SegmentedControl, Select, Progress, Slider, Spinner, Switch } from "@/components/ui";
 import { highlightsToMarkdown, notesToMarkdown } from "@/features/annotations/export";
 import { cn, formatBytes } from "@/utils";
 import { rearmReaderTour, replayLibraryTour } from "@/features/tour/useTour";
@@ -250,6 +251,76 @@ function OcrModelSettings() {
         )}
       </div>
     </>
+  );
+}
+
+function LanguagePackRow({ pack }: { pack: LanguagePack }) {
+  const download = useLanguages((s) => s.downloads[pack.id]);
+  const busy = useLanguages((s) => Object.keys(s.downloads).length > 0);
+  const [deleting, setDeleting] = useState(false);
+  const startDownload = async () => {
+    try {
+      await downloadLanguagePack(pack.id);
+    } catch (e) {
+      toast.error("Could not download the language pack", { description: errorMessage(e) });
+    }
+  };
+  const remove = async () => {
+    if (!(await ask(`Delete the ${pack.label} language pack? You can download it again later.`, { title: "Delete language pack", kind: "warning" }))) return;
+    setDeleting(true);
+    try {
+      await api.languageDelete(pack.id);
+      await refreshLanguages();
+    } catch (e) {
+      toast.error("Could not delete the language pack", { description: errorMessage(e) });
+    } finally {
+      setDeleting(false);
+    }
+  };
+  const fraction = download && download.total > 0 ? download.received / download.total : 0;
+  return (
+    <Row label={pack.label} description={formatBytes(pack.sizeBytes)}>
+      {download ? (
+        <div className="flex w-full min-w-0 items-center gap-3 sm:w-48">
+          <Progress value={fraction} className="flex-1" />
+          <span className="w-9 text-right text-[12px] tabular-nums text-muted">{Math.round(fraction * 100)}%</span>
+        </div>
+      ) : pack.installed ? (
+        <Button size="sm" variant="ghost" disabled={deleting || busy} aria-label={`Delete ${pack.label} language pack`} onClick={remove}>Delete</Button>
+      ) : (
+        <Button size="sm" disabled={busy} aria-label={`Download ${pack.label} language pack`} onClick={startDownload}>
+          <Download /> Download
+        </Button>
+      )}
+    </Row>
+  );
+}
+
+function LanguagesSettings() {
+  const packs = useLanguages((s) => s.packs);
+  useEffect(() => {
+    void refreshLanguages();
+  }, []);
+  if (!packs?.length) return null;
+  const translation = packs.filter((pack) => pack.kind === "translation");
+  const dictionaries = packs.filter((pack) => pack.kind === "dictionary");
+  return (
+    <Group title="Languages">
+      {translation.length > 0 && (
+        <div className="border-b border-border py-4">
+          <div className="text-[14px] font-medium">Translation</div>
+          <div className="mt-0.5 text-[13px] text-muted">Downloaded once, then translation works offline.</div>
+        </div>
+      )}
+      {translation.map((pack) => <LanguagePackRow key={pack.id} pack={pack} />)}
+      {dictionaries.length > 0 && (
+        <>
+          <div className="border-b border-border py-4 text-[14px] font-medium">Dictionaries</div>
+          {dictionaries.map((pack) => <LanguagePackRow key={pack.id} pack={pack} />)}
+        </>
+      )}
+      <div className="py-4 text-[12px] text-subtle">Translation models by Mozilla (Firefox Translations), MPL 2.0.</div>
+    </Group>
   );
 }
 
@@ -613,7 +684,12 @@ export function SettingsPage() {
           </>
         )}
         {section === "reading" && <Reading />}
-        {section === "library" && <LibrarySettings />}
+        {section === "library" && (
+          <>
+            <LibrarySettings />
+            <LanguagesSettings />
+          </>
+        )}
         {section === "data" && <Data />}
         {section === "shortcuts" && <Shortcuts />}
         {section === "updates" && <Updates />}

@@ -1,5 +1,5 @@
-use super::models::{ModelFile, ModelPack};
 use crate::error::{AppError, AppResult};
+use flate2::read::GzDecoder;
 use sha2::{Digest, Sha256};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
@@ -7,17 +7,44 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
+/// Guards against gzip bombs. Dictionary packs are built to stay under 80 MiB installed.
+const MAX_UNPACKED: u64 = 128 * 1024 * 1024;
 
-fn partial_path(dir: &Path, file: &ModelFile) -> PathBuf {
-    dir.join(format!("{}.part", file.id))
+#[derive(Clone, Copy)]
+pub struct ModelFile {
+    pub id: &'static str,
+    pub url: &'static str,
+    /// For gzip files, `sha256` and `size` describe the compressed download.
+    pub sha256: &'static str,
+    pub size: u64,
+    pub gzip: bool,
 }
 
-pub(crate) fn installed(dir: &Path, pack: &ModelPack) -> bool {
-    pack.files.iter().all(|file| file_present(dir, file))
+fn sibling(dir: &Path, file: &ModelFile, suffix: &str) -> PathBuf {
+    dir.join(format!("{}.{suffix}", file.id))
+}
+
+fn partial_path(dir: &Path, file: &ModelFile) -> PathBuf {
+    sibling(dir, file, "part")
+}
+
+pub(crate) fn installed(dir: &Path, files: &[ModelFile]) -> bool {
+    files.iter().all(|file| file_present(dir, file))
 }
 
 fn file_present(dir: &Path, file: &ModelFile) -> bool {
-    fs::metadata(dir.join(file.id)).is_ok_and(|meta| meta.is_file() && meta.len() == file.size)
+    let Ok(meta) = fs::metadata(dir.join(file.id)) else {
+        return false;
+    };
+    if !meta.is_file() {
+        return false;
+    }
+    if file.gzip {
+        // The unpacked size is not pinned, so the sidecar records which download produced the file.
+        return fs::read_to_string(sibling(dir, file, "sha256"))
+            .is_ok_and(|hash| hash.trim().eq_ignore_ascii_case(file.sha256));
+    }
+    meta.len() == file.size
 }
 
 fn hash_file(path: &Path) -> io::Result<Sha256> {
@@ -31,7 +58,7 @@ fn hash_matches(hash: Sha256, file: &ModelFile) -> bool {
 }
 
 fn hash_mismatch(file: &ModelFile) -> AppError {
-    AppError::Other(format!("SHA-256 mismatch for OCR file {}", file.id))
+    AppError::Other(format!("SHA-256 mismatch for file {}", file.id))
 }
 
 fn remove_if_present(path: &Path) -> io::Result<()> {
@@ -41,17 +68,19 @@ fn remove_if_present(path: &Path) -> io::Result<()> {
     }
 }
 
-pub(crate) fn delete_pack(dir: &Path, pack: &ModelPack) -> AppResult<()> {
-    for file in pack.files {
+pub(crate) fn delete_files(dir: &Path, files: &[ModelFile]) -> AppResult<()> {
+    for file in files {
         remove_if_present(&dir.join(file.id))?;
-        remove_if_present(&partial_path(dir, file))?;
+        for suffix in ["part", "unpack", "sha256"] {
+            remove_if_present(&sibling(dir, file, suffix))?;
+        }
     }
     Ok(())
 }
 
-pub(crate) fn download_pack(
+pub(crate) fn download_files(
     dir: &Path,
-    pack: &ModelPack,
+    files: &[ModelFile],
     mut progress: impl FnMut(u64, u64),
 ) -> AppResult<()> {
     fs::create_dir_all(dir)?;
@@ -61,9 +90,9 @@ pub(crate) fn download_pack(
         .timeout_recv_body(Some(Duration::from_secs(180)))
         .build()
         .into();
-    let total: u64 = pack.files.iter().map(|file| file.size).sum();
+    let total: u64 = files.iter().map(|file| file.size).sum();
     let mut completed = 0;
-    for file in pack.files {
+    for file in files {
         download_file(&agent, dir, file, |received| {
             progress(completed + received, total)
         })?;
@@ -80,11 +109,12 @@ fn download_file(
 ) -> AppResult<()> {
     let destination = dir.join(file.id);
     let partial = partial_path(dir, file);
-    if file_present(dir, file) && hash_matches(hash_file(&destination)?, file) {
+    if file_present(dir, file) && (file.gzip || hash_matches(hash_file(&destination)?, file)) {
         progress(file.size);
         return Ok(());
     }
     remove_if_present(&destination)?;
+    remove_if_present(&sibling(dir, file, "sha256"))?;
 
     let mut received = match fs::metadata(&partial) {
         Ok(meta) => meta.len(),
@@ -96,7 +126,7 @@ fn download_file(
             remove_if_present(&partial)?;
             return Err(hash_mismatch(file));
         }
-        fs::rename(&partial, &destination)?;
+        finalise(dir, file)?;
         progress(file.size);
         return Ok(());
     }
@@ -110,7 +140,7 @@ fn download_file(
         request = request.header("Range", format!("bytes={received}-"));
     }
     let mut response = request.call().map_err(|err| {
-        AppError::Other(format!("Could not download OCR file {}: {err}", file.id))
+        AppError::Other(format!("Could not download file {}: {err}", file.id))
     })?;
 
     match response.status().as_u16() {
@@ -123,14 +153,14 @@ fn download_file(
                 .and_then(|value| value.to_str().ok());
             if range != Some(expected.as_str()) {
                 return Err(AppError::Other(format!(
-                    "Invalid download range for OCR file {}",
+                    "Invalid download range for file {}",
                     file.id
                 )));
             }
         }
         status => {
             return Err(AppError::Other(format!(
-                "Unexpected download status {status} for OCR file {}",
+                "Unexpected download status {status} for file {}",
                 file.id
             )));
         }
@@ -161,7 +191,7 @@ fn download_file(
             drop(output);
             remove_if_present(&partial)?;
             return Err(AppError::Other(format!(
-                "Download exceeds the expected size of OCR file {}",
+                "Download exceeds the expected size of file {}",
                 file.id
             )));
         }
@@ -176,7 +206,7 @@ fn download_file(
     // A short transfer can resume. A complete file with the wrong digest cannot.
     if received != file.size {
         return Err(AppError::Other(format!(
-            "Incomplete download of OCR file {}",
+            "Incomplete download of file {}",
             file.id
         )));
     }
@@ -187,19 +217,56 @@ fn download_file(
     }
     output.sync_all()?;
     drop(output);
-    fs::rename(&partial, &destination)?;
+    finalise(dir, file)?;
     progress(received);
     Ok(())
+}
+
+/// Moves a verified `.part` into place, unpacking it first for gzip files.
+fn finalise(dir: &Path, file: &ModelFile) -> AppResult<()> {
+    let partial = partial_path(dir, file);
+    let destination = dir.join(file.id);
+    if !file.gzip {
+        fs::rename(&partial, &destination)?;
+        return Ok(());
+    }
+    let unpacked = sibling(dir, file, "unpack");
+    let result = unpack_gzip(&partial, &unpacked, MAX_UNPACKED).map_err(|err| {
+        AppError::Other(format!("Could not unpack file {}: {err}", file.id))
+    });
+    if let Err(err) = result {
+        // The digest matched, so retrying the same bytes cannot help.
+        remove_if_present(&unpacked)?;
+        remove_if_present(&partial)?;
+        return Err(err);
+    }
+    fs::rename(&unpacked, &destination)?;
+    fs::write(sibling(dir, file, "sha256"), file.sha256)?;
+    remove_if_present(&partial)?;
+    Ok(())
+}
+
+fn unpack_gzip(source: &Path, target: &Path, limit: u64) -> io::Result<()> {
+    let mut output = File::create(target)?;
+    let written = io::copy(
+        &mut GzDecoder::new(File::open(source)?).take(limit + 1),
+        &mut output,
+    )?;
+    if written > limit {
+        return Err(io::Error::other("unpacked size exceeds the limit"));
+    }
+    output.sync_all()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use flate2::{Compression, write::GzEncoder};
     use std::io::{BufRead, BufReader};
     use std::net::TcpListener;
 
     fn local_server(
-        response: &'static str,
+        response: impl Into<Vec<u8>> + Send + 'static,
         required_header: Option<&'static str>,
     ) -> (String, std::thread::JoinHandle<()>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -220,7 +287,7 @@ mod tests {
                     "{headers:?}"
                 );
             }
-            stream.write_all(response.as_bytes()).unwrap();
+            stream.write_all(&response.into()).unwrap();
         });
         (url, handle)
     }
@@ -242,6 +309,7 @@ mod tests {
             url: url.leak(),
             sha256: "0000000000000000000000000000000000000000000000000000000000000000",
             size: 5,
+            gzip: false,
         };
         let err = download_file(&test_agent(), dir.path(), &file, |_| {}).unwrap_err();
         assert!(err.to_string().contains("SHA-256 mismatch"));
@@ -261,6 +329,7 @@ mod tests {
             url: url.leak(),
             sha256: "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824",
             size: 5,
+            gzip: false,
         };
         let partial = partial_path(dir.path(), &file);
         fs::write(&partial, b"he").unwrap();
@@ -272,6 +341,98 @@ mod tests {
         assert_eq!(observed, [2, 5]);
         assert_eq!(fs::read(dir.path().join(file.id)).unwrap(), b"hello");
         assert!(!partial.exists());
+        server.join().unwrap();
+    }
+
+    fn gzip_bytes(data: &[u8]) -> Vec<u8> {
+        let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
+        encoder.write_all(data).unwrap();
+        encoder.finish().unwrap()
+    }
+
+    fn gzip_file(url: String, compressed: &[u8]) -> ModelFile {
+        ModelFile {
+            id: "model.bin",
+            url: url.leak(),
+            sha256: format!("{:x}", Sha256::digest(compressed)).leak(),
+            size: compressed.len() as u64,
+            gzip: true,
+        }
+    }
+
+    fn http_ok(body: &[u8]) -> Vec<u8> {
+        let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n", body.len());
+        [head.as_bytes(), body].concat()
+    }
+
+    #[test]
+    fn downloads_and_unpacks_a_gzip_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let compressed = gzip_bytes(b"unpacked model bytes");
+        let (url, server) = local_server(http_ok(&compressed), None);
+        let file = gzip_file(url, &compressed);
+        let mut observed = Vec::new();
+        download_file(&test_agent(), dir.path(), &file, |received| observed.push(received)).unwrap();
+        assert_eq!(observed.last(), Some(&file.size));
+        assert_eq!(fs::read(dir.path().join("model.bin")).unwrap(), b"unpacked model bytes");
+        assert_eq!(fs::read_to_string(dir.path().join("model.bin.sha256")).unwrap(), file.sha256);
+        assert!(installed(dir.path(), &[file]));
+        for suffix in ["part", "unpack"] {
+            assert!(!sibling(dir.path(), &file, suffix).exists());
+        }
+
+        // Already installed: no request is made, so the (finished) server is not needed.
+        download_file(&test_agent(), dir.path(), &file, |_| {}).unwrap();
+        delete_files(dir.path(), &[file]).unwrap();
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn gzip_file_with_stale_sidecar_is_not_installed() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = gzip_file("http://unused.invalid/".into(), b"x");
+        fs::write(dir.path().join(file.id), b"data").unwrap();
+        assert!(!installed(dir.path(), &[file]));
+        fs::write(sibling(dir.path(), &file, "sha256"), "0".repeat(64)).unwrap();
+        assert!(!installed(dir.path(), &[file]));
+        fs::write(sibling(dir.path(), &file, "sha256"), file.sha256).unwrap();
+        assert!(installed(dir.path(), &[file]));
+    }
+
+    #[test]
+    fn gzip_hash_mismatch_removes_the_partial() {
+        let dir = tempfile::tempdir().unwrap();
+        let compressed = gzip_bytes(b"data");
+        let (url, server) = local_server(http_ok(&compressed), None);
+        let mut file = gzip_file(url, &compressed);
+        file.sha256 = "0000000000000000000000000000000000000000000000000000000000000000";
+        let err = download_file(&test_agent(), dir.path(), &file, |_| {}).unwrap_err();
+        assert!(err.to_string().contains("SHA-256 mismatch"));
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn unpack_rejects_an_oversized_stream() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("in.gz");
+        fs::write(&source, gzip_bytes(&[7; 1000])).unwrap();
+        let target = dir.path().join("out");
+        assert!(unpack_gzip(&source, &target, 999).is_err());
+        unpack_gzip(&source, &target, 1000).unwrap();
+        assert_eq!(fs::metadata(&target).unwrap().len(), 1000);
+    }
+
+    #[test]
+    fn oversized_gzip_leaves_no_files_after_download() {
+        let dir = tempfile::tempdir().unwrap();
+        let compressed = gzip_bytes(&vec![0; (MAX_UNPACKED + 1) as usize]);
+        let (url, server) = local_server(http_ok(&compressed), None);
+        let file = gzip_file(url, &compressed);
+        let err = download_file(&test_agent(), dir.path(), &file, |_| {}).unwrap_err();
+        assert!(err.to_string().contains("Could not unpack"));
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
         server.join().unwrap();
     }
 }

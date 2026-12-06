@@ -3,8 +3,10 @@ mod android;
 mod commands;
 mod database;
 mod document_processing;
+mod downloads;
 mod error;
 mod filesystem;
+mod languages;
 mod models;
 #[cfg(all(
     feature = "native-ocr",
@@ -17,7 +19,7 @@ mod state;
 #[cfg(test)]
 mod tests;
 
-use commands::{annotations, collections, documents, ocr as ocr_commands, reading, search, settings, stats};
+use commands::{annotations, collections, documents, languages as language_commands, ocr as ocr_commands, reading, search, settings, stats};
 use database::Db;
 use state::AppState;
 use std::sync::Arc;
@@ -84,6 +86,9 @@ pub fn run() {
             documents::reveal_document,
             documents::read_text_document,
             documents::get_app_data_dir,
+            language_commands::language_status,
+            language_commands::language_download,
+            language_commands::language_delete,
             ocr_commands::ocr_status,
             ocr_commands::ocr_download_models,
             ocr_commands::ocr_delete_models,
