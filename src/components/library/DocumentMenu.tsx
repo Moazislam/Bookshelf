@@ -1,34 +1,129 @@
+import { createContext, useContext, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
-import { BookOpen, CircleDot, ExternalLink, FolderPlus, ImagePlus, Link, Pencil, ScanText, Star, Tag, Trash } from "lucide-react";
+import { BookOpen, Check, ChevronDown, CircleDot, Ellipsis, ExternalLink, FolderPlus, ImagePlus, Link, Pencil, ScanText, Star, Tag, Trash } from "lucide-react";
 import {
+  ContextMenu,
   ContextMenuCheckboxItem,
+  ContextMenuContent,
   ContextMenuItem,
   ContextMenuSeparator,
   ContextMenuSub,
   ContextMenuSubContent,
   ContextMenuSubTrigger,
+  ContextMenuTrigger,
+  DropdownMenu,
   DropdownMenuCheckboxItem,
+  DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuSub,
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
+  DropdownMenuTrigger,
+  ResponsivePopover,
 } from "@/components/ui";
+import { usePhoneLayout } from "@/components/ui/Sheet";
 import { useLibrary } from "@/stores/library";
 import { useDocDialogs } from "./DocumentDialogs";
 import { changeCover, relinkDocument, revealDocument, setStatus, toggleCollection, toggleFavorite } from "@/features/documents/actions";
 import { api, isMobile } from "@/services/api";
+import { androidHaptic } from "@/services/androidSystem";
 import { needsOcr, useOcr } from "@/services/ocr";
 import { refreshLibrary } from "@/stores/library";
 import { collectionOptions } from "./CollectionDialog";
-import { STATUSES, STATUS_LABEL, swatch } from "@/utils";
+import { cn, STATUSES, STATUS_LABEL, swatch } from "@/utils";
 import type { Document } from "@/types";
 
-/** Menu items for a single document, rendered as either a context menu or a dropdown. */
-export function DocumentMenuItems({ doc, kind }: { doc: Document; kind: "context" | "dropdown" }) {
+const CloseSheet = createContext(() => {});
+const sheetRow = "flex min-h-12 w-full items-center gap-3 rounded-md px-3 text-left text-sm active:bg-bg-subtle [&>svg]:size-4 [&>svg]:shrink-0";
+
+function SheetItem({ children, onSelect, disabled, danger, checked }: { children: ReactNode; onSelect?: (event: Event) => void; disabled?: boolean; danger?: boolean; checked?: boolean }) {
+  const close = useContext(CloseSheet);
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      aria-pressed={checked}
+      className={cn(sheetRow, "disabled:opacity-40", danger && "text-danger")}
+      onClick={(event) => {
+        onSelect?.(event.nativeEvent);
+        if (!event.nativeEvent.defaultPrevented) close();
+      }}
+    >
+      {children}
+      {checked && <Check className="ml-auto text-accent" />}
+    </button>
+  );
+}
+
+const SheetSub = ({ children }: { children: ReactNode }) => <details className="group/doc-sub">{children}</details>;
+const SheetSubTrigger = ({ children }: { children: ReactNode }) => (
+  <summary className={cn(sheetRow, "list-none [&::-webkit-details-marker]:hidden")}>
+    {children} <ChevronDown className="ml-auto group-open/doc-sub:rotate-180" />
+  </summary>
+);
+const SheetSubContent = ({ children }: { children: ReactNode }) => <div className="ml-4 border-l border-border pl-2">{children}</div>;
+const SheetSeparator = () => <hr className="my-1 border-border" />;
+
+export function DocumentMenu({ doc, className, children }: { doc: Document; className: string; children: (trigger: ReactElement, sheetOpen: boolean) => ReactElement }) {
+  const phone = usePhoneLayout();
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const [contextOpen, setContextOpen] = useState(false);
+  const touch = useRef(false);
+  const trigger = (
+    <button type="button" onClick={(event) => event.stopPropagation()} className={className} aria-label="More actions">
+      <Ellipsis className="size-4" />
+    </button>
+  );
+  const actions = (
+    <ResponsivePopover
+      title={doc.title}
+      trigger={trigger}
+      open={sheetOpen}
+      onOpenChange={setSheetOpen}
+      desktop={(
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>{trigger}</DropdownMenuTrigger>
+          <DropdownMenuContent onClick={(event) => event.stopPropagation()} className="w-56">
+            <DocumentMenuItems doc={doc} kind="dropdown" />
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
+    >
+      <CloseSheet.Provider value={() => setSheetOpen(false)}>
+        <DocumentMenuItems doc={doc} kind="sheet" />
+      </CloseSheet.Provider>
+    </ResponsivePopover>
+  );
+
+  return (
+    <ContextMenu
+      open={phone ? sheetOpen : contextOpen}
+      onOpenChange={(open) => {
+        if (!phone) { setContextOpen(open); return; }
+        if (open && touch.current) void androidHaptic("longPress");
+        setSheetOpen(open);
+      }}
+      modal={!phone}
+    >
+      <ContextMenuTrigger asChild onPointerDown={(event) => { touch.current = event.pointerType === "touch" || event.pointerType === "pen"; }}>
+        {children(actions, phone && sheetOpen)}
+      </ContextMenuTrigger>
+      {!phone && (
+        <ContextMenuContent className="w-56">
+          <DocumentMenuItems doc={doc} kind="context" />
+        </ContextMenuContent>
+      )}
+    </ContextMenu>
+  );
+}
+
+function DocumentMenuItems({ doc, kind }: { doc: Document; kind: "context" | "dropdown" | "sheet" }) {
   const C = kind === "context"
     ? { Item: ContextMenuItem, Check: ContextMenuCheckboxItem, Sep: ContextMenuSeparator, Sub: ContextMenuSub, SubTrigger: ContextMenuSubTrigger, SubContent: ContextMenuSubContent }
-    : { Item: DropdownMenuItem, Check: DropdownMenuCheckboxItem, Sep: DropdownMenuSeparator, Sub: DropdownMenuSub, SubTrigger: DropdownMenuSubTrigger, SubContent: DropdownMenuSubContent };
+    : kind === "dropdown"
+      ? { Item: DropdownMenuItem, Check: DropdownMenuCheckboxItem, Sep: DropdownMenuSeparator, Sub: DropdownMenuSub, SubTrigger: DropdownMenuSubTrigger, SubContent: DropdownMenuSubContent }
+      : { Item: SheetItem, Check: SheetItem, Sep: SheetSeparator, Sub: SheetSub, SubTrigger: SheetSubTrigger, SubContent: SheetSubContent };
   const navigate = useNavigate();
   const collections = useLibrary((s) => s.collections);
   const tags = useLibrary((s) => s.tags);

@@ -97,7 +97,7 @@ function CollectionTree({ collections, parentId, depth }: { collections: Collect
             >
               {hasKids ? (
                 <button
-                  className="-ml-1 grid size-4 place-items-center rounded hover:bg-border/60"
+                  className="-ml-1 grid size-4 place-items-center rounded hover:bg-border/60 max-md:size-11 max-md:shrink-0 max-md:active:bg-border/60"
                   onClick={(e) => {
                     e.preventDefault();
                     setOpen({ ...open, [c.id]: !isOpen });
@@ -145,7 +145,7 @@ export function Sidebar({ drawer = false }: { drawer?: boolean }) {
       className={cn(
         "flex h-full shrink-0 flex-col border-r border-border bg-sidebar transition-[width] duration-200",
         collapsed ? "w-[60px]" : "w-[248px]",
-        drawer && "w-[284px] max-w-[85vw] pt-safe-t pb-safe-b [&_nav_a]:h-10 [&_nav_a]:text-[14px]",
+        drawer && "w-[284px] max-w-[85vw] pt-safe-t pb-safe-b motion-reduce:transition-none [&_nav_a]:h-11 [&_nav_a]:text-[14px] [&_nav_a:active]:bg-bg-subtle",
       )}
     >
       <div className={cn("flex h-13 items-center gap-2.5 px-4", collapsed && "justify-center px-0")}>
@@ -160,7 +160,7 @@ export function Sidebar({ drawer = false }: { drawer?: boolean }) {
       <div className={cn("px-3 pb-3", collapsed && "px-2.5")}>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="primary" className={cn("w-full", collapsed && "px-0")} aria-label="Import documents">
+            <Button variant="primary" className={cn("w-full max-md:min-h-11", collapsed && "px-0")} aria-label="Import documents">
               <Upload />
               {!collapsed && "Import Documents"}
             </Button>
@@ -201,7 +201,7 @@ export function Sidebar({ drawer = false }: { drawer?: boolean }) {
             {collections.length ? (
               <CollectionTree collections={collections} parentId={null} depth={0} />
             ) : (
-              <button onClick={() => setNewCollection(true)} className="w-full rounded-md px-2.5 py-1.5 text-left text-[12px] text-subtle hover:text-muted">
+              <button onClick={() => setNewCollection(true)} className="w-full rounded-md px-2.5 py-1.5 text-left text-[12px] text-subtle hover:text-muted max-md:min-h-11 max-md:active:bg-bg-subtle">
                 Group documents into collections…
               </button>
             )}

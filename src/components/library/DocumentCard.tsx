@@ -1,9 +1,9 @@
 import { memo } from "react";
 import { useNavigate } from "react-router-dom";
-import { Check, Ellipsis, Star, Unlink } from "lucide-react";
-import { ContextMenu, ContextMenuContent, ContextMenuTrigger, DropdownMenu, DropdownMenuContent, DropdownMenuTrigger, Progress } from "@/components/ui";
+import { Check, Star, Unlink } from "lucide-react";
+import { Progress } from "@/components/ui";
 import { DocumentCover } from "./DocumentCover";
-import { DocumentMenuItems } from "./DocumentMenu";
+import { DocumentMenu } from "./DocumentMenu";
 import { relinkDocument } from "@/features/documents/actions";
 import { cn, formatBytes, FORMAT_LABEL, relativeTime, STATUS_LABEL } from "@/utils";
 import type { Document } from "@/types";
@@ -28,24 +28,27 @@ export const DocumentCard = memo(function DocumentCard({ doc, selected, selectin
     navigate(`/read/${doc.id}`);
   };
   return (
-    <ContextMenu>
-      <ContextMenuTrigger asChild>
+    <DocumentMenu
+      doc={doc}
+      className="-mr-1 grid size-6 shrink-0 place-items-center rounded-md text-subtle opacity-0 hover:bg-bg-subtle hover:text-fg group-hover:opacity-100 data-[state=open]:opacity-100 max-md:absolute max-md:right-1 max-md:top-0 max-md:size-11 max-md:text-white max-md:opacity-100 max-md:[&_svg]:rounded-md max-md:[&_svg]:bg-black/55 max-md:[&_svg]:size-6 max-md:[&_svg]:p-0.5 max-md:active:bg-black/20"
+    >
+      {(menu, sheetOpen) => (
         <div
-          className={cn("group relative flex cursor-default flex-col rounded-lg p-2 transition-colors", selected ? "bg-accent-soft ring-1 ring-accent/40" : "hover:bg-surface/70")}
-          onClick={open}
-          onKeyDown={(e) => e.key === "Enter" && navigate(`/read/${doc.id}`)}
+          className={cn("group relative flex cursor-default flex-col rounded-lg p-2 transition-colors max-md:p-0 max-md:active:bg-accent-soft max-md:motion-reduce:transition-none", selected ? "bg-accent-soft ring-1 ring-accent/40" : "hover:bg-surface/70")}
+          onClick={(event) => { if (!sheetOpen && event.currentTarget.contains(event.target as Node)) open(event); }}
+          onKeyDown={(e) => e.target === e.currentTarget && e.key === "Enter" && navigate(`/read/${doc.id}`)}
           tabIndex={0}
           role="button"
           aria-label={`Open ${doc.title}`}
         >
           <div className="relative">
-            <DocumentCover doc={doc} className={cn("aspect-[2/3] w-full rounded-[5px] shadow-md transition-transform duration-200 group-hover:-translate-y-0.5 group-hover:shadow-lg", doc.missing && "opacity-50 grayscale")} />
+            <DocumentCover doc={doc} className={cn("aspect-[2/3] w-full rounded-[5px] shadow-md transition-transform duration-200 group-hover:-translate-y-0.5 group-hover:shadow-lg max-md:group-hover:translate-y-0 max-md:motion-reduce:transition-none", doc.missing && "opacity-50 grayscale")} />
             <span className="absolute bottom-1.5 left-1.5 rounded-[4px] bg-black/55 px-1.5 py-px text-[10px] font-medium text-white backdrop-blur-sm">
               {FORMAT_LABEL[doc.format]}
             </span>
-            {doc.favorite && <Star className="absolute right-2 top-2 size-4 fill-amber-400 text-amber-400 drop-shadow" />}
+            {doc.favorite && <Star className="absolute right-2 top-2 size-4 fill-amber-400 text-amber-400 drop-shadow max-md:bottom-2 max-md:top-auto" />}
             {doc.missing && (
-              <span className="absolute inset-x-2 top-2 flex items-center justify-center gap-1 rounded bg-danger px-1.5 py-1 text-[11px] font-medium text-white">
+              <span className="absolute inset-x-2 top-2 flex items-center justify-center gap-1 rounded bg-danger px-1.5 py-1 text-[11px] font-medium text-white max-md:bottom-7 max-md:top-auto">
                 <Unlink className="size-3" /> File missing
               </span>
             )}
@@ -56,7 +59,7 @@ export const DocumentCard = memo(function DocumentCard({ doc, selected, selectin
                 onSelect(doc.id, e);
               }}
               className={cn(
-                "absolute left-2 top-2 grid size-5 place-items-center rounded-full border-2 border-white bg-black/30 text-white shadow transition-opacity",
+                "absolute left-2 top-2 grid size-5 place-items-center rounded-full border-2 border-white bg-black/30 text-white shadow transition-opacity max-md:after:absolute max-md:after:-inset-3 max-md:motion-reduce:transition-none",
                 selected ? "border-accent bg-accent opacity-100" : selecting ? "opacity-100" : "opacity-0 group-hover:opacity-100",
               )}
             >
@@ -79,40 +82,29 @@ export const DocumentCard = memo(function DocumentCard({ doc, selected, selectin
                 {doc.status === "reading" ? `${Math.round(doc.progress * 100)}%` : STATUS_LABEL[doc.status]}
               </p>
             </div>
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <button onClick={(e) => e.stopPropagation()} className="-mr-1 grid size-6 shrink-0 place-items-center rounded-md text-subtle opacity-0 hover:bg-bg-subtle hover:text-fg group-hover:opacity-100 data-[state=open]:opacity-100" aria-label="More actions">
-                  <Ellipsis className="size-4" />
-                </button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent onClick={(e) => e.stopPropagation()} className="w-56">
-                <DocumentMenuItems doc={doc} kind="dropdown" />
-              </DropdownMenuContent>
-            </DropdownMenu>
+            {menu}
           </div>
         </div>
-      </ContextMenuTrigger>
-      <ContextMenuContent className="w-56">
-        <DocumentMenuItems doc={doc} kind="context" />
-      </ContextMenuContent>
-    </ContextMenu>
+      )}
+    </DocumentMenu>
   );
 });
 
 export const DocumentRow = memo(function DocumentRow({ doc, selected, selecting, onSelect, tagNames, style }: CardProps & { tagNames: string; style?: React.CSSProperties }) {
   const navigate = useNavigate();
   return (
-    <ContextMenu>
-      <ContextMenuTrigger asChild>
+    <DocumentMenu doc={doc} className="grid size-7 place-items-center rounded-md text-subtle opacity-0 hover:bg-bg-subtle hover:text-fg group-hover:opacity-100 data-[state=open]:opacity-100 max-md:size-11 max-md:opacity-100 max-md:active:bg-bg-subtle">
+      {(menu, sheetOpen) => (
         <div
           style={style}
           onClick={(e) => {
+            if (sheetOpen || !e.currentTarget.contains(e.target as Node)) return;
             if (selecting || e.ctrlKey || e.metaKey || e.shiftKey) return onSelect(doc.id, e);
             if (doc.missing) return void relinkDocument(doc);
             navigate(`/read/${doc.id}`);
           }}
           className={cn(
-            "group grid h-14 cursor-default grid-cols-[28px_minmax(0,3fr)_minmax(0,1.6fr)_80px_110px_110px_80px_32px] max-md:grid-cols-[28px_minmax(0,1fr)_32px] max-md:[&>*:nth-child(n+3):nth-child(-n+7)]:hidden items-center gap-3 border-b border-border/70 px-3 text-[13px]",
+            "group grid h-14 cursor-default grid-cols-[28px_minmax(0,3fr)_minmax(0,1.6fr)_80px_110px_110px_80px_32px] max-md:grid-cols-[44px_minmax(0,1fr)_44px] max-md:[&>*:nth-child(n+3):nth-child(-n+7)]:hidden items-center gap-3 border-b border-border/70 px-3 text-[13px] max-md:active:bg-accent-soft",
             selected ? "bg-accent-soft" : "hover:bg-surface/70",
           )}
         >
@@ -122,7 +114,7 @@ export const DocumentRow = memo(function DocumentRow({ doc, selected, selecting,
               e.stopPropagation();
               onSelect(doc.id, e);
             }}
-            className={cn("grid size-4 place-items-center rounded border transition-opacity", selected ? "border-accent bg-accent text-accent-fg" : "border-border-strong opacity-0 group-hover:opacity-100", selecting && "opacity-100")}
+            className={cn("relative grid size-4 place-items-center rounded border transition-opacity max-md:justify-self-center max-md:after:absolute max-md:after:-inset-3.5 max-md:motion-reduce:transition-none", selected ? "border-accent bg-accent text-accent-fg" : "border-border-strong opacity-0 group-hover:opacity-100", selecting && "opacity-100")}
           >
             {selected && <Check className="size-3" strokeWidth={3} />}
           </button>
@@ -150,21 +142,9 @@ export const DocumentRow = memo(function DocumentRow({ doc, selected, selecting,
           <span className="text-right text-[12px] tabular-nums text-subtle" title={doc.openedAt ? relativeTime(doc.openedAt) : undefined}>
             {formatBytes(doc.fileSize)}
           </span>
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <button onClick={(e) => e.stopPropagation()} className="grid size-7 place-items-center rounded-md text-subtle opacity-0 hover:bg-bg-subtle hover:text-fg group-hover:opacity-100 data-[state=open]:opacity-100" aria-label="More actions">
-                <Ellipsis className="size-4" />
-              </button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent onClick={(e) => e.stopPropagation()} className="w-56">
-              <DocumentMenuItems doc={doc} kind="dropdown" />
-            </DropdownMenuContent>
-          </DropdownMenu>
+          {menu}
         </div>
-      </ContextMenuTrigger>
-      <ContextMenuContent className="w-56">
-        <DocumentMenuItems doc={doc} kind="context" />
-      </ContextMenuContent>
-    </ContextMenu>
+      )}
+    </DocumentMenu>
   );
 });

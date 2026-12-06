@@ -15,7 +15,7 @@ export function LibraryPage() {
   return (
     <>
       <PageHeader title="My Library" subtitle="Everything you've collected, in one place." />
-      <LibraryView />
+      <LibraryView showFirstBookCard />
     </>
   );
 }

@@ -142,9 +142,11 @@ Before publishing a tagged draft release, check that `latest.json` contains entr
 
 ## Android
 
-The same app runs on Android, with a phone layout below 768 px wide. That layout has bottom tabs, a slide-in sidebar, and tap the left or right edge to turn EPUB and comic pages. Every phone keeps its own library; there is no sync.
+The same app runs on Android with bottom tabs and quick import on phones. Use **Open with → BookShelf** or share files from another app to add them to your library. When you send one book, BookShelf opens it in the reader.
 
-On Android, imported files are copied into BookShelf's own storage, because apps can only keep reading files they own. The original file is never touched. Removing a book deletes that stored copy. *Show in folder*, folder import and drag & drop aren't available on phones.
+Tap the center of a page on a phone to toggle immersive reading. Swipe to turn pages in paginated EPUBs, comics, single-slide presentations and single-page PDFs. In **Settings → Reading**, you can keep the screen awake while reading and opt in to page turns with the volume buttons.
+
+BookShelf copies each imported file into its own storage so it stays readable if access to the original expires. Removing a book deletes the stored copy. *Show in folder*, folder import and drag & drop aren't available on phones.
 
 ### Set up Android development (one time)
 
@@ -165,9 +167,11 @@ On Android, imported files are copied into BookShelf's own storage, because apps
 ### Run and build
 
 ```bash
-pnpm android:dev      # runs on the emulator or connected phone, with hot reload
-pnpm android:build    # builds an APK in src-tauri/gen/android/app/build/outputs/apk/
+pnpm android:dev                     # runs on the emulator or connected phone, with hot reload
+pnpm android:build --target aarch64  # builds an ARM64 APK in src-tauri/gen/android/app/build/outputs/apk/
 ```
+
+Use `--target aarch64` for most physical Android devices. Without `--target`, Tauri builds all four ABIs into a larger universal APK. Use `--target x86_64` for an x86-64 emulator.
 
 In CI, the `android` job builds an APK for every push and attaches it to tagged releases. Without signing secrets it's a debug build, which installs fine for testing. For a release-signed APK, create a keystore once and **keep it safe**: you need the same key for every future update.
 
