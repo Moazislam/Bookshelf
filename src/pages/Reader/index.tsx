@@ -50,7 +50,7 @@ import { BackPriority, useBackHandler } from "@/hooks/useBackHandler";
 import { useReducedMotion } from "@/hooks/useReducedMotion";
 import { cn, isTypingTarget } from "@/utils";
 import type { Document as BookDocument } from "@/types";
-import { WindowControls, ownTitleBar } from "@/components/layout/WindowControls";
+import { CaptionStrip, WindowControls, dragRegion, ownTitleBar } from "@/components/layout/WindowControls";
 
 const DocxEngine = lazy(() => import("@/features/reading/engines/DocxEngine").then((m) => ({ default: m.DocxEngine })));
 const PptxEngine = lazy(() => import("@/features/reading/engines/PptxEngine"));
@@ -745,11 +745,14 @@ function ReaderContent() {
   useBackHandler(!!engine?.history?.back && !presenting, () => engine?.history?.back?.(), BackPriority.immersive + 0.5);
   useBackHandler(presenting, () => setPresenting(false), BackPriority.readerPanel);
 
-  if (error) return <div className="h-full"><EngineError message={error} /></div>;
-  if (!doc || doc.id !== id || (initial === undefined && !doc.missing)) return <div className="h-full bg-bg"><EngineLoading /></div>;
+  // The full-page states have no header, so on Windows they get a caption strip for the window buttons.
+  if (error) return <div className="flex h-full flex-col"><CaptionStrip /><div className="min-h-0 flex-1"><EngineError message={error} /></div></div>;
+  if (!doc || doc.id !== id || (initial === undefined && !doc.missing)) return <div className="flex h-full flex-col bg-bg"><CaptionStrip /><div className="min-h-0 flex-1"><EngineLoading /></div></div>;
   if (doc.missing) {
     return (
-      <div className="grid h-full place-items-center bg-bg">
+      <div className="flex h-full flex-col bg-bg">
+      <CaptionStrip />
+      <div className="grid min-h-0 flex-1 place-items-center">
         <EmptyState
           icon={Bookmark}
           title="File not found"
@@ -761,6 +764,7 @@ function ReaderContent() {
             </div>
           }
         />
+      </div>
       </div>
     );
   }
@@ -799,13 +803,13 @@ function ReaderContent() {
 
   return (
     <div className={cn("flex h-full flex-col bg-bg", phoneChrome)} style={readingStyle} onMouseMove={(e) => fullscreen && setChromeHidden(e.clientY > 70 && !(e.target instanceof Element && e.target.closest("header, [role='search']")))}>
-      <header ref={headerRef} data-tauri-drag-region className={cn("z-20 flex min-h-12 shrink-0 items-center gap-1 border-b border-border bg-bg px-2 pt-safe-t transition-[transform,translate,opacity] duration-(--motion-fast) ease-(--motion-ease) max-md:min-h-10 max-md:[&_button]:size-10 max-md:[&_button_svg]:size-4", phoneChrome, (immersive || presenting) && "hidden", fullscreen && "absolute inset-x-0 top-0 shadow-md", ownTitleBar() && !fullscreen && "pr-0", fullscreen && chromeHidden && "pointer-events-none -translate-y-full opacity-0", idleChromeHidden && "pointer-events-none opacity-0 has-[:focus-visible]:pointer-events-auto has-[:focus-visible]:opacity-100")}>
+      <header ref={headerRef} {...dragRegion(!fullscreen)} className={cn("z-20 flex min-h-12 shrink-0 items-center gap-1 border-b border-border bg-bg px-2 pt-safe-t transition-[transform,translate,opacity] duration-(--motion-fast) ease-(--motion-ease) max-md:min-h-10 max-md:[&_button]:size-10 max-md:[&_button_svg]:size-4", phoneChrome, (immersive || presenting) && "hidden", fullscreen && "absolute inset-x-0 top-0 shadow-md", ownTitleBar() && !fullscreen && "pr-0", fullscreen && chromeHidden && "pointer-events-none -translate-y-full opacity-0", idleChromeHidden && "pointer-events-none opacity-0 has-[:focus-visible]:pointer-events-auto has-[:focus-visible]:opacity-100")}>
         <IconButton label="Back" onClick={back}><ArrowLeft /></IconButton>
         {doc.format === "pdf" && <PdfHistoryControls history={engine?.history} />}
         {!phone && <IconButton data-tour="reader-contents" label="Contents & bookmarks" shortcut="Ctrl+[" active={leftOpen} onClick={() => showLeft(!shownLeft)}><PanelLeft /></IconButton>}
-        <div data-tauri-drag-region className="mx-2 min-w-0 flex-1">
-          <div data-tauri-drag-region className="truncate text-[13px] font-semibold leading-tight">{doc.title}</div>
-          <div data-tauri-drag-region className="truncate text-[12px] text-muted max-md:text-[10px] max-md:text-(color:--reading-fg) max-md:opacity-70">{(phone ? [location?.label] : [doc.author, location?.label]).filter(Boolean).join(" · ")}</div>
+        <div className="mx-2 min-w-0 flex-1">
+          <div className="truncate text-[13px] font-semibold leading-tight">{doc.title}</div>
+          <div className="truncate text-[12px] text-muted max-md:text-[10px] max-md:text-(color:--reading-fg) max-md:opacity-70">{(phone ? [location?.label] : [doc.author, location?.label]).filter(Boolean).join(" · ")}</div>
         </div>
         {!phone && (
           <>
