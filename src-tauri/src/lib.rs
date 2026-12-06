@@ -74,6 +74,7 @@ pub fn run() {
             documents::import_paths,
             documents::finalize_pdf_import,
             documents::index_document_text,
+            documents::get_ocr_lines,
             documents::update_documents,
             documents::remove_documents,
             documents::set_cover_from_file,

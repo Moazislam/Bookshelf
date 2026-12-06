@@ -1,4 +1,5 @@
 use crate::error::{AppError, AppResult};
+pub use crate::models::OcrLine;
 use serde::Serialize;
 use tauri::{AppHandle, ipc::Request};
 
@@ -25,16 +26,6 @@ struct PackStatus {
 pub struct OcrPage {
     pub text: String,
     pub lines: Vec<OcrLine>,
-}
-
-#[derive(Serialize)]
-pub struct OcrLine {
-    pub x: f32,
-    pub y: f32,
-    pub w: f32,
-    pub h: f32,
-    pub text: String,
-    pub conf: f32,
 }
 
 #[cfg(all(

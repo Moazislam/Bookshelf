@@ -477,7 +477,10 @@ async function recognise(doc: Document, job: OcrJob): Promise<number | null> {
       if (!page) return null;
       const text = cleanText(page.text);
       if (text) {
-        batch.push({ locator: String(n), label: `Page ${n}`, text });
+        const lines = doc.format === "pdf"
+          ? page.lines.map((line) => ({ ...line, text: cleanText(line.text) })).filter((line) => line.text)
+          : undefined;
+        batch.push({ locator: String(n), label: `Page ${n}`, text, lines: lines?.length ? lines : undefined });
         found++;
       }
       const last = n === pages.total;

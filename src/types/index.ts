@@ -223,8 +223,18 @@ export interface LibraryInfo {
   schemaVersion: number;
 }
 
+export interface OcrLine {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  text: string;
+  conf: number;
+}
+
 export interface TextChunk {
   locator: string;
   label?: string | null;
   text: string;
+  lines?: OcrLine[];
 }
