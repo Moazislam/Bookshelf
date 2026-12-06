@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import { Command } from "cmdk";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { BookOpen, ChartColumn, FileText, Highlighter, LayoutDashboard, Layers, Library, Search, Settings, StickyNote, Upload } from "lucide-react";
@@ -10,7 +10,7 @@ import { useDebouncedValue } from "@/hooks";
 import { BackPriority, useBackHandler } from "@/hooks/useBackHandler";
 import { cn, FORMAT_LABEL, snippetParts } from "@/utils";
 import { Kbd, Spinner } from "@/components/ui";
-import { DocumentCover } from "@/components/library/DocumentCover";
+import { BookTransitionCover, useBookReturn, useOpenBook } from "@/components/library/DocumentCover";
 import { pickAndImportFiles } from "@/features/documents/importer";
 import type { SearchResults } from "@/types";
 
@@ -34,17 +34,45 @@ const itemCls =
   "flex cursor-default items-start gap-3 rounded-md px-2.5 py-2 text-[13px] data-[selected=true]:bg-bg-subtle aria-selected:bg-bg-subtle";
 const groupCls =
   "[&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:pt-3 [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-subtle";
+const coverCls = "h-11 w-8 shrink-0 rounded-[3px]";
+
+interface SearchOrigin {
+  query: string;
+  results: SearchResults | null;
+  selected: string;
+  scrollTop: number;
+}
+
+const searchOrigins = new Map<string, SearchOrigin>();
 
 export function SearchPalette() {
-  const open = useUI((s) => s.searchOpen);
-  const setOpen = useUI((s) => s.setSearchOpen);
+  const searchOpen = useUI((s) => s.searchOpen);
+  const setSearchOpen = useUI((s) => s.setSearchOpen);
   const byId = useLibrary((s) => s.byId);
+  const { key } = useLocation();
   const navigate = useNavigate();
-  const [query, setQuery] = useState("");
+  const openBook = useOpenBook();
+  const returnedBook = useBookReturn();
+  const [restored] = useState(() => returnedBook?.source.startsWith("search-") ? searchOrigins.get(key) : undefined);
+  const [restoring, setRestoring] = useState(!!restored);
+  const open = searchOpen || restoring;
+  const setOpen = (value: boolean) => { setRestoring(false); setSearchOpen(value); };
+  const [query, setQuery] = useState(restored?.query ?? "");
   const q = useDebouncedValue(query.trim(), 160);
-  const [results, setResults] = useState<SearchResults | null>(null);
+  const [results, setResults] = useState<SearchResults | null>(restored?.results ?? null);
   const [loading, setLoading] = useState(false);
+  const leavingForBook = useRef(false);
+  const list = useRef<HTMLDivElement | null>(null);
+  const setList = useCallback((element: HTMLDivElement | null) => {
+    list.current = element;
+    if (element && restoring && restored) element.scrollTop = restored.scrollTop;
+  }, [restored, restoring]);
   useBackHandler(open, () => setOpen(false), BackPriority.search);
+
+  useLayoutEffect(() => () => {
+    // Keep the selected result mounted until the Router captures the old view.
+    if (leavingForBook.current) setSearchOpen(false);
+  }, [setSearchOpen]);
 
   useEffect(() => {
     if (!open) setQuery("");
@@ -72,6 +100,14 @@ export function SearchPalette() {
     navigate(to);
   };
 
+  const goBook = (to: string, selected: string) => {
+    searchOrigins.delete(key);
+    searchOrigins.set(key, { query, results, selected, scrollTop: list.current?.scrollTop ?? 0 });
+    if (searchOrigins.size > 32) searchOrigins.delete(searchOrigins.keys().next().value!);
+    leavingForBook.current = true;
+    openBook(to, `search-${selected}`);
+  };
+
   const empty = results && !results.documents.length && !results.content.length && !results.highlights.length && !results.notes.length;
 
   return (
@@ -81,7 +117,7 @@ export function SearchPalette() {
         <DialogPrimitive.Content data-back-managed="" className="fixed left-1/2 top-[12vh] z-50 w-[calc(100vw-48px)] max-w-[640px] -translate-x-1/2 overflow-hidden rounded-xl border border-border bg-surface shadow-lg data-[state=open]:animate-scale-in">
           <DialogPrimitive.Title className="sr-only">Search</DialogPrimitive.Title>
           <DialogPrimitive.Description className="sr-only">Search your library, notes and highlights</DialogPrimitive.Description>
-          <Command shouldFilter={!q} loop className="flex max-h-[min(70vh,560px)] flex-col">
+          <Command shouldFilter={!q} defaultValue={restored?.selected} loop className="flex max-h-[min(70vh,560px)] flex-col">
             <div className="flex items-center gap-2.5 border-b border-border px-4">
               <Search className="size-4 text-subtle" />
               <Command.Input
@@ -94,7 +130,7 @@ export function SearchPalette() {
               {loading && <Spinner className="size-3.5 text-subtle" />}
               <Kbd>Esc</Kbd>
             </div>
-            <Command.List className="min-h-0 flex-1 overflow-y-auto p-1.5">
+            <Command.List ref={setList} className="min-h-0 flex-1 overflow-y-auto p-1.5">
               {!q && (
                 <>
                   <Command.Group heading="Go to" className={groupCls}>
@@ -132,8 +168,8 @@ export function SearchPalette() {
               {results && results.documents.length > 0 && (
                 <Command.Group heading="Documents" className={groupCls}>
                   {results.documents.map((d) => (
-                    <Command.Item key={d.id} value={`doc-${d.id}`} onSelect={() => go(`/read/${d.id}`)} className={itemCls}>
-                      <DocumentCover doc={d} className="h-11 w-8 shrink-0 rounded-[3px]" small />
+                    <Command.Item key={d.id} value={`doc-${d.id}`} onSelect={() => goBook(`/read/${d.id}`, `doc-${d.id}`)} className={itemCls}>
+                      <BookTransitionCover source={`search-doc-${d.id}`} doc={d} className={coverCls} small />
                       <div className="min-w-0">
                         <div className="truncate font-medium">{d.title}</div>
                         <div className="truncate text-[12px] text-muted">
@@ -150,10 +186,12 @@ export function SearchPalette() {
                     <Command.Item
                       key={`${h.documentId}-${h.locator}-${i}`}
                       value={`content-${i}`}
-                      onSelect={() => go(`/read/${h.documentId}?loc=${encodeURIComponent(h.locator)}&q=${encodeURIComponent(q)}`)}
+                      onSelect={() => goBook(`/read/${h.documentId}?loc=${encodeURIComponent(h.locator)}&q=${encodeURIComponent(q)}`, `content-${i}`)}
                       className={itemCls}
                     >
-                      <FileText className="mt-0.5 size-4 shrink-0 text-subtle" />
+                      {byId[h.documentId] ? (
+                        <BookTransitionCover source={`search-content-${i}`} doc={byId[h.documentId]} className={coverCls} small />
+                      ) : <FileText className="mt-0.5 size-4 shrink-0 text-subtle" />}
                       <div className="min-w-0">
                         <div className="truncate text-[13px] font-medium">
                           {h.documentTitle}
@@ -168,8 +206,11 @@ export function SearchPalette() {
               {results && results.highlights.length > 0 && (
                 <Command.Group heading="Highlights" className={groupCls}>
                   {results.highlights.map((h) => (
-                    <Command.Item key={h.id} value={`hl-${h.id}`} onSelect={() => go(`/read/${h.documentId}?hl=${h.id}`)} className={itemCls}>
-                      <span className={cn("mt-1 h-4 w-1 shrink-0 rounded-full", `hl-${h.color}`)} style={{ background: "var(--hl)" }} />
+                    <Command.Item key={h.id} value={`hl-${h.id}`} onSelect={() => goBook(`/read/${h.documentId}?hl=${h.id}`, `hl-${h.id}`)} className={itemCls}>
+                      <div className="flex shrink-0 gap-1">
+                        <span className={cn("mt-1 h-4 w-1 rounded-full", `hl-${h.color}`)} style={{ background: "var(--hl)" }} />
+                        {byId[h.documentId] && <BookTransitionCover source={`search-hl-${h.id}`} doc={byId[h.documentId]} className={coverCls} small />}
+                      </div>
                       <div className="min-w-0">
                         <div className="truncate text-[13px] font-medium">
                           {h.documentTitle}

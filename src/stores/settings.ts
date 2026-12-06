@@ -48,6 +48,8 @@ export interface Settings {
   "reading.comicFit": "width" | "height" | "both";
   "reading.comicSpread": boolean;
   "reading.pptxLayout": "single" | "scroll";
+  "reading.pageTurn": "slide" | "fade" | "none";
+  "reading.autoHideChrome": boolean;
   "reading.keepScreenOn": boolean;
   "reading.volumeKeys": boolean;
   "library.folder": string | null;
@@ -109,6 +111,8 @@ export const DEFAULT_SETTINGS: Settings = {
   "reading.comicFit": "height",
   "reading.comicSpread": false,
   "reading.pptxLayout": "single",
+  "reading.pageTurn": "slide",
+  "reading.autoHideChrome": false,
   "reading.keepScreenOn": isMobile(),
   "reading.volumeKeys": false,
   "library.folder": null,

@@ -144,9 +144,13 @@ export function Sidebar({ drawer = false }: { drawer?: boolean }) {
   return (
     <aside
       className={cn(
-        "flex h-full shrink-0 flex-col border-r border-border bg-sidebar transition-[width] duration-200",
+        "flex h-full shrink-0 flex-col border-r border-border bg-sidebar",
         collapsed ? "w-[60px]" : "w-[248px]",
-        drawer && "w-[284px] max-w-[85vw] pt-safe-t pb-safe-b motion-reduce:transition-none [&_nav_a]:h-11 [&_nav_a]:text-[14px] [&_nav_a:active]:bg-bg-subtle",
+        drawer
+          ? "w-[284px] max-w-[85vw] pt-safe-t pb-safe-b [&_nav_a]:h-11 [&_nav_a]:text-[14px] [&_nav_a:active]:bg-bg-subtle"
+          : collapsed
+            ? "motion-safe:animate-[sidebar-collapse_var(--motion-normal)_var(--motion-ease)]"
+            : "motion-safe:animate-[sidebar-expand_var(--motion-normal)_var(--motion-ease)]",
       )}
     >
       <div className={cn("flex h-13 items-center gap-2.5 px-4", collapsed && "justify-center px-0")}>

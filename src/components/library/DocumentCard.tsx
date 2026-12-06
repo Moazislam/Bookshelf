@@ -1,8 +1,7 @@
 import { memo } from "react";
-import { useNavigate } from "react-router-dom";
 import { Check, Star, Unlink } from "lucide-react";
 import { Progress } from "@/components/ui";
-import { DocumentCover } from "./DocumentCover";
+import { BookTransitionCover, useOpenBook } from "./DocumentCover";
 import { DocumentMenu } from "./DocumentMenu";
 import { relinkDocument } from "@/features/documents/actions";
 import { cn, formatBytes, FORMAT_LABEL, relativeTime, STATUS_LABEL } from "@/utils";
@@ -21,11 +20,11 @@ interface CardProps {
 }
 
 export const DocumentCard = memo(function DocumentCard({ doc, selected, selecting, onSelect }: CardProps) {
-  const navigate = useNavigate();
+  const openBook = useOpenBook();
   const open = (e: React.MouseEvent) => {
     if (selecting || e.ctrlKey || e.metaKey || e.shiftKey) return onSelect(doc.id, e);
     if (doc.missing) return void relinkDocument(doc);
-    navigate(`/read/${doc.id}`);
+    openBook(`/read/${doc.id}`, "library-grid");
   };
   return (
     <DocumentMenu
@@ -36,13 +35,13 @@ export const DocumentCard = memo(function DocumentCard({ doc, selected, selectin
         <div
           className={cn("group relative flex cursor-default flex-col rounded-lg p-2 transition-colors max-md:p-0 max-md:active:bg-accent-soft max-md:motion-reduce:transition-none", selected ? "bg-accent-soft ring-1 ring-accent/40" : "hover:bg-surface/70")}
           onClick={(event) => { if (!sheetOpen && event.currentTarget.contains(event.target as Node)) open(event); }}
-          onKeyDown={(e) => e.target === e.currentTarget && e.key === "Enter" && navigate(`/read/${doc.id}`)}
+          onKeyDown={(e) => e.target === e.currentTarget && e.key === "Enter" && openBook(`/read/${doc.id}`, "library-grid")}
           tabIndex={0}
           role="button"
           aria-label={`Open ${doc.title}`}
         >
           <div className="relative">
-            <DocumentCover doc={doc} className={cn("aspect-[2/3] w-full rounded-[5px] shadow-md transition-transform duration-200 group-hover:-translate-y-0.5 group-hover:shadow-lg max-md:group-hover:translate-y-0 max-md:motion-reduce:transition-none", doc.missing && "opacity-50 grayscale")} />
+            <BookTransitionCover source="library-grid" doc={doc} className={cn("aspect-[2/3] w-full rounded-[5px] shadow-md transition-transform duration-(--motion-fast) ease-(--motion-ease) md:group-hover:shadow-lg motion-safe:md:group-hover:-translate-y-0.5 motion-safe:[@media(pointer:coarse)]:group-active:scale-[0.98]", doc.missing && "opacity-50 grayscale")} />
             <span className="absolute bottom-1.5 left-1.5 rounded-[4px] bg-black/55 px-1.5 py-px text-[10px] font-medium text-white backdrop-blur-sm">
               {FORMAT_LABEL[doc.format]}
             </span>
@@ -91,7 +90,7 @@ export const DocumentCard = memo(function DocumentCard({ doc, selected, selectin
 });
 
 export const DocumentRow = memo(function DocumentRow({ doc, selected, selecting, onSelect, tagNames, style }: CardProps & { tagNames: string; style?: React.CSSProperties }) {
-  const navigate = useNavigate();
+  const openBook = useOpenBook();
   return (
     <DocumentMenu doc={doc} className="grid size-7 place-items-center rounded-md text-subtle opacity-0 hover:bg-bg-subtle hover:text-fg group-hover:opacity-100 data-[state=open]:opacity-100 max-md:size-11 max-md:opacity-100 max-md:active:bg-bg-subtle">
       {(menu, sheetOpen) => (
@@ -101,7 +100,7 @@ export const DocumentRow = memo(function DocumentRow({ doc, selected, selecting,
             if (sheetOpen || !e.currentTarget.contains(e.target as Node)) return;
             if (selecting || e.ctrlKey || e.metaKey || e.shiftKey) return onSelect(doc.id, e);
             if (doc.missing) return void relinkDocument(doc);
-            navigate(`/read/${doc.id}`);
+            openBook(`/read/${doc.id}`, "library-list");
           }}
           className={cn(
             "group grid h-14 cursor-default grid-cols-[28px_minmax(0,3fr)_minmax(0,1.6fr)_80px_110px_110px_80px_32px] max-md:grid-cols-[44px_minmax(0,1fr)_44px] max-md:[&>*:nth-child(n+3):nth-child(-n+7)]:hidden items-center gap-3 border-b border-border/70 px-3 text-[13px] max-md:active:bg-accent-soft",
@@ -119,7 +118,7 @@ export const DocumentRow = memo(function DocumentRow({ doc, selected, selecting,
             {selected && <Check className="size-3" strokeWidth={3} />}
           </button>
           <div className="flex min-w-0 items-center gap-3">
-            <DocumentCover doc={doc} className={cn("h-10 w-7 shrink-0 rounded-[3px] shadow-sm", doc.missing && "opacity-50 grayscale")} small />
+            <BookTransitionCover source="library-list" doc={doc} className={cn("h-10 w-7 shrink-0 rounded-[3px] shadow-sm", doc.missing && "opacity-50 grayscale")} small />
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
                 <span className="truncate font-medium">{doc.title}</span>

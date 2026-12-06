@@ -1,8 +1,9 @@
-import { useRef, useState, useSyncExternalStore, type PointerEvent, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type PointerEvent, type ReactNode } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
 import { BackPriority, useBackHandler } from "@/hooks/useBackHandler";
 import { cn } from "@/utils";
+import { overlayMotion } from "./motion";
 
 let phoneLayout: MediaQueryList | undefined;
 const phoneQuery = () => phoneLayout ??= window.matchMedia("not all and (min-width: 48rem)");
@@ -24,17 +25,30 @@ interface SheetProps {
   children: ReactNode;
   className?: string;
   bodyClassName?: string;
+  backPriority?: number;
 }
 
-export function Sheet({ open, onOpenChange, title, trigger, children, className, bodyClassName }: SheetProps) {
+export function Sheet({ open, onOpenChange, title, trigger, children, className, bodyClassName, backPriority = BackPriority.overlay }: SheetProps) {
   const drag = useRef<{ id: number; y: number } | null>(null);
   const [offset, setOffset] = useState(0);
+  const exitContent = useRef({ title, children });
+  useLayoutEffect(() => {
+    if (open) {
+      drag.current = null;
+      setOffset(0);
+    }
+  }, [open]);
+  useLayoutEffect(() => {
+    // A controlled Sheet can change its contents on the same render that closes it.
+    if (open) exitContent.current = { title, children };
+  }, [open, title, children]);
+  const content = open ? { title, children } : exitContent.current;
   const changeOpen = (next: boolean) => {
     drag.current = null;
     setOffset(0);
     onOpenChange(next);
   };
-  useBackHandler(open, () => changeOpen(false), BackPriority.overlay);
+  useBackHandler(open, () => changeOpen(false), backPriority);
 
   const start = (event: PointerEvent<HTMLDivElement>) => {
     if (!event.isPrimary || event.button !== 0) return;
@@ -46,26 +60,37 @@ export function Sheet({ open, onOpenChange, title, trigger, children, className,
   };
   const finish = (event: PointerEvent<HTMLDivElement>, cancelled = false) => {
     if (drag.current?.id !== event.pointerId) return;
-    const close = !cancelled && event.clientY - drag.current.y > 72;
+    const distance = event.clientY - drag.current.y;
     drag.current = null;
-    setOffset(0);
-    if (close) onOpenChange(false);
+    if (!cancelled && distance > 72) {
+      // Continue the exit from the release point, even if the last move was coalesced.
+      setOffset(distance);
+      onOpenChange(false);
+    } else {
+      setOffset(0);
+    }
   };
 
   return (
     <Dialog.Root open={open} onOpenChange={changeOpen}>
       {trigger && <Dialog.Trigger asChild>{trigger}</Dialog.Trigger>}
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-50 bg-black/35 motion-safe:animate-fade-in" />
+        <Dialog.Overlay className={cn("fixed inset-0 z-50 bg-black/35", overlayMotion)} />
         <Dialog.Content
           data-back-managed=""
           aria-describedby={undefined}
+          inert={!open}
+          onCloseAutoFocus={(event) => {
+            // A sheet action can already have moved focus into another dialog.
+            if (document.activeElement?.closest('[role="dialog"][data-state="open"]')) event.preventDefault();
+          }}
           className={cn(
-            "fixed inset-x-0 bottom-0 z-50 flex max-h-[85vh] translate-y-0 flex-col rounded-t-2xl border border-b-0 border-border bg-surface pb-safe-b shadow-lg focus:outline-none supports-[height:100dvh]:max-h-[85dvh]",
-            !offset && "motion-safe:transition-[translate] motion-safe:duration-200 motion-safe:ease-out motion-safe:starting:translate-y-full",
+            "fixed inset-x-0 bottom-0 z-50 flex max-h-[85vh] flex-col rounded-t-2xl border border-b-0 border-border bg-surface pb-safe-b shadow-lg focus:outline-none supports-[height:100dvh]:max-h-[85dvh]",
+            "data-[state=open]:animate-[sheet-in_var(--motion-normal)_var(--motion-ease)] data-[state=closed]:animate-[sheet-out_var(--motion-fast)_var(--motion-ease)_forwards] data-[state=closed]:pointer-events-none",
+            !offset && "transition-[translate] duration-(--motion-normal) ease-(--motion-ease)",
             className,
           )}
-          style={offset ? { translate: `0 ${offset}px` } : undefined}
+          style={offset ? { "--sheet-drag-offset": `${offset}px`, translate: open ? `0 ${offset}px` : undefined } as CSSProperties : undefined}
         >
           <div
             aria-hidden="true"
@@ -79,13 +104,13 @@ export function Sheet({ open, onOpenChange, title, trigger, children, className,
             <span className="h-1 w-9 rounded-full bg-border-strong" />
           </div>
           <div className="flex shrink-0 items-center justify-between gap-2 pl-[max(1rem,env(safe-area-inset-left,0px))] pr-[max(.5rem,env(safe-area-inset-right,0px))]">
-            <Dialog.Title className="min-w-0 truncate font-serif text-lg font-medium">{title}</Dialog.Title>
+            <Dialog.Title className="min-w-0 truncate font-serif text-lg font-medium">{content.title}</Dialog.Title>
             <Dialog.Close className="grid size-11 shrink-0 place-items-center rounded-md text-muted active:bg-bg-subtle" aria-label="Close">
               <X className="size-4" />
             </Dialog.Close>
           </div>
           <div className={cn("min-h-0 overflow-y-auto overscroll-contain pb-4 pl-[max(1rem,env(safe-area-inset-left,0px))] pr-[max(1rem,env(safe-area-inset-right,0px))]", bodyClassName)}>
-            {children}
+            {content.children}
           </div>
         </Dialog.Content>
       </Dialog.Portal>

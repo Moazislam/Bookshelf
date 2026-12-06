@@ -1,13 +1,138 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { fileUrl } from "@/services/api";
+import type { PDFDocumentProxy } from "@/services/pdf";
 import { cn } from "@/utils";
-import { useReader } from "./store";
+import { PdfRenderQueue } from "./engines/pdf/renderQueue";
+import { useReader, type TocItem } from "./store";
 
 const HIDE_AFTER_MS = 1500;
 const THUMB_H = 40;
+const PREVIEW_H = 142;
+const PREVIEW_DELAY_MS = 65;
 /** Location reports during the first moments after opening are the restore, not the reader scrolling. */
 const SETTLE_MS = 1000;
 /** Minimum gap between jumps while dragging (EPUB re-renders on every jump). */
 const JUMP_EVERY_MS = 60;
+
+export function chapterPageTicks(items: TocItem[], total: number) {
+  const positions = new Set<number>();
+  const visit = (entry: TocItem) => {
+    const page = Number(entry.locator);
+    if (Number.isInteger(page) && page >= 1 && page <= total) positions.add(page);
+    entry.children.forEach(visit);
+  };
+  items.forEach(visit);
+  return [...positions].sort((a, b) => a - b).map((page) => ({
+    page,
+    progress: (page - 1) / total,
+    scrubber: total > 1 ? (page - 1) / (total - 1) : 0,
+  }));
+}
+
+function usePdfChapterTicks() {
+  const toc = useReader((s) => s.toc);
+  const total = useReader((s) => s.doc?.format === "pdf" ? s.location?.total ?? 0 : 0);
+  return useMemo(() => total > 0 ? chapterPageTicks(toc, total) : [], [toc, total]);
+}
+
+export function ChapterProgressTicks({ surface }: { surface: RefObject<HTMLElement | null> }) {
+  const pdfTicks = usePdfChapterTicks();
+  const toc = useReader((s) => s.toc);
+  const format = useReader((s) => s.doc?.format);
+  const [measured, setMeasured] = useState<{ toc: TocItem[]; positions: number[] }>();
+
+  useEffect(() => {
+    const host = surface.current;
+    if (!host || !toc.length || (format !== "md" && format !== "docx")) return;
+    const markdown = format === "md";
+    const content = host.querySelector<HTMLElement>(markdown ? ".prose-reader" : ".bs-docx-wrapper");
+    const scroll = markdown ? content?.parentElement?.parentElement : content?.closest(".selectable")?.parentElement;
+    if (!content || !scroll) return;
+
+    const measure = () => {
+      const range = scroll.scrollHeight - scroll.clientHeight;
+      const top = scroll.getBoundingClientRect().top;
+      const elements = content.querySelectorAll(markdown ? "h1,h2,h3" : ":scope > section.bs-docx > article p");
+      // These offsets mirror the engines' chapter jumps and keep the markers on the scroll scale.
+      const positions = range > 0 ? toc.flatMap((entry, index) => {
+        const paragraph = /^p(\d+)@0$/.exec(entry.locator ?? "");
+        const target = markdown ? elements[index] : paragraph && elements[Number(paragraph[1])];
+        if (!target) return [];
+        const offset = scroll.scrollTop + target.getBoundingClientRect().top - top - (markdown ? 40 : 16);
+        return [Math.min(1, Math.max(0, offset / range))];
+      }) : [];
+      setMeasured({ toc, positions: [...new Set(positions)] });
+    };
+    const resize = new ResizeObserver(measure);
+    resize.observe(scroll);
+    resize.observe(content);
+    return () => resize.disconnect();
+  }, [format, surface, toc]);
+
+  const positions = format === "pdf"
+    ? pdfTicks.map((tick) => tick.progress)
+    : measured?.toc === toc ? measured.positions : [];
+
+  return (
+    <div aria-hidden className="pointer-events-none absolute inset-0">
+      {positions.map((position) => (
+        <div
+          key={position}
+          className="absolute inset-y-0 w-px bg-fg/60"
+          style={{ left: `min(${position * 100}%, calc(100% - 1px))` }}
+        />
+      ))}
+    </div>
+  );
+}
+
+const previewQueue = new PdfRenderQueue();
+
+function PdfPreview({ pdf, page }: { pdf: PDFDocumentProxy; page: number }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+
+  useEffect(() => {
+    const canvas = ref.current;
+    if (!canvas) return;
+    canvas.style.opacity = "0";
+    let job: ReturnType<PdfRenderQueue["enqueue"]> | undefined;
+    // Keep a single small bitmap and cancel obsolete previews while the thumb is moving.
+    const timer = setTimeout(() => {
+      job = previewQueue.enqueue(canvas, 30, async (signal) => {
+        const target = await pdf.getPage(page);
+        if (signal.aborted) return;
+        const natural = target.getViewport({ scale: 1 });
+        const viewport = target.getViewport({ scale: Math.min(176 / natural.width, 216 / natural.height) });
+        canvas.width = Math.ceil(viewport.width);
+        canvas.height = Math.ceil(viewport.height);
+        const context = canvas.getContext("2d");
+        if (!context) return;
+        const render = target.render({ canvas, canvasContext: context, viewport });
+        const cancel = () => render.cancel();
+        signal.addEventListener("abort", cancel, { once: true });
+        try {
+          await render.promise;
+          if (!signal.aborted) canvas.style.opacity = "1";
+        } finally {
+          signal.removeEventListener("abort", cancel);
+        }
+      });
+    }, PREVIEW_DELAY_MS);
+    return () => {
+      clearTimeout(timer);
+      job?.cancel();
+      canvas.width = 0;
+      canvas.height = 0;
+    };
+  }, [pdf, page]);
+
+  return (
+    <canvas
+      ref={ref}
+      className="h-full w-full rounded-xs object-contain opacity-0 transition-opacity duration-(--motion-fast) ease-(--motion-ease)"
+    />
+  );
+}
 
 /**
  * A draggable page thumb on the right edge of the reader. It appears while the
@@ -17,6 +142,9 @@ const JUMP_EVERY_MS = 60;
 export function PageScrubber() {
   const location = useReader((s) => s.location);
   const goToPage = useReader((s) => s.engine?.goToPage);
+  const doc = useReader((s) => s.doc);
+  const pdf = useReader((s) => s.pdf);
+  const chapters = usePdfChapterTicks();
   const page = location?.page;
   const total = location?.total;
 
@@ -113,11 +241,13 @@ export function PageScrubber() {
   const shown = dragPage ?? page;
   const y = ((shown - 1) / (total - 1)) * Math.max(0, trackH - THUMB_H);
   const dragging = dragPage !== null;
+  const preview = dragging && (doc?.format === "cbz" || (doc?.format === "pdf" && pdf));
+  const previewY = Math.min(Math.max(0, y + (THUMB_H - PREVIEW_H) / 2), Math.max(0, trackH - PREVIEW_H));
 
   return (
     <div
       className={cn(
-        "absolute inset-y-3 right-0 z-30 w-9 touch-none select-none transition-opacity duration-200 md:right-2.5",
+        "absolute inset-y-3 right-0 z-30 w-9 touch-none select-none transition-opacity duration-(--motion-normal) ease-(--motion-ease) md:right-2.5",
         visible || dragging ? "opacity-100" : "pointer-events-none opacity-0",
       )}
       role="slider"
@@ -144,19 +274,49 @@ export function PageScrubber() {
     >
       <div ref={trackRef} className="relative h-full cursor-pointer">
         <div className="absolute inset-y-0 right-[15px] w-0.5 rounded-full bg-border/80" />
-        {/* Only the thumb column takes input; the bubble must not block the page underneath. */}
-        <div className="pointer-events-none absolute right-0 top-0 flex items-center will-change-transform" style={{ height: THUMB_H, transform: `translateY(${y}px)` }}>
+        <div aria-hidden className="pointer-events-none absolute inset-y-5 right-3 w-2">
+          {chapters.map((chapter) => (
+            <div key={chapter.page} className="absolute h-px w-full bg-fg/60" style={{ top: `${chapter.scrubber * 100}%` }} />
+          ))}
+        </div>
+        {preview && (
           <div
-            className={cn(
-              "pointer-events-none mr-2 whitespace-nowrap rounded-md border border-border bg-surface px-2 py-1 text-[12px] font-medium tabular-nums shadow-md transition-transform duration-150",
-              dragging ? "scale-105" : "scale-100",
-            )}
+            aria-hidden
+            className="pointer-events-none absolute top-0 right-9 flex w-[102px] flex-col gap-1 rounded-lg border border-border bg-surface p-1.5 text-center text-[12px] font-medium tabular-nums shadow-md"
+            style={{ transform: `translateY(${previewY}px)` }}
           >
-            {shown} <span className="text-muted">/ {total}</span>
+            <div className="h-[108px] rounded-xs bg-bg-subtle">
+              {doc.format === "pdf" && pdf && <PdfPreview key={shown} pdf={pdf} page={shown} />}
+              {doc.format === "cbz" && (
+                <img
+                  key={shown}
+                  src={fileUrl.cbzPage(doc.id, shown - 1)}
+                  alt=""
+                  decoding="async"
+                  className="h-full w-full rounded-xs object-contain opacity-0 transition-opacity duration-(--motion-fast) ease-(--motion-ease)"
+                  onLoad={(event) => { event.currentTarget.style.opacity = "1"; }}
+                  onError={() => console.warn("Could not load comic page preview", shown)}
+                />
+              )}
+            </div>
+            <span>{shown} <span className="text-muted">/ {total}</span></span>
           </div>
+        )}
+        {/* Only the thumb column takes input; the bubble must not block the page underneath. */}
+        <div className="pointer-events-none absolute right-0 top-0 flex items-center" style={{ height: THUMB_H, transform: `translateY(${y}px)` }}>
+          {!preview && (
+            <div
+              className={cn(
+                "mr-2 whitespace-nowrap rounded-md border border-border bg-surface px-2 py-1 text-[12px] font-medium tabular-nums shadow-md transition-transform duration-(--motion-fast) ease-(--motion-ease)",
+                dragging ? "scale-105" : "scale-100",
+              )}
+            >
+              {shown} <span className="text-muted">/ {total}</span>
+            </div>
+          )}
           <div className="grid h-full w-[32px] place-items-center">
             <div
-              className={cn("h-full w-1.5 rounded-full bg-[var(--accent)] shadow-sm transition-transform duration-150", dragging ? "scale-x-[1.6]" : "scale-x-100")}
+              className={cn("h-full w-1.5 rounded-full bg-accent shadow-sm transition-transform duration-(--motion-fast) ease-(--motion-ease)", dragging ? "scale-x-[1.6]" : "scale-x-100")}
             />
           </div>
         </div>
