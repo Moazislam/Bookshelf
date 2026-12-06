@@ -3,6 +3,7 @@ package app.bookshelf.desktop
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.net.Uri
 import android.os.Build
@@ -548,17 +549,58 @@ class DisplayNamePlugin(private val initialActivity: Activity) : Plugin(initialA
         }
     }
 
-    private fun launchInstaller(invoke: Invoke, file: File) {
-        try {
-            val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.fileprovider", file)
-            val intent = Intent(Intent.ACTION_VIEW)
-                .setDataAndType(uri, "application/vnd.android.package-archive")
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            activity.startActivity(intent)
-            invoke.resolve()
-        } catch (e: Exception) {
-            invoke.reject(e.message ?: "Could not start the Android installer")
+    @Suppress("DEPRECATION")
+    private fun isBookShelfUpdate(file: File): Boolean {
+        val packageManager = activity.packageManager
+        val packageName = activity.packageName
+        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            PackageManager.GET_SIGNING_CERTIFICATES
+        } else {
+            PackageManager.GET_SIGNATURES
         }
+        // Android 9 and 10 only collect archive certificates when GET_SIGNATURES is set.
+        val archiveFlags = flags or PackageManager.GET_SIGNATURES
+        val archive = packageManager.getPackageArchiveInfo(file.absolutePath, archiveFlags) ?: return false
+        if (archive.packageName != packageName) return false
+        val installed = packageManager.getPackageInfo(packageName, flags)
+
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val installedSigners = installed.signingInfo?.apkContentsSigners.orEmpty().toSet()
+            archive.longVersionCode > installed.longVersionCode && installedSigners.isNotEmpty() &&
+                archive.signingInfo?.apkContentsSigners.orEmpty().toSet() == installedSigners
+        } else {
+            val installedSigners = installed.signatures.orEmpty().toSet()
+            archive.versionCode > installed.versionCode && installedSigners.isNotEmpty() &&
+                archive.signatures.orEmpty().toSet() == installedSigners
+        }
+    }
+
+    private fun launchInstaller(invoke: Invoke, file: File) {
+        // Reading and verifying the APK can take time, so keep it off the UI thread.
+        Thread {
+            val validUpdate = try {
+                isBookShelfUpdate(file)
+            } catch (_: Exception) {
+                false
+            }
+            if (!validUpdate) {
+                file.delete()
+                return@Thread invoke.reject("This update file isn't a BookShelf update.")
+            }
+            activity.runOnUiThread {
+                try {
+                    val host = activity
+                    val uri = FileProvider.getUriForFile(host, "${host.packageName}.fileprovider", file)
+                    val intent = Intent(Intent.ACTION_VIEW)
+                        .setDataAndType(uri, "application/vnd.android.package-archive")
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    host.startActivity(intent)
+                    invoke.resolve()
+                } catch (e: Exception) {
+                    invoke.reject(e.message ?: "Could not start the Android installer")
+                }
+            }
+        }.start()
     }
 
     /** Names of everything in the updates folder, so the frontend can decide what is stale. */
