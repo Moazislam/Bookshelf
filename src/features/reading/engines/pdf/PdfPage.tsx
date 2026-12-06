@@ -1,11 +1,9 @@
 import { memo, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { api, isMobile } from "@/services/api";
-import { useOcr } from "@/services/ocr";
+import { isMobile } from "@/services/api";
 import { pdfjs, type PDFDocumentProxy, type PDFPageProxy } from "@/services/pdf";
-import { useLibrary } from "@/stores/library";
 import { cn } from "@/utils";
-import type { Highlight, OcrLine } from "@/types";
-import { hlClass, hlVars, useReader } from "../../store";
+import type { Highlight } from "@/types";
+import { hlClass, hlVars } from "../../store";
 import { PdfAnnotations } from "./PdfAnnotations";
 import type { PdfBitmapCache } from "./bitmapCache";
 import type { PdfFindMatch } from "./findMatches";
@@ -15,11 +13,10 @@ import type { PdfRenderQueue, PdfRenderTicket } from "./renderQueue";
 import { normalizePdfRotation, rotatePdfRect, type PdfPoint } from "./rotation";
 import { usePdfDetail } from "./usePdfDetail";
 import { usePdfFindHighlights } from "./usePdfFindHighlights";
+import type { PdfOcrLineLoader } from "./usePdfOcrLines";
 
 const OVERSCAN_PRIORITY = 20;
 const FADE_MS = 120;
-const OCR_CACHE_PAGES = 64;
-const ocrPages = new WeakMap<PDFDocumentProxy, Map<number, Promise<OcrLine[]>>>();
 
 type Rect = { x: number; y: number; w: number; h: number; p?: number };
 
@@ -36,6 +33,7 @@ interface PdfPageProps {
   invert: boolean;
   findMatches?: readonly PdfFindMatch[];
   activeFindMatch?: PdfFindMatch;
+  readOcrLines?: PdfOcrLineLoader;
   onSize: (page: number, w: number, h: number) => void;
   onAnnotationNavigate: (page: number, position?: PdfPoint) => void;
   onAnnotationHistory?: (direction: -1 | 1) => void;
@@ -55,24 +53,9 @@ interface DisplayedBitmap {
   rotation: number;
 }
 
-function loadOcrLines(pdf: PDFDocumentProxy, id: string, page: number) {
-  const pages = ocrPages.get(pdf) ?? new Map<number, Promise<OcrLine[]>>();
-  ocrPages.set(pdf, pages);
-  const cached = pages.get(page);
-  if (cached) return cached;
-  const oldest = pages.keys().next();
-  if (pages.size >= OCR_CACHE_PAGES && !oldest.done) pages.delete(oldest.value);
-  const request = api.getOcrLines(id, page).catch((error) => {
-    if (pages.get(page) === request) pages.delete(page);
-    throw error;
-  });
-  pages.set(page, request);
-  return request;
-}
-
 export const PdfPage = memo(function PdfPage({
   pdf, page, scale, dpr, baseW, baseH, rotation, highlights, activeId, invert, findMatches, activeFindMatch, onSize,
-  onAnnotationNavigate, onAnnotationHistory,
+  onAnnotationNavigate, onAnnotationHistory, readOcrLines,
   queue, cache, scrollRef, priority, pageColors, previewing = false,
 }: PdfPageProps) {
   const pageRef = useRef<HTMLDivElement>(null);
@@ -81,14 +64,14 @@ export const PdfPage = memo(function PdfPage({
   const detailCanvas = useRef<HTMLCanvasElement>(null);
   const textRef = useRef<HTMLDivElement>(null);
   const textLayer = useRef<{ page: PDFPageProxy; layer: pdfjs.TextLayer } | null>(null);
-  const readerDoc = useReader((s) => s.doc);
-  const ocrId = useLibrary((s) => {
-    const doc = readerDoc && (s.byId[readerDoc.id] ?? readerDoc);
-    return doc?.textSource === "ocr" ? doc.id : null;
-  });
-  const ocrRunning = useOcr((s) => ocrId !== null && !!s.jobs[ocrId]);
+  const retryOcrText = useRef<(() => void) | null>(null);
   const current = useRef({ scale, baseW, baseH, rotation });
-  const [readyText, setReadyText] = useState<{ pdf: PDFDocumentProxy; page: number; divs: HTMLElement[] }>();
+  const [readyText, setReadyText] = useState<{
+    pdf: PDFDocumentProxy;
+    page: number;
+    readOcrLines?: PdfOcrLineLoader;
+    divs: HTMLElement[];
+  }>();
   const front = useRef<DisplayedBitmap | null>(null);
   const fade = useRef<{ oldCanvas: HTMLCanvasElement; animation: Animation } | null>(null);
   const ticket = useRef<PdfRenderTicket | null>(null);
@@ -248,8 +231,6 @@ export const PdfPage = memo(function PdfPage({
     const container = textRef.current;
     const element = pageRef.current;
     if (!container || !element) return;
-    // A rerun can replace indexed lines while the same PDF proxy stays open.
-    if (!ocrId || ocrRunning) ocrPages.delete(pdf);
     let cancelled = false;
     let loaded: PDFPageProxy | undefined;
     let layer: pdfjs.TextLayer | undefined;
@@ -272,20 +253,35 @@ export const PdfPage = memo(function PdfPage({
       textLayer.current = { page: proxy, layer };
       await layer.render();
       if (cancelled) return;
-      if (ocrId && !ocrRunning && !layer.textContentItemsStr.some((text) => text.trim())) {
-        const lines = await loadOcrLines(pdf, ocrId, page);
-        if (cancelled) return;
-        if (lines.length) buildOcrTextLayer(container, lines, base, current.current.rotation);
+      const nativeDivs = layer.textDivs;
+      const finishLayer = (divs: HTMLElement[]) => {
+        const end = document.createElement("div");
+        end.className = "endOfContent";
+        container.append(end);
+        setReadyText({ pdf, page, readOcrLines, divs });
+      };
+      if (!readOcrLines || layer.textContentItemsStr.some((text) => text.trim())) {
+        finishLayer(nativeDivs);
+        return;
       }
-      const end = document.createElement("div");
-      end.className = "endOfContent";
-      container.append(end);
-      setReadyText({ pdf, page, divs: layer.textDivs });
+      const renderOcr = () => {
+        retryOcrText.current = null;
+        void readOcrLines(page).then((lines) => {
+          if (cancelled) return;
+          finishLayer(lines.length ? buildOcrTextLayer(container, lines, base, current.current.rotation) : nativeDivs);
+        }).catch((error) => {
+          if (cancelled) return;
+          retryOcrText.current = renderOcr;
+          console.warn("PDF OCR text layer failed", page, error);
+        });
+      };
+      renderOcr();
     })().catch((error) => {
       if (!cancelled) console.warn("PDF text layer failed", page, error);
     });
     return () => {
       cancelled = true;
+      retryOcrText.current = null;
       layer?.cancel();
       textLayer.current = null;
       container.replaceChildren();
@@ -293,10 +289,17 @@ export const PdfPage = memo(function PdfPage({
       // The proxy outlives the virtual page, but the detail operation index can be large.
       if (loaded) loaded.recordedBBoxes = null;
     };
-  }, [pdf, page, onSize, ocrId, ocrRunning]);
+  }, [pdf, page, onSize, readOcrLines]);
 
+  useLayoutEffect(() => {
+    // Find can recover from a failed OCR read while this page stays mounted.
+    if (activeFindMatch || findMatches?.length) retryOcrText.current?.();
+  }, [activeFindMatch, findMatches]);
+
+  const divs = readyText?.pdf === pdf && readyText.page === page && readyText.readOcrLines === readOcrLines
+    ? readyText.divs : undefined;
   const findRects = usePdfFindHighlights({
-    divs: readyText?.pdf === pdf && readyText.page === page ? readyText.divs : undefined,
+    divs,
     matches: findMatches, active: activeFindMatch, pageRef, scrollRef, rotation, previewing,
   });
 

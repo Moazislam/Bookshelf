@@ -18,7 +18,9 @@ import { createPdfRows, getFitScale, getPdfRowGeometry, getPdfRowSize, getPdfRow
 import { rotatePdfPoint, rotatePdfRect } from "./pdf/rotation";
 import { PdfFindBar } from "./pdf/PdfFindBar";
 import { usePdfFind } from "./pdf/usePdfFind";
+import { usePdfOcrLines } from "./pdf/usePdfOcrLines";
 import { pushPdfHistory, stepPdfHistory, type PdfHistory } from "./pdf/pdfHistory";
+import { pdfSelectionOffsets } from "./pdf/selectionQuote";
 import { usePdfPrint } from "./pdf/usePdfPrint";
 
 type Rect = { x: number; y: number; w: number; h: number; p?: number };
@@ -600,7 +602,8 @@ export function PdfEngine({ doc, initial, presenting = false }: { doc: Document;
     if (record) navigate(page, 0, undefined, true);
     else if (currentPage() !== page) scrollToPage(page);
   }, [navigate, currentPage, scrollToPage]);
-  const find = usePdfFind(pdf, currentPage, findNavigate, !presenting);
+  const readOcrLines = usePdfOcrLines(pdf, doc);
+  const find = usePdfFind(pdf, currentPage, findNavigate, readOcrLines, !presenting);
   const closeFind = find.close;
   const stopFollowing = find.stopFollowing;
   const stepHistory = useCallback((direction: -1 | 1) => {
@@ -701,25 +704,14 @@ export function PdfEngine({ doc, initial, presenting = false }: { doc: Document;
     if (!rects.length) return;
     const firstPage = Math.min(...rects.map((rect) => rect.p ?? 1));
     const layer = root.querySelector(`[data-page="${firstPage}"] .textLayer`);
-    let start = 0, pageText = "";
-    if (layer) {
-      const pre = document.createRange();
-      pre.setStart(layer, 0);
-      try {
-        pre.setEnd(range.startContainer, range.startOffset);
-        start = pre.toString().length;
-      } catch {
-        start = 0;
-      }
-      pageText = layer.textContent ?? "";
-    }
+    const { pageText, start, end } = pdfSelectionOffsets(range, layer);
     const merged = mergeRects(rects);
     const bounds = range.getBoundingClientRect();
     set({
       activeHighlight: null,
       selection: {
         text,
-        anchor: { kind: "pdf", page: firstPage, rects: merged, quote: quoteFrom(pageText, start, start + text.length), start },
+        anchor: { kind: "pdf", page: firstPage, rects: merged, quote: quoteFrom(pageText, start, end), start },
         locator: String(firstPage),
         label: `Page ${firstPage}`,
         sortKey: firstPage + (merged[0]?.y ?? 0),
@@ -786,6 +778,7 @@ export function PdfEngine({ doc, initial, presenting = false }: { doc: Document;
         invert={invert}
         findMatches={find.matchesByPage.get(page)}
         activeFindMatch={find.activeMatch?.page === page ? find.activeMatch : undefined}
+        readOcrLines={readOcrLines}
         onAnnotationNavigate={annotationNavigate}
         onAnnotationHistory={stepHistory}
         onSize={onSize}
