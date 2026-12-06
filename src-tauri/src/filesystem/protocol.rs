@@ -135,7 +135,9 @@ fn serve_cover(state: &AppState, id: &str) -> Result<Resp, (StatusCode, String)>
         .map_err(|_| (StatusCode::NOT_FOUND, "Document not found".to_string()))?;
     drop(conn);
     let file = cover.ok_or((StatusCode::NOT_FOUND, "No cover".to_string()))?;
-    let path = state.covers_dir.join(file);
+    // A restored database could name any path; only plain files inside covers_dir are served.
+    let path = crate::filesystem::paths::cover_file(&state.covers_dir, &file)
+        .ok_or((StatusCode::NOT_FOUND, "Cover missing".to_string()))?;
     let bytes = std::fs::read(&path).map_err(|_| (StatusCode::NOT_FOUND, "Cover missing".to_string()))?;
     Ok(base(StatusCode::OK)
         .header(header::CONTENT_TYPE, "image/jpeg")

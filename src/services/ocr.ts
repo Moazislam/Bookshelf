@@ -221,7 +221,9 @@ export function offerOcr(doc: Document) {
 
 /** Called on startup: continue jobs that a previous shutdown interrupted. */
 export async function resumeInterruptedOcr(docs: Document[]) {
-  for (const doc of docs.filter(needsOcr)) {
+  // A re-run on a book that already had OCR text is resumed too; its saved progress marks it.
+  const resumable = (doc: Document) => needsOcr(doc) || ((doc.format === "pdf" || doc.format === "cbz") && doc.textSource === "ocr" && !doc.missing);
+  for (const doc of docs.filter(resumable)) {
     const saved = await savedOcrProgress(doc.id);
     if (!saved) continue;
     await startOcr(doc, saved.langs, true);
@@ -453,7 +455,6 @@ async function recognise(doc: Document, job: OcrJob): Promise<number | null> {
     const start = job.done + 1;
     patchJob(doc.id, { total: pages.total, startedPage: job.done });
     let batch: TextChunk[] = [];
-    let first = start === 1;
     let found = job.found;
     for (let n = start; n <= pages.total; n++) {
       if (cancelled.has(doc.id)) return null;
@@ -476,17 +477,16 @@ async function recognise(doc: Document, job: OcrJob): Promise<number | null> {
       }
       if (!page) return null;
       const text = cleanText(page.text);
-      if (text) {
-        const lines = doc.format === "pdf"
-          ? page.lines.map((line) => ({ ...line, text: cleanText(line.text) })).filter((line) => line.text)
-          : undefined;
-        batch.push({ locator: String(n), label: `Page ${n}`, text, lines: lines?.length ? lines : undefined });
-        found++;
-      }
+      const lines = text && doc.format === "pdf"
+        ? page.lines.map((line) => ({ ...line, text: cleanText(line.text) })).filter((line) => line.text)
+        : undefined;
+      // Every page is sent, even an empty one: the backend replaces text page by page,
+      // so a re-run that stops part way keeps the old text of the pages it has not reached.
+      batch.push({ locator: String(n), label: `Page ${n}`, text, lines: lines?.length ? lines : undefined });
+      if (text) found++;
       const last = n === pages.total;
       if (last || n % BATCH === 0) {
-        await api.indexDocumentText(doc.id, batch, first, last, true);
-        first = false;
+        await api.indexDocumentText(doc.id, batch, false, last, true);
         batch = [];
         if (!last) await saveProgress(doc.id, { next: n + 1, found, langs: job.langs });
       }

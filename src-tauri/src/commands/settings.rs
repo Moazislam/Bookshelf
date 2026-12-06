@@ -1,7 +1,7 @@
 use crate::database::migrations;
 use crate::error::{AppError, AppResult, now_ms};
 use crate::filesystem::external;
-use crate::filesystem::paths::validate_export_path;
+use crate::filesystem::paths::{is_cover_name, validate_export_path};
 use crate::state::AppState;
 use rusqlite::params;
 use serde::Serialize;
@@ -180,6 +180,7 @@ fn restore_from(state: &AppState, src: &Path) -> AppResult<()> {
         conn.restore(rusqlite::MAIN_DB, &staged, None::<fn(rusqlite::backup::Progress)>)?;
         conn.execute_batch("PRAGMA foreign_keys = ON;")?;
         migrations::run(&mut conn)?;
+        drop_invalid_cover_paths(&conn)?;
     }
     let _ = std::fs::remove_file(&staged);
 
@@ -189,7 +190,7 @@ fn restore_from(state: &AppState, src: &Path) -> AppResult<()> {
         let mut entry = zip.by_index(i)?;
         let name = entry.name().to_string();
         if let Some(file) = name.strip_prefix("covers/") {
-            if file.is_empty() || file.contains('/') || file.contains('\\') || file.contains("..") {
+            if !is_cover_name(file) {
                 continue;
             }
             let mut buf = Vec::new();
@@ -198,6 +199,23 @@ fn restore_from(state: &AppState, src: &Path) -> AppResult<()> {
         }
     }
     Ok(())
+}
+
+/// A restored database may name cover files anywhere on disk. Forget every
+/// cover reference that is not a plain name in the app's own format; those
+/// books fall back to a generated cover. Returns how many were cleared.
+pub(crate) fn drop_invalid_cover_paths(conn: &rusqlite::Connection) -> AppResult<usize> {
+    let rows: Vec<(String, String)> = conn
+        .prepare("SELECT id, cover_path FROM documents WHERE cover_path IS NOT NULL")?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<Result<_, _>>()?;
+    let mut cleared = 0;
+    for (id, cover) in rows {
+        if !is_cover_name(&cover) {
+            cleared += conn.execute("UPDATE documents SET cover_path = NULL WHERE id = ?1", [&id])?;
+        }
+    }
+    Ok(cleared)
 }
 
 #[derive(Serialize)]

@@ -68,22 +68,44 @@ pub fn file_stem_title(p: &Path) -> String {
     if t.is_empty() { "Untitled".into() } else { t }
 }
 
-/// Pick a non-colliding destination name inside `dir`.
-pub fn unique_destination(dir: &Path, name: &str) -> PathBuf {
-    let candidate = dir.join(name);
-    if !candidate.exists() {
-        return candidate;
-    }
+/// Claim a free name inside `dir` ("book.pdf", then "book (1).pdf", …) by
+/// creating an empty file there. Creation is atomic (`create_new`), so two
+/// imports running at once can never be handed the same name; the caller then
+/// fills the claimed file (copy into it, or rename its own temp file over it).
+pub fn reserve_destination(dir: &Path, name: &str) -> std::io::Result<PathBuf> {
     let p = Path::new(name);
     let stem = p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     let ext = p.extension().map(|s| format!(".{}", s.to_string_lossy())).unwrap_or_default();
-    for i in 1.. {
-        let c = dir.join(format!("{stem} ({i}){ext}"));
-        if !c.exists() {
-            return c;
+    for i in 0u32.. {
+        let candidate = if i == 0 { dir.join(name) } else { dir.join(format!("{stem} ({i}){ext}")) };
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&candidate) {
+            Ok(_) => return Ok(candidate),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
         }
     }
     unreachable!()
+}
+
+/// Covers are stored as `<document id>.jpg` directly inside the covers folder
+/// (see `cover::save_cover`). Anything else, such as a path with separators,
+/// `..` or a drive letter from a tampered backup, is rejected.
+pub fn is_cover_name(name: &str) -> bool {
+    name.strip_suffix(".jpg").is_some_and(|stem| {
+        !stem.is_empty() && stem.len() <= 64 && stem.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+    })
+}
+
+/// The cover file for a stored cover name, but only when the name has the
+/// app's own format and the entry is a regular file (not a symlink) directly
+/// inside `covers_dir`. Symlinks are not followed.
+pub fn cover_file(covers_dir: &Path, name: &str) -> Option<PathBuf> {
+    if !is_cover_name(name) {
+        return None;
+    }
+    let path = covers_dir.join(name);
+    let meta = std::fs::symlink_metadata(&path).ok()?;
+    meta.file_type().is_file().then_some(path)
 }
 
 /// Only allow writing exports with known, harmless extensions.

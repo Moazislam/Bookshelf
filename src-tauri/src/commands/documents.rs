@@ -149,8 +149,12 @@ pub fn import_one(conn: &mut Connection, covers_dir: &Path, raw: &Path, opts: &I
     let path = match &opts.copy_to {
         Some(dir) if !path.starts_with(dir) => {
             std::fs::create_dir_all(dir)?;
-            let dest = paths::unique_destination(dir, &paths::file_name(&path));
-            std::fs::copy(&path, &dest)?;
+            // Claim the name atomically, then fill it: never overwrite another stored file.
+            let dest = paths::reserve_destination(dir, &paths::file_name(&path))?;
+            if let Err(e) = std::fs::copy(&path, &dest) {
+                let _ = std::fs::remove_file(&dest);
+                return Err(e.into());
+            }
             dest
         }
         _ => path,
@@ -206,6 +210,24 @@ pub fn import_one(conn: &mut Connection, covers_dir: &Path, raw: &Path, opts: &I
     }
     tx.commit()?;
     Ok(ImportOutcome::Imported { id, pdf_pending, warning })
+}
+
+/// True when any document row points at `file`. Paths are compared after
+/// canonicalising, since Android reaches app storage under two names.
+pub fn path_in_library(conn: &Connection, file: &Path) -> AppResult<bool> {
+    let Ok(target) = std::fs::canonicalize(file) else {
+        return Ok(false); // already gone
+    };
+    // Not filtered by the file_name column: a relink changes the path but keeps the old name.
+    let mut stmt = conn.prepare("SELECT path FROM documents")?;
+    let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+    for path in rows {
+        let path = PathBuf::from(path?);
+        if path.file_name() == file.file_name() && std::fs::canonicalize(&path).is_ok_and(|p| p == target) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 fn read_setting(conn: &Connection, key: &str) -> Option<serde_json::Value> {
@@ -278,11 +300,16 @@ pub fn import_paths(
             let no_copy = ImportOptions { copy_to: None };
             let result = {
                 let mut conn = db.conn();
-                import_one(&mut conn, &covers_dir, &file, if is_staged { &no_copy } else { &opts })
+                let result = import_one(&mut conn, &covers_dir, &file, if is_staged { &no_copy } else { &opts });
+                // Drop the unused copy, but never a file a library row still points at.
+                if is_staged
+                    && matches!(result, Ok(ImportOutcome::Duplicate(_)) | Err(_))
+                    && !path_in_library(&conn, &file).unwrap_or(true)
+                {
+                    let _ = std::fs::remove_file(&file);
+                }
+                result
             };
-            if is_staged && matches!(result, Ok(ImportOutcome::Duplicate(_)) | Err(_)) {
-                let _ = std::fs::remove_file(&file); // nothing points at this copy
-            }
             match result {
                 Ok(ImportOutcome::Imported { id, pdf_pending, warning }) => {
                     if pdf_pending {
@@ -381,6 +408,18 @@ pub fn index_document_text_inner(conn: &mut Connection, id: &str, chunks: &[Text
     if reset {
         tx.execute("DELETE FROM doc_text WHERE document_id = ?1", [id])?;
         tx.execute("DELETE FROM ocr_lines WHERE document_id = ?1", [id])?;
+    } else if ocr == Some(true) && !chunks.is_empty() {
+        // OCR replaces text page by page, so a re-run that stops part way keeps
+        // the old text of every page it has not reached yet. Pages that came
+        // back empty are sent too, so their old text is dropped here as well.
+        let pages: std::collections::HashSet<&str> = chunks.iter().map(|c| c.locator.as_str()).collect();
+        let rows: Vec<(i64, String)> = tx
+            .prepare("SELECT rowid, locator FROM doc_text WHERE document_id = ?1")?
+            .query_map([id], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<Result<_, _>>()?;
+        for (rowid, _) in rows.iter().filter(|(_, locator)| pages.contains(locator.as_str())) {
+            tx.execute("DELETE FROM doc_text WHERE rowid = ?1", [rowid])?;
+        }
     }
     {
         let mut stmt = tx.prepare("INSERT INTO doc_text (document_id, locator, label, text) VALUES (?1, ?2, ?3, ?4)")?;
@@ -550,8 +589,9 @@ pub fn remove_documents(state: State<AppState>, ids: Vec<String>, delete_files: 
 
     let mut report = RemoveReport { removed: targets.len(), trashed: 0, failed: vec![] };
     for (path, cover) in targets {
-        if let Some(c) = cover {
-            let _ = std::fs::remove_file(state.covers_dir.join(c));
+        // Only the app's own thumbnail, never a path a restored database points elsewhere.
+        if let Some(c) = cover.and_then(|c| paths::cover_file(&state.covers_dir, &c)) {
+            let _ = std::fs::remove_file(c);
         }
         if delete_files && Path::new(&path).exists() {
             match delete_file(&state, &path) {
