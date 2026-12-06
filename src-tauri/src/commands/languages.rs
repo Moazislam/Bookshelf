@@ -93,11 +93,7 @@ pub async fn language_delete(app: AppHandle, id: String) -> AppResult<()> {
     let pack = find(&id)?;
     blocking(move || {
         let _guard = lock()?;
-        let dir = pack_dir(&app, pack);
-        delete_files(&dir, pack.files)?;
-        // Only removes the folder once it is empty.
-        let _ = std::fs::remove_dir(dir);
-        Ok(())
+        delete_files(&pack_dir(&app, pack), pack.files)
     })
     .await
 }
