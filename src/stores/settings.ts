@@ -53,6 +53,7 @@ export interface Settings {
   "library.extractText": boolean;
   /** Languages last used for OCR (tesseract codes). */
   "ocr.languages": string[];
+  "ocr.engine": "auto" | "paddle" | "tesseract";
   "library.view": "grid" | "list";
   "library.sort": string;
   "dashboard.sections": Record<"continue" | "recent" | "collections" | "activity" | "stats", boolean>;
@@ -107,6 +108,7 @@ export const DEFAULT_SETTINGS: Settings = {
   "library.copyOnImport": false,
   "library.extractText": true,
   "ocr.languages": ["eng"],
+  "ocr.engine": "auto",
   "library.view": "grid",
   "library.sort": "added",
   "dashboard.sections": { continue: true, recent: true, collections: true, activity: true, stats: true },

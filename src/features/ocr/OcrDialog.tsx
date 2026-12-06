@@ -3,8 +3,8 @@ import { Check, Download, Languages, Loader2, ScanText, Trash } from "lucide-rea
 import { toast } from "sonner";
 import { Button, Dialog, DialogContent, DialogFooter, Progress } from "@/components/ui";
 import { errorMessage, fileUrl, isMobile } from "@/services/api";
-import { cancelOcr, defaultOcrLanguages, savedOcrProgress, startOcr, useOcr, type OcrJob } from "@/services/ocr";
-import { BUILT_IN, OCR_LANGUAGES, languageName, useOcrLanguages } from "@/services/ocrLanguages";
+import { cancelOcr, defaultOcrLanguages, downloadOcrModels, ocrEngineFor, refreshOcrModelStatus, savedOcrProgress, startOcr, useOcr, type OcrJob } from "@/services/ocr";
+import { BUILT_IN, OCR_LANGUAGES, languageName, paddlePacksFor, useOcrLanguages } from "@/services/ocrLanguages";
 import { useLibrary } from "@/stores/library";
 import { useSettings } from "@/stores/settings";
 import { cn, formatBytes } from "@/utils";
@@ -54,20 +54,46 @@ export function OcrDialog() {
 function OcrSetup({ docId, pages }: { docId: string; pages: number }) {
   const doc = useLibrary((s) => s.byId[docId]);
   const installed = useOcrLanguages((s) => s.installed);
+  const modelStatus = useOcr((s) => s.modelStatus);
+  const modelDownload = useOcr((s) => s.modelDownload);
+  const setting = useSettings((s) => s.values["ocr.engine"]);
+  const [standard, setStandard] = useState(false);
+  const startButton = useRef<HTMLButtonElement>(null);
   const [langs, setLangs] = useState<string[]>(() => defaultOcrLanguages());
   const [saved, setSaved] = useState<{ next: number; langs: string[] } | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     void savedOcrProgress(docId).then(setSaved);
   }, [docId]);
-  const ready = langs.filter((l) => installed.has(l));
+  useEffect(() => {
+    if (setting !== "tesseract") void refreshOcrModelStatus();
+  }, [setting]);
+
+  const preference = standard ? "tesseract" : setting;
+  const needed = preference !== "tesseract" && modelStatus?.supported ? paddlePacksFor(langs) : null;
+  const missing = modelStatus?.packs.filter((pack) => needed?.includes(pack.id) && !pack.installed) ?? [];
+  const downloadSize = missing.reduce((size, pack) => size + pack.sizeBytes, 0);
+  const downloadProgress = modelDownload ? modelDownload.received / modelDownload.total : 0;
+  const engine = ocrEngineFor(langs, preference, modelStatus);
+  const ready = engine === "paddle" ? langs : langs.filter((l) => installed.has(l));
+  // Rounded from the desktop benchmark of full pages rendered at 2,000 px wide.
+  const perPage = engine === "paddle" ? 5 : isMobile() ? 6 : 10;
+
+  const download = async () => {
+    try {
+      await downloadOcrModels(missing);
+      if (document.activeElement === document.body) startButton.current?.focus();
+    } catch (e) {
+      toast.error("Could not download enhanced recognition models", { description: errorMessage(e) });
+    }
+  };
 
   const start = async (resume: boolean) => {
     if (!doc) return;
     setBusy(true);
     try {
       if (!resume) void useSettings.getState().set("ocr.languages", ready);
-      await startOcr(doc, ready, resume);
+      await startOcr(doc, ready, resume, preference);
     } catch (e) {
       toast.error("Could not start text recognition", { description: errorMessage(e) });
     } finally {
@@ -83,15 +109,33 @@ function OcrSetup({ docId, pages }: { docId: string; pages: number }) {
       <LanguagePicker selected={langs} onChange={setLangs} />
       <p className="mt-2 text-[12px] text-subtle">
         Pick only the languages the book is written in: each extra one makes recognition slower. Numbers are always recognised.
-        {pages > 0 && ` About ${estimate(pages * (isMobile() ? 6 : 2.5) * Math.max(1, ready.length * 0.7))} for ${pages} pages.`}
+        {pages > 0 && ` About ${estimate(pages * perPage * Math.max(1, ready.length * 0.7))} for ${pages} pages.`}
       </p>
+      {missing.length > 0 && (
+        <div className="mt-4 rounded-lg border border-border bg-bg-subtle p-3">
+          <div className="text-[13px] font-medium">Enhanced text recognition</div>
+          <p className="mt-0.5 text-[12px] text-muted">
+            Faster and more accurate. Downloads once (≈ {formatBytes(downloadSize)}), then works offline.
+          </p>
+          {modelDownload && (
+            <div className="mt-2">
+              <Progress value={downloadProgress} className="h-1.5" />
+              <p className="mt-1 text-[12px] text-muted" role="status">Downloading… {Math.round(downloadProgress * 100)}%</p>
+            </div>
+          )}
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Button size="sm" disabled={!!modelDownload} onClick={download}><Download /> Download</Button>
+            <Button size="sm" variant="ghost" onClick={() => { setStandard(true); startButton.current?.focus(); }}>Use standard (Tesseract)</Button>
+          </div>
+        </div>
+      )}
       <DialogFooter>
         {saved && (
           <Button disabled={busy} onClick={() => start(true)}>
             Resume at page {saved.next}
           </Button>
         )}
-        <Button variant="primary" disabled={busy || ready.length === 0} onClick={() => start(false)}>
+        <Button ref={startButton} variant="primary" disabled={busy || ready.length === 0} onClick={() => start(false)}>
           <ScanText /> {saved ? "Start over" : "Start"}
         </Button>
       </DialogFooter>
@@ -127,7 +171,10 @@ function OcrProgress({ job, onBackground }: { job: OcrJob; onBackground: () => v
         </div>
       </div>
       <Progress value={pct} className="mt-4 h-1.5" />
-      <div className="mt-2 text-center text-[12px] text-subtle">{job.langs.map(languageName).join(", ")}</div>
+      <div className="mt-2 text-center text-[12px] text-subtle">
+        {job.engine && (job.engine === "paddle" ? "Enhanced (PaddleOCR) · " : "Standard (Tesseract) · ")}
+        {job.langs.map(languageName).join(", ")}
+      </div>
       <p className="mt-4 rounded-lg border border-border bg-bg-subtle p-3 text-[12px] text-muted">
         {isMobile()
           ? "You can keep reading or browsing while this runs, but keep BookShelf open: Android pauses apps in the background. If the app is closed, recognition picks up where it stopped next time you open it."

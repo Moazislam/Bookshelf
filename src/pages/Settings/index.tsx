@@ -10,6 +10,7 @@ import { useUpdates } from "@/stores/updates";
 import { EyeComfortControls } from "@/components/layout/EyeComfort";
 import { refreshLibrary, useLibrary } from "@/stores/library";
 import { enqueuePdfProcessing } from "@/services/pdfProcessing";
+import { refreshOcrModelStatus, useOcr } from "@/services/ocr";
 import { LanguagePicker } from "@/features/ocr/OcrDialog";
 import { Button, Input, Kbd, SegmentedControl, Select, Slider, Spinner, Switch } from "@/components/ui";
 import { highlightsToMarkdown, notesToMarkdown } from "@/features/annotations/export";
@@ -168,6 +169,58 @@ function Reading() {
   );
 }
 
+function OcrModelSettings() {
+  const engine = useSettings((s) => s.values["ocr.engine"]);
+  const set = useSettings((s) => s.set);
+  const status = useOcr((s) => s.modelStatus);
+  const downloading = useOcr((s) => s.modelDownload !== null);
+  const [deleting, setDeleting] = useState(false);
+  useEffect(() => {
+    void refreshOcrModelStatus();
+  }, []);
+
+  const remove = async (id: string) => {
+    setDeleting(true);
+    try {
+      await api.ocrDeleteModels(id);
+      await refreshOcrModelStatus();
+    } catch (e) {
+      toast.error("Could not delete the model pack", { description: errorMessage(e) });
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  if (!status?.supported) return null;
+  const installed = status.packs.filter((pack) => pack.installed);
+  return (
+    <>
+      <Row label="Engine" description="Auto uses enhanced recognition when its language models are installed.">
+        <Select aria-label="Text recognition engine" value={engine} onChange={(e) => set("ocr.engine", e.target.value as Settings["ocr.engine"])} className="w-40">
+          <option value="auto">Auto</option>
+          <option value="paddle">Enhanced</option>
+          <option value="tesseract">Standard</option>
+        </Select>
+      </Row>
+      <div className="border-b border-border py-4">
+        <div className="text-[14px] font-medium">Enhanced recognition model packs</div>
+        {installed.length ? (
+          <ul className="mt-2 space-y-2">
+            {installed.map(({ id, sizeBytes }) => (
+              <li key={id} className="flex items-center justify-between gap-3 text-[13px]">
+                <span><span className="capitalize">{id}</span> <span className="text-muted">· {formatBytes(sizeBytes)}</span></span>
+                <Button size="sm" variant="ghost" disabled={deleting || downloading} aria-label={`Delete ${id} model pack`} onClick={() => remove(id)}>Delete</Button>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <div className="mt-0.5 text-[13px] text-muted">Download model packs from the text recognition dialog for a scanned book.</div>
+        )}
+      </div>
+    </>
+  );
+}
+
 function LibrarySettings() {
   const v = useSettings((s) => s.values);
   const set = useSettings((s) => s.set);
@@ -202,9 +255,10 @@ function LibrarySettings() {
       <Row label="Index PDF text for search" description="Extracts text in the background after import so PDFs are fully searchable.">
         <Switch checked={v["library.extractText"]} onChange={(x) => set("library.extractText", x)} label="Index PDF text" />
       </Row>
+      <OcrModelSettings />
       <div className="border-b border-border py-4">
         <div className="text-[14px] font-medium">Text recognition (OCR) languages</div>
-        <div className="mt-0.5 mb-3 text-[13px] text-muted">Used to make scanned books searchable. English is built in; other languages download once (from jsDelivr) and then work offline.</div>
+        <div className="mt-0.5 mb-3 text-[13px] text-muted">For standard recognition, English is built in. Other languages download once from jsDelivr and then work offline.</div>
         <LanguagePicker />
       </div>
       <Row label="Duplicate handling" description="Files are identified by content. Re-importing a file you already have is skipped; if the original was moved, the document is relinked to the new location.">

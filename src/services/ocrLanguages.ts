@@ -40,6 +40,34 @@ export const OCR_LANGUAGES: OcrLanguage[] = [
 export const BUILT_IN = "eng";
 export const languageName = (code: string) => OCR_LANGUAGES.find((l) => l.code === code)?.name ?? code;
 
+// Keep these language codes in sync with src-tauri/src/ocr/models.rs.
+const PADDLE_PACKS: ReadonlyMap<string, string> = new Map([
+  ["eng", "core"],
+  ["fra", "latin"],
+  ["deu", "latin"],
+  ["spa", "latin"],
+  ["por", "latin"],
+  ["ita", "latin"],
+  ["rus", "cyrillic"],
+  ["tur", "latin"],
+  ["chi_sim", "core"],
+  ["ara", "arabic"],
+  ["urd", "arabic"],
+  ["fas", "arabic"],
+]);
+
+/** The detector is in core. A missing mapping means the job uses Tesseract. */
+export function paddlePacksFor(langs: string[]): string[] | null {
+  if (!langs.length) return null;
+  const packs = new Set(["core"]);
+  for (const lang of langs) {
+    const pack = PADDLE_PACKS.get(lang);
+    if (!pack) return null;
+    packs.add(pack);
+  }
+  return [...packs];
+}
+
 interface LangState {
   installed: Set<string>;
   /** code -> download progress 0..1 */

@@ -1,9 +1,8 @@
 /**
  * OCR for scanned books: PDFs whose pages are only images, and comics (CBZ).
- * Pages are rendered (PDF) or fetched (CBZ) one at a time and recognised with
- * tesseract.js in a web worker, fully offline: the worker, the wasm engine and
- * the English model are bundled under /tesseract (see scripts/copy-pdfjs-assets.mjs);
- * other languages are downloaded once (see ocrLanguages.ts).
+ * Desktop recognition uses PaddleOCR when the selected language packs are
+ * installed. Tesseract runs in a web worker on mobile and as the fallback.
+ * Both engines work offline once their models are installed.
  * The recognised text goes into the normal full-text index, one chunk per page,
  * so library search and "find in document" work like for any other PDF.
  *
@@ -14,11 +13,11 @@
 import { toast } from "sonner";
 import { create } from "zustand";
 import type { Worker as OcrWorker } from "tesseract.js";
-import { api, errorMessage, fileUrl } from "@/services/api";
-import { BUILT_IN, CACHE_PATH, isInstalled, languageName } from "@/services/ocrLanguages";
+import { api, errorMessage, fileUrl, isMobile, isTauri, type OcrModelPack, type OcrPage, type OcrStatus } from "@/services/api";
+import { BUILT_IN, CACHE_PATH, isInstalled, languageName, paddlePacksFor } from "@/services/ocrLanguages";
 import { openPdf } from "@/services/pdf";
 import { useLibrary } from "@/stores/library";
-import { useSettings } from "@/stores/settings";
+import { useSettings, type Settings } from "@/stores/settings";
 import { useUI } from "@/stores/ui";
 import type { Document, TextChunk } from "@/types";
 
@@ -29,11 +28,15 @@ export const needsOcr = (doc: Document) =>
 const PROGRESS_KEY = "ocr.progress";
 const BATCH = 5;
 
+type OcrEngine = "paddle" | "tesseract";
+
 export interface OcrJob {
   id: string;
   title: string;
   langs: string[];
   status: "queued" | "running";
+  engine: OcrEngine | null;
+  enginePreference: Settings["ocr.engine"];
   /** Pages finished so far (including ones done before a resume). */
   done: number;
   total: number;
@@ -52,6 +55,8 @@ interface SavedProgress {
 
 interface OcrState {
   jobs: Record<string, OcrJob>;
+  modelStatus: OcrStatus | null;
+  modelDownload: { received: number; total: number } | null;
   /** Book whose OCR screen is open. */
   dialogId: string | null;
   openDialog: (id: string) => void;
@@ -60,6 +65,8 @@ interface OcrState {
 
 export const useOcr = create<OcrState>((set) => ({
   jobs: {},
+  modelStatus: null,
+  modelDownload: null,
   dialogId: null,
   openDialog: (id) => set({ dialogId: id }),
   closeDialog: () => set({ dialogId: null }),
@@ -88,6 +95,52 @@ export const defaultOcrLanguages = () => {
   return Array.isArray(v) && v.length ? v : [BUILT_IN];
 };
 
+export async function refreshOcrModelStatus() {
+  if (!isTauri() || isMobile()) return null;
+  try {
+    const status = await api.ocrStatus();
+    useOcr.setState({ modelStatus: status });
+    return status;
+  } catch (e) {
+    console.warn("Could not check OCR models", e);
+    useOcr.setState({ modelStatus: null });
+    return null;
+  }
+}
+
+export function ocrEngineFor(langs: string[], preference: Settings["ocr.engine"], status: OcrStatus | null): OcrEngine {
+  if (preference === "tesseract" || isMobile() || !status?.supported) return "tesseract";
+  const packs = paddlePacksFor(langs);
+  return packs?.every((id) => status.installedPacks.includes(id)) ? "paddle" : "tesseract";
+}
+
+export async function downloadOcrModels(packs: OcrModelPack[]) {
+  if (!packs.length || useOcr.getState().modelDownload) return;
+  const total = packs.reduce((size, pack) => size + pack.sizeBytes, 0);
+  const progress = (received: number) => useOcr.setState({ modelDownload: { received, total } });
+  progress(0);
+  let completed = 0;
+  let current: OcrModelPack | null = null;
+  let unlisten: (() => void) | undefined;
+  try {
+    unlisten = await api.onOcrModelProgress(({ pack, received }) => {
+      if (current?.id === pack) progress(completed + Math.min(received, current.sizeBytes));
+    });
+    for (const pack of packs) {
+      current = pack;
+      await api.ocrDownloadModels(pack.id);
+      current = null;
+      completed += pack.sizeBytes;
+      progress(completed);
+    }
+  } finally {
+    current = null;
+    unlisten?.();
+    await refreshOcrModelStatus();
+    useOcr.setState({ modelDownload: null });
+  }
+}
+
 export async function savedOcrProgress(id: string): Promise<SavedProgress | null> {
   try {
     const raw = await api.cacheGet(id, PROGRESS_KEY);
@@ -103,7 +156,12 @@ const saveProgress = (id: string, p: SavedProgress | null) => api.cacheSet(id, P
  * Queue a book for OCR. `resume` continues from saved progress (same languages);
  * otherwise the book's text index is rebuilt from page 1.
  */
-export async function startOcr(doc: Document, langs: string[], resume = false) {
+export async function startOcr(
+  doc: Document,
+  langs: string[],
+  resume = false,
+  enginePreference = useSettings.getState().values["ocr.engine"],
+) {
   if (useOcr.getState().jobs[doc.id]) return;
   const saved = resume ? await savedOcrProgress(doc.id) : null;
   const use = saved?.langs.length ? saved.langs : langs.length ? langs : [BUILT_IN];
@@ -114,6 +172,8 @@ export async function startOcr(doc: Document, langs: string[], resume = false) {
     title: doc.title,
     langs: use,
     status: "queued",
+    engine: null,
+    enginePreference,
     done: saved ? saved.next - 1 : 0,
     total: doc.pageCount ?? 0,
     found: saved?.found ?? 0,
@@ -264,17 +324,78 @@ async function run() {
   }
 }
 
-type PageSource = { total: number; image: (n: number) => Promise<HTMLCanvasElement | Blob>; close: () => Promise<void> };
+type PageInput = { kind: "pdf"; canvas: HTMLCanvasElement } | { kind: "cbz"; page: number; blob?: Blob };
+
+interface Recogniser {
+  recognisePage(input: PageInput, langs: string[]): Promise<OcrPage>;
+}
+
+class PaddleRecogniser implements Recogniser {
+  constructor(private readonly id: string) {}
+
+  async recognisePage(input: PageInput, langs: string[]) {
+    if (input.kind === "cbz") return api.ocrRecogniseCbz(this.id, input.page - 1, langs);
+    const blob = await new Promise<Blob>((resolve, reject) => {
+      input.canvas.toBlob((b) => b ? resolve(b) : reject(new Error("Could not encode the OCR page")), "image/png");
+    });
+    return api.ocrRecogniseImage(new Uint8Array(await blob.arrayBuffer()), langs);
+  }
+}
+
+class TesseractRecogniser implements Recogniser {
+  constructor(private readonly id: string, private readonly worker: OcrWorker) {}
+
+  async recognisePage(input: PageInput): Promise<OcrPage> {
+    let image: HTMLCanvasElement | Blob;
+    if (input.kind === "pdf") image = input.canvas;
+    else if (input.blob) image = input.blob;
+    else {
+      const r = await fetch(fileUrl.cbzPage(this.id, input.page - 1));
+      if (!r.ok) throw new Error(`Could not read page ${input.page} (${r.status})`);
+      image = await r.blob();
+    }
+    // Tesseract 7 puts lines under blocks and paragraphs and requires opting into that output.
+    const { data } = await this.worker.recognize(image, {}, { blocks: true });
+    if (!data.blocks?.length) return { text: data.text, lines: [] };
+    let width: number;
+    let height: number;
+    if (input.kind === "pdf") ({ width, height } = input.canvas);
+    else {
+      try {
+        const bitmap = await createImageBitmap(image);
+        ({ width, height } = bitmap);
+        bitmap.close();
+      } catch (e) {
+        // Tesseract may decode a format the WebView cannot size. Keep its text.
+        console.warn("Could not size OCR page", e);
+        return { text: data.text, lines: [] };
+      }
+    }
+    const unit = (value: number) => Math.min(1, Math.max(0, value));
+    const lines = data.blocks.flatMap((block) => block.paragraphs.flatMap((paragraph) =>
+      paragraph.lines.map(({ bbox, text, confidence }) => {
+        const x = unit(bbox.x0 / width);
+        const y = unit(bbox.y0 / height);
+        return {
+          x, y,
+          w: unit(bbox.x1 / width) - x,
+          h: unit(bbox.y1 / height) - y,
+          text: text.trimEnd(),
+          conf: unit(confidence / 100),
+        };
+      }),
+    ));
+    return { text: data.text, lines };
+  }
+}
+
+type PageSource = { total: number; image: (n: number) => Promise<PageInput>; close: () => Promise<void> };
 
 async function openPages(doc: Document): Promise<PageSource> {
   if (doc.format === "cbz") {
     return {
       total: doc.pageCount ?? 0,
-      image: async (n) => {
-        const r = await fetch(fileUrl.cbzPage(doc.id, n - 1));
-        if (!r.ok) throw new Error(`Could not read page ${n} (${r.status})`);
-        return r.blob();
-      },
+      image: async (n) => ({ kind: "cbz", page: n }),
       close: async () => {},
     };
   }
@@ -297,7 +418,7 @@ async function openPages(doc: Document): Promise<PageSource> {
         // "print" renders without requestAnimationFrame, which never fires while the
         // window is minimised or the Android app is in the background.
         await page.render({ canvas, canvasContext: ctx, viewport, intent: "print" }).promise;
-        return canvas;
+        return { kind: "pdf", canvas };
       } finally {
         page.cleanup();
       }
@@ -314,7 +435,12 @@ async function recognise(doc: Document, job: OcrJob): Promise<number | null> {
   const pages = await openPages(doc);
   const ui = useUI.getState();
   try {
-    const w = await getWorker(job.langs);
+    const status = job.enginePreference === "tesseract" ? null : await refreshOcrModelStatus();
+    let engine = ocrEngineFor(job.langs, job.enginePreference, status);
+    patchJob(doc.id, { engine });
+    let recogniser: Recogniser = engine === "paddle"
+      ? new PaddleRecogniser(doc.id)
+      : new TesseractRecogniser(doc.id, await getWorker(job.langs));
     const start = job.done + 1;
     patchJob(doc.id, { total: pages.total, startedPage: job.done });
     let batch: TextChunk[] = [];
@@ -324,9 +450,23 @@ async function recognise(doc: Document, job: OcrJob): Promise<number | null> {
       if (cancelled.has(doc.id)) return null;
       ui.upsertTask({ id: taskId(doc.id), label: "Recognising text", detail: `${doc.title} — page ${n} of ${pages.total}`, progress: (n - 1) / pages.total, status: "running" });
       const image = await pages.image(n);
-      const { data } = await w.recognize(image);
-      if (image instanceof HTMLCanvasElement) image.width = image.height = 0; // release the bitmap now
-      const text = cleanText(data.text);
+      let page: OcrPage | null;
+      try {
+        page = await recogniser.recognisePage(image, job.langs).catch(async (e) => {
+          if (engine !== "paddle") throw e;
+          if (cancelled.has(doc.id)) return null;
+          // A pack can disappear after engine selection, so retry this page too.
+          console.warn("Enhanced OCR failed; using Tesseract", doc.fileName, e);
+          engine = "tesseract";
+          patchJob(doc.id, { engine });
+          recogniser = new TesseractRecogniser(doc.id, await getWorker(job.langs));
+          return recogniser.recognisePage(image, job.langs);
+        });
+      } finally {
+        if (image.kind === "pdf") image.canvas.width = image.canvas.height = 0;
+      }
+      if (!page) return null;
+      const text = cleanText(page.text);
       if (text) {
         batch.push({ locator: String(n), label: `Page ${n}`, text });
         found++;
@@ -348,7 +488,7 @@ async function recognise(doc: Document, job: OcrJob): Promise<number | null> {
 }
 
 /**
- * Tidies tesseract output: trims lines and drops ones that are only border noise
+ * Tidies OCR output: trims lines and drops ones that are only border noise
  * (no letter or digit at all). Lines that are just a number, such as page
  * numbers, are kept so they can be searched.
  */

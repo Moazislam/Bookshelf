@@ -2,6 +2,7 @@
  * Typed wrappers for every Rust command. Components never call `invoke` directly.
  */
 import { invoke, convertFileSrc } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import type {
   Bookmark,
   Collection,
@@ -20,6 +21,38 @@ import type {
   TextChunk,
   Anchor,
 } from "@/types";
+
+export interface OcrLine {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  text: string;
+  conf: number;
+}
+
+export interface OcrPage {
+  text: string;
+  lines: OcrLine[];
+}
+
+export interface OcrModelPack {
+  id: string;
+  sizeBytes: number;
+  installed: boolean;
+}
+
+export interface OcrStatus {
+  supported: boolean;
+  installedPacks: string[];
+  packs: OcrModelPack[];
+}
+
+interface OcrModelProgress {
+  pack: string;
+  received: number;
+  total: number;
+}
 
 const call = <T>(cmd: string, args?: Record<string, unknown>) => invoke<T>(cmd, args);
 
@@ -59,6 +92,17 @@ export const api = {
   checkMissingFiles: () => call<number>("check_missing_files"),
   revealDocument: (id: string) => call<void>("reveal_document", { id }),
   readTextDocument: (id: string) => call<string>("read_text_document", { id }),
+
+  // OCR
+  ocrStatus: () => call<OcrStatus>("ocr_status"),
+  ocrDownloadModels: (pack: string) => call<void>("ocr_download_models", { pack }),
+  ocrDeleteModels: (pack: string) => call<void>("ocr_delete_models", { pack }),
+  ocrRecogniseImage: (bytes: Uint8Array, langs: string[]) =>
+    invoke<OcrPage>("ocr_recognise_image", bytes, { headers: { "X-Ocr-Languages": langs.join(",") } }),
+  ocrRecogniseCbz: (id: string, page: number, langs: string[]) =>
+    call<OcrPage>("ocr_recognise_cbz", { id, page, langs }),
+  onOcrModelProgress: (onProgress: (progress: OcrModelProgress) => void) =>
+    listen<OcrModelProgress>("ocr-model-progress", ({ payload }) => onProgress(payload)),
 
   // collections & tags
   listCollections: () => call<Collection[]>("list_collections"),

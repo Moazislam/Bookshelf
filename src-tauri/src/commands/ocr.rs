@@ -1,0 +1,289 @@
+use crate::error::{AppError, AppResult};
+use serde::Serialize;
+use tauri::{AppHandle, ipc::Request};
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OcrStatus {
+    supported: bool,
+    installed_packs: Vec<&'static str>,
+    packs: Vec<PackStatus>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PackStatus {
+    id: &'static str,
+    size_bytes: u64,
+    installed: bool,
+}
+
+#[derive(Serialize)]
+pub struct OcrPage {
+    pub text: String,
+    pub lines: Vec<OcrLine>,
+}
+
+#[derive(Serialize)]
+pub struct OcrLine {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+    pub text: String,
+    pub conf: f32,
+}
+
+#[cfg(all(
+    feature = "native-ocr",
+    desktop,
+    not(all(target_os = "macos", target_arch = "x86_64"))
+))]
+use native::{delete, download, recognise_cbz, recognise_image, status};
+#[cfg(not(all(
+    feature = "native-ocr",
+    desktop,
+    not(all(target_os = "macos", target_arch = "x86_64"))
+)))]
+use unsupported::{delete, download, recognise_cbz, recognise_image, status};
+
+#[tauri::command]
+pub async fn ocr_status(app: AppHandle) -> AppResult<OcrStatus> {
+    status(app).await
+}
+
+#[tauri::command]
+pub async fn ocr_download_models(app: AppHandle, pack: String) -> AppResult<()> {
+    download(app, pack).await
+}
+
+#[tauri::command]
+pub async fn ocr_delete_models(app: AppHandle, pack: String) -> AppResult<()> {
+    delete(app, pack).await
+}
+
+#[tauri::command]
+pub async fn ocr_recognise_image(app: AppHandle, request: Request<'_>) -> AppResult<OcrPage> {
+    recognise_image(app, request).await
+}
+
+#[tauri::command]
+pub async fn ocr_recognise_cbz(
+    app: AppHandle,
+    id: String,
+    page: u32,
+    langs: Vec<String>,
+) -> AppResult<OcrPage> {
+    recognise_cbz(app, id, page, langs).await
+}
+
+#[cfg(all(
+    feature = "native-ocr",
+    desktop,
+    not(all(target_os = "macos", target_arch = "x86_64"))
+))]
+mod native {
+    use super::*;
+    use crate::commands::documents::get_doc;
+    use crate::document_processing::cbz;
+    use crate::ocr::download::{delete_pack, download_pack, installed};
+    use crate::ocr::engine::{cpu_supported, recognition_packs};
+    use crate::ocr::models::{ModelPack, PACKS};
+    use crate::state::{AppState, OcrState};
+    use std::io::Cursor;
+    use std::path::{Path, PathBuf};
+    use tauri::{Emitter, Manager, ipc::InvokeBody};
+
+    const MAX_IMAGE_BYTES: usize = 128 * 1024 * 1024;
+
+    #[derive(Clone, Serialize)]
+    struct ModelProgress {
+        pack: &'static str,
+        received: u64,
+        total: u64,
+    }
+
+    fn models_dir(app: &AppHandle) -> PathBuf {
+        app.state::<AppState>().data_dir.join("ocr-models")
+    }
+
+    fn model_pack(id: &str) -> AppResult<&'static ModelPack> {
+        PACKS
+            .iter()
+            .find(|pack| pack.id == id)
+            .ok_or_else(|| AppError::Invalid(format!("Unknown OCR pack {id}")))
+    }
+
+    async fn blocking<T: Send + 'static>(
+        work: impl FnOnce() -> AppResult<T> + Send + 'static,
+    ) -> AppResult<T> {
+        tauri::async_runtime::spawn_blocking(work)
+            .await
+            .map_err(|err| AppError::Other(format!("OCR worker stopped: {err}")))?
+    }
+
+    pub(super) async fn status(app: AppHandle) -> AppResult<OcrStatus> {
+        if !cpu_supported() {
+            return Ok(OcrStatus {
+                supported: false,
+                installed_packs: Vec::new(),
+                packs: Vec::new(),
+            });
+        }
+        blocking(move || {
+            let dir = models_dir(&app);
+            let packs: Vec<_> = PACKS
+                .iter()
+                .map(|pack| PackStatus {
+                    id: pack.id,
+                    size_bytes: pack.files.iter().map(|file| file.size).sum(),
+                    installed: installed(&dir, pack),
+                })
+                .collect();
+            let installed_packs = packs
+                .iter()
+                .filter(|pack| pack.installed)
+                .map(|pack| pack.id)
+                .collect();
+            Ok(OcrStatus {
+                supported: true,
+                installed_packs,
+                packs,
+            })
+        })
+        .await
+    }
+
+    pub(super) async fn download(app: AppHandle, id: String) -> AppResult<()> {
+        let pack = model_pack(&id)?;
+        blocking(move || {
+            let state = app.state::<OcrState>();
+            let _guard = state.lock_models()?;
+            download_pack(&models_dir(&app), pack, |received, total| {
+                let _ = app.emit(
+                    "ocr-model-progress",
+                    ModelProgress {
+                        pack: pack.id,
+                        received,
+                        total,
+                    },
+                );
+            })
+        })
+        .await
+    }
+
+    pub(super) async fn delete(app: AppHandle, id: String) -> AppResult<()> {
+        let pack = model_pack(&id)?;
+        blocking(move || {
+            let state = app.state::<OcrState>();
+            let _guard = state.lock_models()?;
+            let mut engine = state.lock_engine()?;
+            if engine
+                .as_ref()
+                .is_some_and(|cached| pack.id == "core" || cached.packs.contains(&pack.id))
+            {
+                *engine = None;
+            }
+            delete_pack(&models_dir(&app), pack)
+        })
+        .await
+    }
+
+    pub(super) async fn recognise_image(
+        app: AppHandle,
+        request: Request<'_>,
+    ) -> AppResult<OcrPage> {
+        let InvokeBody::Raw(bytes) = request.body() else {
+            return Err(AppError::Invalid(
+                "An OCR image must have a binary body".into(),
+            ));
+        };
+        if bytes.is_empty() || bytes.len() > MAX_IMAGE_BYTES {
+            return Err(AppError::Invalid("Invalid OCR image size".into()));
+        }
+        let langs = request
+            .headers()
+            .get("x-ocr-languages")
+            .and_then(|value| value.to_str().ok())
+            .ok_or_else(|| AppError::Invalid("Missing OCR languages".into()))?;
+        let langs: Vec<_> = langs.split(',').map(str::trim).map(str::to_owned).collect();
+        let packs = recognition_packs(&langs)?;
+        let bytes = bytes.clone();
+        blocking(move || recognise(&app, &packs, bytes)).await
+    }
+
+    pub(super) async fn recognise_cbz(
+        app: AppHandle,
+        id: String,
+        page: u32,
+        langs: Vec<String>,
+    ) -> AppResult<OcrPage> {
+        let packs = recognition_packs(&langs)?;
+        blocking(move || {
+            let doc = get_doc(&app.state::<AppState>().db.conn(), &id)?;
+            if doc.format != "cbz" {
+                return Err(AppError::Invalid(
+                    "This document is not a comic archive".into(),
+                ));
+            }
+            let (_, bytes) = cbz::read_page(Path::new(&doc.path), page as usize)?;
+            recognise(&app, &packs, bytes)
+        })
+        .await
+    }
+
+    fn recognise(app: &AppHandle, packs: &[&'static str], bytes: Vec<u8>) -> AppResult<OcrPage> {
+        let mut reader = image::ImageReader::new(Cursor::new(bytes)).with_guessed_format()?;
+        let mut limits = image::Limits::default();
+        limits.max_image_width = Some(16_384);
+        limits.max_image_height = Some(16_384);
+        limits.max_alloc = Some(MAX_IMAGE_BYTES as u64);
+        reader.limits(limits);
+        let image = reader.decode()?;
+        app.state::<OcrState>()
+            .recognise(&models_dir(app), packs, image)
+    }
+}
+
+#[cfg(not(all(
+    feature = "native-ocr",
+    desktop,
+    not(all(target_os = "macos", target_arch = "x86_64"))
+)))]
+mod unsupported {
+    use super::*;
+
+    fn unavailable() -> AppError {
+        AppError::Other("Enhanced text recognition is unsupported on this build".into())
+    }
+
+    pub(super) async fn status(_: AppHandle) -> AppResult<OcrStatus> {
+        Ok(OcrStatus {
+            supported: false,
+            installed_packs: Vec::new(),
+            packs: Vec::new(),
+        })
+    }
+
+    pub(super) async fn download(_: AppHandle, _: String) -> AppResult<()> {
+        Err(unavailable())
+    }
+
+    pub(super) async fn delete(_: AppHandle, _: String) -> AppResult<()> {
+        Err(unavailable())
+    }
+
+    pub(super) async fn recognise_image(_: AppHandle, _: Request<'_>) -> AppResult<OcrPage> {
+        Err(unavailable())
+    }
+
+    pub(super) async fn recognise_cbz(
+        _: AppHandle,
+        _: String,
+        _: u32,
+        _: Vec<String>,
+    ) -> AppResult<OcrPage> {
+        Err(unavailable())
+    }
+}
