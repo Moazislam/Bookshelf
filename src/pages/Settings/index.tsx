@@ -2,8 +2,8 @@ import { useEffect, useState } from "react";
 import { open, save, ask } from "@tauri-apps/plugin-dialog";
 import { Archive, BookOpen, Check, Database, FolderOpen, Keyboard, Library, Palette, RefreshCw, RotateCcw, Upload, Download, Wrench } from "lucide-react";
 import { toast } from "sonner";
-import { api, errorMessage, isMobile, isTauri } from "@/services/api";
-import { checkForUpdates, openReleasePage } from "@/services/updates";
+import { api, errorMessage, isMobile } from "@/services/api";
+import { checkForUpdates, getCurrentVersion, installUpdate, openReleasePage, restartToFinishUpdate, usesMobileUpdates } from "@/services/updates";
 import { useBreadcrumbs, useAsync, formatShortcut } from "@/hooks";
 import { useSettings, DEFAULT_SHORTCUTS, DARK_PALETTES, LIGHT_PALETTES, type Accent, type Settings } from "@/stores/settings";
 import { useUpdates } from "@/stores/updates";
@@ -406,6 +406,28 @@ function Updates() {
   const currentVersion = useUpdates((s) => s.currentVersion);
   const checkedAt = useUpdates((s) => s.checkedAt);
   const checking = useUpdates((s) => s.checking);
+  const upToDate = useUpdates((s) => s.upToDate);
+  const installation = useUpdates((s) => s.installation);
+  const mobile = usesMobileUpdates();
+
+  useEffect(() => {
+    void getCurrentVersion().catch((error) => console.warn("Could not get the BookShelf version", error));
+  }, []);
+
+  let status: string;
+  switch (installation?.phase) {
+    case "preparing": status = "Preparing update…"; break;
+    case "downloading":
+      status = installation.percentage === null ? "Downloading…" : `Downloading ${installation.percentage}%`;
+      break;
+    case "installing": status = "Installing update…"; break;
+    case "restart": status = "Restart to finish"; break;
+    case "restarting": status = "Restarting…"; break;
+    default:
+      if (checking) status = "Checking for updates…";
+      else if (release) status = `Version ${release.version} is available`;
+      else status = upToDate ? "Up to date" : "Update status unknown";
+  }
 
   return (
     <Group title="Updates">
@@ -415,15 +437,24 @@ function Updates() {
       <Row label="Current version">
         <span className="text-[13px] text-muted">{currentVersion ?? "Unavailable"}</span>
       </Row>
-      {release && (
-        <Row label={"Update available — " + release.version}>
-          <Button size="sm" onClick={() => void openReleasePage(release.url)}>What's new</Button>
-        </Row>
-      )}
-      <Row label="Last checked" description={checkedAt === null ? "Never" : new Date(checkedAt).toLocaleString()}>
-        <Button size="sm" disabled={checking || !isTauri()} onClick={() => void checkForUpdates({ manual: true })}>
-          {checking ? <Spinner className="size-3.5" /> : <RefreshCw />} Check now
-        </Button>
+      <Row label={status} description={checkedAt === null ? undefined : `Last checked ${new Date(checkedAt).toLocaleString()}`}>
+        {installation?.phase === "restart" ? (
+          <Button size="sm" onClick={() => void restartToFinishUpdate()}>Restart</Button>
+        ) : release && !mobile ? (
+          <div className="flex items-center gap-2">
+            <Button size="sm" variant="ghost" onClick={() => void openReleasePage(release.url)}>What's new</Button>
+            <Button size="sm" disabled={checking || installation !== null} onClick={() => installUpdate(release)}>
+              {installation ? <Spinner className="size-3.5" /> : <Download />} Install update
+            </Button>
+          </div>
+        ) : (
+          <div className="flex items-center gap-2">
+            {release && <Button size="sm" variant="ghost" onClick={() => void openReleasePage(release.url)}>What's new</Button>}
+            <Button size="sm" disabled={checking || installation !== null} onClick={() => void checkForUpdates({ manual: true })}>
+              {checking ? <Spinner className="size-3.5" /> : <RefreshCw />} Check for updates
+            </Button>
+          </div>
+        )}
       </Row>
     </Group>
   );

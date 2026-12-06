@@ -28,6 +28,7 @@
   },
   "bundle": {
     "active": true,
+    "createUpdaterArtifacts": true,
     "targets": ["nsis", "dmg", "app", "deb", "appimage", "rpm"],
     "shortDescription": "Personal digital library",
     "longDescription": "A local-first library to organise and read PDFs, EPUBs, comics, Word documents, PowerPoint presentations and text files, with bookmarks, notes and highlights in supported formats.",
@@ -39,5 +40,14 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ]
+  },
+  "plugins": {
+    "updater": {
+      "endpoints": ["https://github.com/Moazislam/Bookshelf/releases/latest/download/latest.json"],
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDc5MTYzQjVDRDk5RjlCOEEKUldTS201L1pYRHNXZWVRWkptaFE1K1U1elJxK2ZQMkhZbVdYcUhrVWxGSGloTFdKODFzbmVTd2oK",
+      "windows": {
+        "installMode": "passive"
+      }
+    }
   }
 }

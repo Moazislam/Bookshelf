@@ -46,8 +46,12 @@ jobs:
     needs: check
     permissions:
       contents: write
+    env:
+      HAS_UPDATER_SIGNING_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
     strategy:
       fail-fast: false
+      # Release jobs must merge latest.json one at a time because the action replaces the shared asset.
+      max-parallel: ${{ startsWith(github.ref, 'refs/tags/v') && 1 || 4 }}
       matrix:
         include:
           - name: Windows
@@ -94,12 +98,25 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
+      - name: Disable updater artifacts when the signing key is unavailable
+        if: env.HAS_UPDATER_SIGNING_KEY != 'true'
+        # Tauri requires a key to generate updater artifacts. Forks and PRs can still build installers.
+        run: >-
+          node --input-type=module --eval "import { readFileSync, writeFileSync } from 'node:fs';
+          const path = 'src-tauri/tauri.conf.json';
+          const config = JSON.parse(readFileSync(path, 'utf8'));
+          config.bundle.createUpdaterArtifacts = false;
+          writeFileSync(path, JSON.stringify(config, null, 2) + '\n');"
+
       - name: Build installers
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           args: ${{ matrix.args }}
+          includeUpdaterJson: ${{ env.HAS_UPDATER_SIGNING_KEY == 'true' }}
           # Only create a (draft) release when building a version tag.
           tagName: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '' }}
           releaseName: ${{ startsWith(github.ref, 'refs/tags/v') && format('BookShelf {0}', github.ref_name) || '' }}
@@ -118,6 +135,7 @@ jobs:
             src-tauri/target/**/release/bundle/deb/*.deb
             src-tauri/target/**/release/bundle/appimage/*.AppImage
             src-tauri/target/**/release/bundle/rpm/*.rpm
+            src-tauri/target/**/release/bundle/**/*.sig
 
   android:
     name: Build (Android)
