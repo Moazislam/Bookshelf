@@ -157,9 +157,9 @@ function TypographyPopover({ format, onPresent, book, defaults, effective }: {
             const { bg, fg } = value === "auto" ? autoPalette : readingPalette(value);
             const selected = typography.theme === value;
             return (
-              <button key={value} type="button" aria-pressed={selected} onClick={() => edit("theme", value)} className={cn("flex min-h-12 flex-col items-center justify-center rounded-md border px-0.5 text-center text-[11px] leading-tight font-medium max-md:min-w-11", selected ? "border-accent ring-2 ring-accent/30" : "border-border")} style={{ background: bg, color: fg }}>
+              <button key={value} type="button" aria-pressed={selected} aria-label={label} title={label} onClick={() => edit("theme", value)} className={cn("flex min-h-12 flex-col items-center justify-center rounded-md border px-0.5 text-center text-[11px] leading-tight font-medium whitespace-nowrap max-md:min-w-11", selected ? "border-accent ring-2 ring-accent/30" : "border-border")} style={{ background: bg, color: fg }}>
                 <span aria-hidden="true" className="font-serif text-[15px]">Aa</span>
-                {label}
+                {value === "true-black" ? "Black" : label /* "True black" does not fit the swatch */}
               </button>
             );
           })}
