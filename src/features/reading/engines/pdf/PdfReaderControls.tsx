@@ -6,15 +6,15 @@ import type { ReaderEngine } from "../../store";
 
 export function PdfHistoryControls({ history }: { history: ReaderEngine["history"] }) {
   return <>
-    {history?.back && <IconButton label="Back to previous position" shortcut="Alt+←" onClick={history.back}><Undo2 /></IconButton>}
-    {history?.forward && <IconButton label="Forward again" shortcut="Alt+→" onClick={history.forward}><Redo2 /></IconButton>}
+    {history?.back && <IconButton label="Back to previous position" shortcut="Alt+←" onClick={history.back}><Undo2 className="rtl:-scale-x-100" /></IconButton>}
+    {history?.forward && <IconButton label="Forward again" shortcut="Alt+→" onClick={history.forward}><Redo2 className="rtl:-scale-x-100" /></IconButton>}
   </>;
 }
 
 export function PdfPageBox({ page, total, jump }: { page: number; total: number; jump: (page: number) => void }) {
   const [draft, setDraft] = useState<string | null>(null);
   return (
-    <span className="inline-flex items-center gap-1">
+    <span dir="ltr" className="inline-flex items-center gap-1">
       <input
         aria-label="Go to page"
         className="h-7 min-w-8 rounded border border-border bg-surface px-1 text-center text-sm tabular-nums focus-visible:outline-accent md:h-6 md:text-xs"

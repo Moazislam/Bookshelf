@@ -56,12 +56,12 @@ export function HistoryPage() {
                     return (
                       <li key={e.id}>
                         <Link to={`/read/${e.documentId}`} className="flex items-center gap-3.5 rounded-lg px-2 py-2 hover:bg-surface">
-                          <span className="w-12 shrink-0 text-right text-[12px] tabular-nums text-subtle">
+                          <span className="w-12 shrink-0 text-end text-[12px] tabular-nums text-subtle">
                             {new Date(e.startedAt).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}
                           </span>
                           {doc ? <DocumentCover doc={doc} small className="h-11 w-8 shrink-0 rounded-[3px] shadow-sm" /> : <span className="h-11 w-8 shrink-0 rounded-[3px] bg-border" />}
                           <span className="min-w-0 flex-1">
-                            <span className="block truncate text-[14px] font-medium">{e.documentTitle}</span>
+                            <span className="block truncate text-[14px] font-medium"><bdi dir="auto">{e.documentTitle}</bdi></span>
                             <span className="text-[12px] text-muted">
                               {FORMAT_LABEL[e.format]} · {formatDuration(e.activeSeconds)}
                               {e.pagesRead > 0 && ` · ${e.pagesRead} ${e.format === "pptx" ? "slides" : e.format === "epub" || e.format === "txt" || e.format === "md" || e.format === "docx" ? "screens" : "pages"}`}

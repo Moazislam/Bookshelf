@@ -152,7 +152,7 @@ function TranslatePanel({ request }: { request: TranslateRequest }) {
     <div className="flex flex-col gap-2.5 md:min-h-0">
       <div className="flex shrink-0 items-center gap-1.5">
         <LanguageSelect label="Translate from" value={from} onChange={setFrom} />
-        <ArrowRight className="size-3.5 shrink-0 text-subtle" aria-hidden="true" />
+        <ArrowRight className="size-3.5 shrink-0 text-subtle rtl:-scale-x-100" aria-hidden="true" />
         <LanguageSelect label="Translate to" value={to} onChange={setTo} />
       </div>
 

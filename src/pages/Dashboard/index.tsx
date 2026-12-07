@@ -21,7 +21,7 @@ function Section({ title, to, children, action }: { title: string; to?: string; 
         <h2 className="font-serif text-[19px] font-medium">{title}</h2>
         {action ?? (to && (
           <Link to={to} aria-label={to === "/reading" ? "See all books in your reading list" : `See all ${title.toLowerCase()}`} className="flex shrink-0 items-center gap-1 text-[13px] text-muted hover:text-fg max-md:min-h-11">
-            See all <ArrowRight className="size-3.5" aria-hidden="true" />
+            See all <ArrowRight className="size-3.5 rtl:-scale-x-100" aria-hidden="true" />
           </Link>
         ))}
       </div>
@@ -42,13 +42,13 @@ function ContinueHero({ doc }: { doc: Document }) {
     <article className="flex flex-col items-start gap-5 rounded-xl border border-border bg-surface p-5 shadow-sm md:flex-row md:items-center md:gap-7 md:p-6">
       <BookTransitionCover source="dashboard-continue" doc={doc} className="aspect-[2/3] w-[112px] shrink-0 rounded-[4px] shadow-md md:w-[136px]" />
       <div className="w-full min-w-0 flex-1">
-        <h3 className="break-words font-serif text-[26px] font-medium leading-tight">{doc.title}</h3>
-        {doc.author && <p className="mt-1 break-words text-[14px] text-muted">{doc.author}</p>}
-        {details?.section && <p className="mt-2 break-words text-[13px] text-fg">{details.section}</p>}
+        <h3 className="break-words font-serif text-[26px] font-medium leading-tight"><bdi dir="auto">{doc.title}</bdi></h3>
+        {doc.author && <p className="mt-1 break-words text-[14px] text-muted"><bdi dir="auto">{doc.author}</bdi></p>}
+        {details?.section && <p className="mt-2 break-words text-[13px] text-fg"><bdi dir="auto">{details.section}</bdi></p>}
         <div className="mt-4 max-w-md">
           <p className="mb-2 flex flex-wrap justify-between gap-x-3 text-[12px] text-muted">
-            <span>{Math.round(doc.progress * 100)}% read</span>
-            {timeLeft !== null && <span>About {formatDuration(timeLeft)} left</span>}
+            <span><bdi dir="ltr">{Math.round(doc.progress * 100)}%</bdi> read</span>
+            {timeLeft !== null && <span>About <bdi dir="ltr">{formatDuration(timeLeft)}</bdi> left</span>}
           </p>
           <div aria-hidden="true">
             <Progress value={doc.progress} />
@@ -69,10 +69,10 @@ function ContinueRow({ doc, unread = false }: { doc: Document; unread?: boolean 
     <li className="flex min-w-0 items-center gap-3 px-3 py-2.5 md:px-4">
       <BookTransitionCover source="dashboard-continue" doc={doc} className="aspect-[2/3] w-9 shrink-0 rounded-[4px] shadow-sm" small />
       <div className="min-w-0 flex-1">
-        <h3 className="line-clamp-2 text-[13px] font-medium leading-snug">{doc.title}</h3>
+        <h3 className="line-clamp-2 text-[13px] font-medium leading-snug"><bdi dir="auto">{doc.title}</bdi></h3>
         {!unread && (
           <>
-            <p className="mt-1 text-[12px] tabular-nums text-muted">{Math.round(doc.progress * 100)}% read</p>
+            <p className="mt-1 text-[12px] tabular-nums text-muted"><bdi dir="ltr">{Math.round(doc.progress * 100)}%</bdi> read</p>
             <div className="mt-1.5 max-w-40" aria-hidden="true">
               <Progress value={doc.progress} />
             </div>
@@ -91,8 +91,8 @@ function StatTile({ label, value, change }: { label: string; value: number; chan
   return (
     <div className="rounded-xl border border-border bg-surface p-3 shadow-sm sm:p-4">
       <div className="text-[12px] text-muted">{label}</div>
-      <div className="mt-2 font-serif text-[26px] font-medium tabular-nums leading-none">{value.toLocaleString()}</div>
-      <div className="mt-2 text-[12px] tabular-nums text-muted">{delta} vs last week</div>
+      <div className="mt-2 font-serif text-[26px] font-medium tabular-nums leading-none"><bdi dir="ltr">{value.toLocaleString()}</bdi></div>
+      <div className="mt-2 text-[12px] tabular-nums text-muted"><bdi dir="ltr">{delta}</bdi> vs last week</div>
     </div>
   );
 }
@@ -154,9 +154,9 @@ export function DashboardPage() {
           <h1 className="font-serif text-[32px] font-medium leading-tight">{greeting}</h1>
           <p className="mt-1.5 text-[14px] text-muted">{date}</p>
           <p className="mt-2 text-[13px] text-muted">
-            {documents.length} {documents.length === 1 ? "document" : "documents"} in your library
-            {weekSeconds > 0 ? ` · ${formatDuration(weekSeconds)} read this week` : " · no reading logged this week yet"}
-            {stats.data && stats.data.streakDays > 1 ? ` · ${stats.data.streakDays}-day streak` : ""}
+            <bdi dir="ltr">{documents.length}</bdi> {documents.length === 1 ? "document" : "documents"} in your library
+            {weekSeconds > 0 ? <> · <bdi dir="ltr">{formatDuration(weekSeconds)}</bdi> read this week</> : " · no reading logged this week yet"}
+            {stats.data && stats.data.streakDays > 1 && <> · <bdi dir="ltr">{stats.data.streakDays}-day streak</bdi></>}
           </p>
         </div>
         <div className="flex gap-2">
@@ -237,7 +237,7 @@ export function DashboardPage() {
                 }}
               >
                 <BookTransitionCover source="dashboard-recent" doc={d} className="aspect-[2/3] w-full rounded-[4px] shadow-md transition-transform duration-(--motion-fast) ease-(--motion-ease) md:group-hover:shadow-lg motion-safe:md:group-hover:-translate-y-0.5 motion-safe:[@media(pointer:coarse)]:group-active:scale-[0.98]" />
-                <div className="mt-2 line-clamp-2 text-[13px] font-medium leading-snug">{d.title}</div>
+                <div className="mt-2 line-clamp-2 text-[13px] font-medium leading-snug"><bdi dir="auto">{d.title}</bdi></div>
                 <div className="truncate text-[12px] text-muted">{relativeTime(d.addedAt)}</div>
               </Link>
             ))}
@@ -256,8 +256,8 @@ export function DashboardPage() {
                       <Folder className="size-4" style={{ color: swatch(c.color) }} />
                     </div>
                     <div className="min-w-0">
-                      <div className="truncate text-[13px] font-medium">{c.name}</div>
-                      <div className="text-[12px] text-subtle">{c.documentCount} documents</div>
+                      <div className="truncate text-[13px] font-medium"><bdi dir="auto">{c.name}</bdi></div>
+                      <div className="text-[12px] text-subtle"><bdi dir="ltr">{c.documentCount}</bdi> documents</div>
                     </div>
                   </Link>
                 ))}
@@ -272,7 +272,7 @@ export function DashboardPage() {
             <div className="h-[200px] rounded-xl border border-border bg-surface p-4 shadow-sm">
               {stats.data ? (
                 stats.data.activity.some((d) => d.seconds > 0) ? (
-                  <ResponsiveContainer width="100%" height="100%">
+                  <ResponsiveContainer dir="ltr" width="100%" height="100%">
                     <BarChart data={stats.data.activity.map((d) => ({ ...d, minutes: Math.round(d.seconds / 60), label: new Date(d.date + "T00:00").toLocaleDateString(undefined, { day: "numeric", month: "short" }) }))}>
                       <XAxis dataKey="label" tick={{ fontSize: 11, fill: "var(--fg-subtle)" }} axisLine={false} tickLine={false} interval={1} />
                       <ChartTooltip cursor={{ fill: "var(--bg-subtle)" }} contentStyle={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 8, fontSize: 12 }} formatter={(v) => [`${v} min`, "Reading"]} />

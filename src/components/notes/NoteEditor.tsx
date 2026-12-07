@@ -146,6 +146,7 @@ export function NoteEditor({ note, onSaved, compact, autoFocus }: { note: Note; 
   return (
     <div className={cn("note-editor flex min-h-0 flex-col", compact ? "gap-2" : "gap-4")}>
       <input
+        dir="auto"
         value={title}
         onChange={(e) => {
           setTitle(e.target.value);
@@ -158,7 +159,7 @@ export function NoteEditor({ note, onSaved, compact, autoFocus }: { note: Note; 
         <Toolbar editor={editor} />
         <SaveIndicator state={state} />
       </div>
-      <EditorContent editor={editor} className={cn("selectable min-h-0 flex-1", compact && "[&_.ProseMirror]:min-h-40 [&_.ProseMirror]:text-[14px]")} />
+      <EditorContent editor={editor} dir="auto" className={cn("selectable min-h-0 flex-1", compact && "[&_.ProseMirror]:min-h-40 [&_.ProseMirror]:text-[14px]")} />
     </div>
   );
 }

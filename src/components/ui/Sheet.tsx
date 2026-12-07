@@ -107,13 +107,13 @@ export function Sheet({ open, onOpenChange, title, trigger, children, className,
           >
             <span className="h-1 w-9 rounded-full bg-border-strong" />
           </div>
-          <div className="flex shrink-0 items-center justify-between gap-2 pl-[max(1rem,env(safe-area-inset-left,0px))] pr-[max(.5rem,env(safe-area-inset-right,0px))]">
+          <div className="flex shrink-0 items-center justify-between gap-2 ps-[max(1rem,var(--safe-area-inset-start))] pe-[max(.5rem,var(--safe-area-inset-end))]">
             <Dialog.Title className="min-w-0 truncate font-serif text-lg font-medium">{content.title}</Dialog.Title>
             <Dialog.Close className="grid size-11 shrink-0 place-items-center rounded-md text-muted active:bg-bg-subtle" aria-label="Close">
               <X className="size-4" />
             </Dialog.Close>
           </div>
-          <div className={cn("min-h-0 overflow-y-auto overscroll-contain pb-4 pl-[max(1rem,env(safe-area-inset-left,0px))] pr-[max(1rem,env(safe-area-inset-right,0px))]", bodyClassName)}>
+          <div className={cn("min-h-0 overflow-y-auto overscroll-contain pb-4 ps-[max(1rem,var(--safe-area-inset-start))] pe-[max(1rem,var(--safe-area-inset-end))]", bodyClassName)}>
             {content.children}
           </div>
         </Dialog.Content>

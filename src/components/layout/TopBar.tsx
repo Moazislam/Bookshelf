@@ -42,7 +42,7 @@ function TaskProgressRing({ progress }: { progress: number | null }) {
         stroke="currentColor"
         strokeDasharray="1"
         strokeDashoffset={1 - (progress ?? 0.25)}
-        className="motion-safe:transition-[stroke-dashoffset] motion-safe:duration-300"
+        className="rtl:origin-center rtl:-scale-y-100 motion-safe:transition-[stroke-dashoffset] motion-safe:duration-300"
       />
     </svg>
   );
@@ -94,14 +94,14 @@ function TaskIndicator() {
               {t.status === "running" ? <LoaderCircle className="size-3.5 text-accent motion-safe:animate-spin" /> : t.status === "error" ? <CircleExclamationPoint className="size-3.5 text-danger" /> : <CircleCheck className="size-3.5 text-success" />}
               <span className="truncate text-[13px] font-medium">{t.label}</span>
               {t.status !== "running" && (
-                <button className="ml-auto text-[11px] text-subtle hover:text-fg max-md:min-h-11 max-md:px-2 max-md:active:bg-bg-subtle" onClick={() => removeTask(t.id)}>
+                <button className="ms-auto text-[11px] text-subtle hover:text-fg max-md:min-h-11 max-md:px-2 max-md:active:bg-bg-subtle" onClick={() => removeTask(t.id)}>
                   Dismiss
                 </button>
               )}
             </div>
-            {t.detail && <p className="mt-0.5 truncate pl-5.5 text-[12px] text-muted">{t.detail}</p>}
-            {t.status === "running" && t.progress !== null && <Progress value={t.progress} className="mt-2 ml-5.5 w-auto" />}
-            {t.status !== "running" && <p className="pl-5.5 text-[11px] text-subtle">{relativeTime(t.updatedAt)}</p>}
+            {t.detail && <p className="mt-0.5 truncate ps-5.5 text-[12px] text-muted"><bdi dir="auto">{t.detail}</bdi></p>}
+            {t.status === "running" && t.progress !== null && <Progress value={t.progress} className="mt-2 ms-5.5 w-auto" />}
+            {t.status !== "running" && <p className="ps-5.5 text-[11px] text-subtle"><bdi dir="ltr">{relativeTime(t.updatedAt)}</bdi></p>}
           </li>
         ))}
       </ul>}
@@ -146,20 +146,20 @@ export function TopBar() {
   const onToggle = () => (phone ? setNavOpen(true) : toggleSidebar());
   return (
     <header {...dragRegion()} className="shrink-0 border-b border-border bg-bg/80 pt-safe-t backdrop-blur">
-     <div className={cn("flex h-13 items-center gap-2 px-3", ownTitleBar() && "pr-0")}>
+     <div className={cn("flex h-13 items-center gap-2 px-3", ownTitleBar() && "pe-0")}>
       <IconButton label="Toggle sidebar" shortcut="Ctrl+B" onClick={onToggle}>
-        <PanelLeft />
+        <PanelLeft className="rtl:-scale-x-100" />
       </IconButton>
       <nav className="hidden min-w-0 items-center gap-1 text-[13px] sm:flex" aria-label="Breadcrumb">
         {crumbs.map((c, i) => (
           <span key={i} className="flex min-w-0 items-center gap-1">
-            {i > 0 && <ChevronRight className="size-3.5 shrink-0 text-subtle" />}
+            {i > 0 && <ChevronRight className="size-3.5 shrink-0 text-subtle rtl:-scale-x-100" />}
             {c.to && i < crumbs.length - 1 ? (
-              <Link to={c.to} className="truncate text-muted hover:text-fg">
+              <Link to={c.to} dir="auto" className="truncate text-muted hover:text-fg">
                 {c.label}
               </Link>
             ) : (
-              <span className={cn("truncate", i === crumbs.length - 1 ? "font-medium text-fg" : "text-muted")}>{c.label}</span>
+              <span dir="auto" className={cn("truncate", i === crumbs.length - 1 ? "font-medium text-fg" : "text-muted")}>{c.label}</span>
             )}
           </span>
         ))}
@@ -172,9 +172,11 @@ export function TopBar() {
       >
         <Search className="size-4" />
         <span className="truncate">Search documents, notes, highlights…</span>
-        <span className="ml-auto hidden gap-0.5 md:flex">
-          <Kbd>Ctrl</Kbd>
-          <Kbd>K</Kbd>
+        <span className="ms-auto hidden md:block">
+          <span dir="ltr" className="flex gap-0.5">
+            <Kbd>Ctrl</Kbd>
+            <Kbd>K</Kbd>
+          </span>
         </span>
       </button>
 
@@ -207,7 +209,7 @@ export function TopBar() {
           <ThemeToggle />
         </span>
       </div>
-      <WindowControls className="ml-1" />
+      <WindowControls className="ms-1" />
      </div>
     </header>
   );

@@ -35,12 +35,12 @@ function Welcome() {
     <div
       role="dialog"
       aria-labelledby={titleId}
-      className="fixed inset-x-3 bottom-[calc(8.25rem+env(safe-area-inset-bottom,0px))] z-[80] rounded-2xl border border-border bg-surface p-4 shadow-lg motion-safe:animate-slide-up md:inset-x-auto md:bottom-6 md:right-6 md:w-80"
+      className="fixed inset-x-3 bottom-[calc(8.25rem+env(safe-area-inset-bottom,0px))] z-[80] rounded-2xl border border-border bg-surface p-4 shadow-lg motion-safe:animate-slide-up md:inset-x-auto md:bottom-6 md:end-6 md:w-80"
     >
-      <button onClick={act} aria-label="Close" className="absolute right-1.5 top-1.5 grid size-8 place-items-center rounded-md text-muted hover:bg-bg-subtle hover:text-fg max-md:size-11">
+      <button onClick={act} aria-label="Close" className="absolute end-1.5 top-1.5 grid size-8 place-items-center rounded-md text-muted hover:bg-bg-subtle hover:text-fg max-md:size-11">
         <X className="size-4" />
       </button>
-      <h2 id={titleId} className="pr-8 font-serif text-[18px] font-medium">Welcome to BookShelf</h2>
+      <h2 id={titleId} className="pe-8 font-serif text-[18px] font-medium">Welcome to BookShelf</h2>
       <p className="mt-1 text-[13px] text-muted">Take a 1-minute tour?</p>
       <div className="mt-4 flex justify-end gap-2">
         <Button variant="ghost" className="max-md:min-h-11" onClick={act}>Skip</Button>
@@ -116,7 +116,9 @@ function Coach({ run }: { run: TourRun }) {
     const onKey = (e: KeyboardEvent) => {
       if (hasActionSurface()) return;
       const onControl = e.target instanceof Element && e.target.closest("button, a[href]");
-      const action = e.key === "ArrowRight" || (e.key === "Enter" && !onControl) ? "next" : e.key === "ArrowLeft" ? "back" : e.key === "Escape" ? "skip" : null;
+      // Next sits at the end of the card, so the arrow pointing that way moves on in either direction.
+      const [forward, backward] = getComputedStyle(document.documentElement).direction === "rtl" ? ["ArrowLeft", "ArrowRight"] : ["ArrowRight", "ArrowLeft"];
+      const action = e.key === forward || (e.key === "Enter" && !onControl) ? "next" : e.key === backward ? "back" : e.key === "Escape" ? "skip" : null;
       if (!action) return;
       e.preventDefault();
       e.stopPropagation();
@@ -169,8 +171,8 @@ function Coach({ run }: { run: TourRun }) {
           ))}
         </div>
         <div className="mt-3 flex items-center gap-2">
-          <Button variant="ghost" size="sm" className="-ml-2 max-md:min-h-11" onClick={() => act("skip")}>Skip tour</Button>
-          <div className="ml-auto flex gap-2">
+          <Button variant="ghost" size="sm" className="-ms-2 max-md:min-h-11" onClick={() => act("skip")}>Skip tour</Button>
+          <div className="ms-auto flex gap-2">
             {run.index > 0 && <Button size="sm" className="max-md:min-h-11" onClick={() => act("back")}>Back</Button>}
             <Button variant="primary" size="sm" className="max-md:min-h-11" onClick={() => act("next")}>{last ? "Done" : "Next"}</Button>
           </div>

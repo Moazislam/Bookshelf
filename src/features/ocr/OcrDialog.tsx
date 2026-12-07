@@ -49,8 +49,8 @@ export function OcrDialog() {
           <div className="flex gap-4">
             {doc.hasCover && <img src={fileUrl.cover(doc.id, doc.updatedAt)} alt="" className="h-24 w-16 shrink-0 rounded-md border border-border object-cover" />}
             <div className="min-w-0 flex-1">
-              <div className="line-clamp-2 font-medium">{doc.title}</div>
-              {doc.author && <div className="truncate text-[13px] text-muted">{doc.author}</div>}
+              <div className="line-clamp-2 font-medium"><bdi dir="auto">{doc.title}</bdi></div>
+              {doc.author && <div className="truncate text-[13px] text-muted"><bdi dir="auto">{doc.author}</bdi></div>}
               {doc.pageCount ? <div className="mt-0.5 text-[12px] text-subtle">{doc.pageCount} pages</div> : null}
             </div>
           </div>
@@ -221,7 +221,7 @@ function OcrProgress({ job, onBackground }: { job: OcrJob; onBackground: () => v
       <div className="mt-6 flex flex-col items-center text-center">
         <div className="relative mb-4 grid size-14 place-items-center rounded-2xl border border-border bg-bg-subtle">
           <ScanText className="size-6 text-accent" />
-          <Loader2 className="absolute -right-1.5 -bottom-1.5 size-5 animate-spin rounded-full bg-surface text-accent" />
+          <Loader2 className="absolute -end-1.5 -bottom-1.5 size-5 animate-spin rounded-full bg-surface text-accent" />
         </div>
         <div className="text-[15px] font-medium">
           {job.status === "queued" ? "Waiting for another book to finish…" : job.total ? `Page ${Math.min(job.done + 1, job.total)} of ${job.total}` : "Opening the book…"}
@@ -293,10 +293,10 @@ export function LanguagePicker({ selected, onChange }: { selected?: string[]; on
         }
         if (manage) {
           return (
-            <span key={l.code} className="inline-flex h-7 items-center gap-1.5 rounded-full border border-border bg-bg-subtle pl-2.5 pr-1 text-[13px]">
+            <span key={l.code} className="inline-flex h-7 items-center gap-1.5 rounded-full border border-border bg-bg-subtle ps-2.5 pe-1 text-[13px]">
               <Check className="size-3.5 text-accent" /> {l.name}
               {l.code === BUILT_IN ? (
-                <span className="pr-1.5 text-[11px] text-subtle">built in</span>
+                <span className="pe-1.5 text-[11px] text-subtle">built in</span>
               ) : (
                 <button onClick={() => remove(l.code)} className="grid size-5 place-items-center rounded-full text-subtle hover:bg-surface hover:text-danger" aria-label={`Remove ${l.name}`}>
                   <Trash className="size-3" />

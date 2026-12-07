@@ -8,9 +8,9 @@ import { toast } from "sonner";
 
 export function TagChip({ name, color, onRemove, className }: { name: string; color: string; onRemove?: () => void; className?: string }) {
   return (
-    <span className={cn("inline-flex h-6 items-center gap-1.5 rounded-full border border-border bg-surface-2 pl-2 pr-2 text-[12px] text-fg", onRemove && "pr-1", className)}>
+    <span className={cn("inline-flex h-6 items-center gap-1.5 rounded-full border border-border bg-surface-2 ps-2 pe-2 text-[12px] text-fg", onRemove && "pe-1", className)}>
       <span className="size-1.5 rounded-full" style={{ background: swatch(color) }} />
-      {name}
+      <bdi dir="auto">{name}</bdi>
       {onRemove && (
         <button type="button" onClick={onRemove} className="grid size-4 place-items-center rounded-full text-subtle hover:bg-border hover:text-fg" aria-label={`Remove ${name}`}>
           <X className="size-3" />
@@ -59,6 +59,7 @@ export function TagPicker({ value, onChange }: { value: string[]; onChange: (ids
           <TagChip key={t.id} name={t.name} color={t.color} onRemove={() => onChange(value.filter((v) => v !== t.id))} />
         ))}
         <input
+          dir="auto"
           value={input}
           onChange={(e) => setInput(e.target.value)}
           onFocus={() => setFocused(true)}
@@ -97,16 +98,16 @@ export function TagPicker({ value, onChange }: { value: string[]; onChange: (ids
                 onChange([...value, t.id]);
                 setInput("");
               }}
-              className="flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-[13px] hover:bg-bg-subtle"
+              className="flex h-8 w-full items-center gap-2 rounded-md px-2 text-start text-[13px] hover:bg-bg-subtle"
             >
               <span className="size-2 rounded-full" style={{ background: swatch(t.color) }} />
-              {t.name}
-              <span className="ml-auto text-[11px] text-subtle">{t.documentCount}</span>
+              <bdi dir="auto">{t.name}</bdi>
+              <span dir="ltr" className="ms-auto text-[11px] text-subtle">{t.documentCount}</span>
             </button>
           ))}
           {input.trim() && !exact && (
-            <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => void add()} className="flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-[13px] text-accent hover:bg-bg-subtle">
-              <Plus className="size-3.5" /> Create “{input.trim()}”
+            <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => void add()} className="flex h-8 w-full items-center gap-2 rounded-md px-2 text-start text-[13px] text-accent hover:bg-bg-subtle">
+              <Plus className="size-3.5" /> <span>Create “<bdi dir="auto">{input.trim()}</bdi>”</span>
             </button>
           )}
         </PopoverContent>

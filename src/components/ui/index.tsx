@@ -8,6 +8,7 @@ import * as ContextPrimitive from "@radix-ui/react-context-menu";
 import { cva, type VariantProps } from "class-variance-authority";
 import { Check, ChevronRight, X } from "lucide-react";
 import { BackPriority, useBackHandler } from "@/hooks/useBackHandler";
+import { useSettings } from "@/stores/settings";
 import { cn } from "@/utils";
 import { overlayMotion, surfaceMotion } from "./motion";
 import { Sheet, usePhoneLayout } from "./Sheet";
@@ -62,7 +63,7 @@ Textarea.displayName = "Textarea";
 
 export function Select({ className, children, ...props }: React.SelectHTMLAttributes<HTMLSelectElement>) {
   return (
-    <select className={cn(fieldBase, "h-8.5 pr-8 appearance-none bg-[length:14px] bg-[right_10px_center] bg-no-repeat", className)}
+    <select className={cn(fieldBase, "h-8.5 pe-8 appearance-none bg-[length:14px] bg-[right_10px_center] bg-no-repeat rtl:bg-[left_10px_center]", className)}
       style={{ backgroundImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23888' stroke-width='2'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E")` }}
       {...props}>
       {children}
@@ -97,7 +98,7 @@ export function Switch({ checked, onChange, disabled, label }: { checked: boolea
         checked ? "bg-accent" : "bg-border-strong",
       )}
     >
-      <span className={cn("inline-block size-4 rounded-full bg-white shadow transition-transform", checked ? "translate-x-4.5" : "translate-x-0.5")} />
+      <span className={cn("inline-block size-4 rounded-full bg-white shadow transition-transform", checked ? "translate-x-4.5 rtl:-translate-x-4.5" : "translate-x-0.5 rtl:-translate-x-0.5")} />
     </button>
   );
 }
@@ -113,8 +114,8 @@ export function Slider({ value, min, max, step = 1, onChange, className, label }
       step={step}
       value={value}
       onChange={(e) => onChange(Number(e.target.value))}
-      className={cn("h-1.5 w-full cursor-pointer appearance-none rounded-full accent-[var(--accent)]", className)}
-      style={{ background: `linear-gradient(to right, var(--accent) ${pct}%, var(--border) ${pct}%)` }}
+      className={cn("h-1.5 w-full cursor-pointer appearance-none rounded-full accent-[var(--accent)] rtl:[--slider-direction:to_left]", className)}
+      style={{ background: `linear-gradient(var(--slider-direction, to right), var(--accent) ${pct}%, var(--border) ${pct}%)` }}
     />
   );
 }
@@ -135,13 +136,13 @@ export function Badge({ className, tone = "neutral", ...props }: React.HTMLAttri
 export function Progress({ value, className, tone = "accent" }: { value: number; className?: string; tone?: "accent" | "success" }) {
   return (
     <div className={cn("h-1 w-full overflow-hidden rounded-full bg-border/70", className)} role="progressbar" aria-valuenow={Math.round(value * 100)} aria-valuemin={0} aria-valuemax={100}>
-      <div className={cn("h-full w-full origin-left transition-transform duration-500", tone === "success" ? "bg-success" : "bg-accent")} style={{ transform: `scaleX(${Math.max(0, Math.min(1, value))})` }} />
+      <div className={cn("h-full w-full origin-left transition-transform duration-500 rtl:origin-right", tone === "success" ? "bg-success" : "bg-accent")} style={{ transform: `scaleX(${Math.max(0, Math.min(1, value))})` }} />
     </div>
   );
 }
 
 export function Kbd({ children, className }: { children: React.ReactNode; className?: string }) {
-  return <kbd className={cn("inline-flex h-5 min-w-5 items-center justify-center rounded border border-border bg-surface-2 px-1 font-sans text-[11px] font-medium text-muted shadow-sm", className)}>{children}</kbd>;
+  return <kbd dir="ltr" className={cn("inline-flex h-5 min-w-5 items-center justify-center rounded border border-border bg-surface-2 px-1 font-sans text-[11px] font-medium text-muted shadow-sm", className)}>{children}</kbd>;
 }
 
 export function Skeleton({ className }: { className?: string }) {
@@ -222,7 +223,7 @@ export function DialogContent({ className, children, title, description, wide, .
             )}
           </div>
           <DialogPrimitive.Close asChild>
-            <Button variant="ghost" size="icon-sm" aria-label="Close" className="-mr-1.5 -mt-1">
+            <Button variant="ghost" size="icon-sm" aria-label="Close" className="-me-1.5 -mt-1">
               <X />
             </Button>
           </DialogPrimitive.Close>
@@ -249,7 +250,10 @@ const menuContent = cn(
 const menuItem =
   "relative flex h-8 cursor-default select-none items-center gap-2.5 rounded-md px-2 text-fg outline-none data-[highlighted]:bg-bg-subtle data-[disabled]:opacity-40 [&_svg]:size-4 [&_svg]:text-muted max-md:min-h-11 max-md:active:bg-bg-subtle";
 
-export const DropdownMenu = DropdownPrimitive.Root;
+export function DropdownMenu(props: React.ComponentProps<typeof DropdownPrimitive.Root>) {
+  const direction = useSettings((s) => s.direction);
+  return <DropdownPrimitive.Root dir={direction} {...props} />;
+}
 export const DropdownMenuTrigger = DropdownPrimitive.Trigger;
 export const DropdownMenuSub = DropdownPrimitive.Sub;
 
@@ -265,9 +269,9 @@ export function DropdownMenuItem({ className, danger, ...props }: React.Componen
 }
 export function DropdownMenuCheckboxItem({ className, children, ...props }: React.ComponentPropsWithoutRef<typeof DropdownPrimitive.CheckboxItem>) {
   return (
-    <DropdownPrimitive.CheckboxItem className={cn(menuItem, "pr-7", className)} {...props}>
+    <DropdownPrimitive.CheckboxItem className={cn(menuItem, "pe-7", className)} {...props}>
       {children}
-      <DropdownPrimitive.ItemIndicator className="absolute right-2">
+      <DropdownPrimitive.ItemIndicator className="absolute end-2">
         <Check className="size-3.5! text-accent!" />
       </DropdownPrimitive.ItemIndicator>
     </DropdownPrimitive.CheckboxItem>
@@ -283,7 +287,7 @@ export function DropdownMenuSubTrigger({ className, children, ...props }: React.
   return (
     <DropdownPrimitive.SubTrigger className={cn(menuItem, "data-[state=open]:bg-bg-subtle", className)} {...props}>
       {children}
-      <ChevronRight className="ml-auto size-3.5!" />
+      <ChevronRight className="ms-auto size-3.5! rtl:-scale-x-100" />
     </DropdownPrimitive.SubTrigger>
   );
 }
@@ -295,13 +299,17 @@ export function DropdownMenuSubContent({ className, ...props }: React.ComponentP
   );
 }
 
-export const ContextMenu = ContextPrimitive.Root;
+export function ContextMenu(props: React.ComponentProps<typeof ContextPrimitive.Root>) {
+  const direction = useSettings((s) => s.direction);
+  return <ContextPrimitive.Root dir={direction} {...props} />;
+}
 export const ContextMenuTrigger = ContextPrimitive.Trigger;
 export const ContextMenuSub = ContextPrimitive.Sub;
 export function ContextMenuContent({ className, ...props }: React.ComponentPropsWithoutRef<typeof ContextPrimitive.Content>) {
+  const rtl = useSettings((s) => s.direction === "rtl");
   return (
     <ContextPrimitive.Portal>
-      <ContextPrimitive.Content className={cn(menuContent, className)} {...props} />
+      <ContextPrimitive.Content side={rtl ? "left" : "right"} className={cn(menuContent, className)} {...props} />
     </ContextPrimitive.Portal>
   );
 }
@@ -315,7 +323,7 @@ export function ContextMenuSubTrigger({ className, children, ...props }: React.C
   return (
     <ContextPrimitive.SubTrigger className={cn(menuItem, "data-[state=open]:bg-bg-subtle", className)} {...props}>
       {children}
-      <ChevronRight className="ml-auto size-3.5!" />
+      <ChevronRight className="ms-auto size-3.5! rtl:-scale-x-100" />
     </ContextPrimitive.SubTrigger>
   );
 }
@@ -328,9 +336,9 @@ export function ContextMenuSubContent({ className, ...props }: React.ComponentPr
 }
 export function ContextMenuCheckboxItem({ className, children, ...props }: React.ComponentPropsWithoutRef<typeof ContextPrimitive.CheckboxItem>) {
   return (
-    <ContextPrimitive.CheckboxItem className={cn(menuItem, "pr-7", className)} {...props}>
+    <ContextPrimitive.CheckboxItem className={cn(menuItem, "pe-7", className)} {...props}>
       {children}
-      <ContextPrimitive.ItemIndicator className="absolute right-2">
+      <ContextPrimitive.ItemIndicator className="absolute end-2">
         <Check className="size-3.5! text-accent!" />
       </ContextPrimitive.ItemIndicator>
     </ContextPrimitive.CheckboxItem>
@@ -342,11 +350,19 @@ export function ContextMenuCheckboxItem({ className, children, ...props }: React
 export const Popover = PopoverPrimitive.Root;
 export const PopoverTrigger = PopoverPrimitive.Trigger;
 export const PopoverAnchor = PopoverPrimitive.Anchor;
+
+function mirrorSide(side: React.ComponentPropsWithoutRef<typeof PopoverPrimitive.Content>["side"], rtl: boolean) {
+  if (rtl && side === "left") return "right";
+  if (rtl && side === "right") return "left";
+  return side;
+}
+
 /** `container` portals into an open dialog, which a modal dialog needs so its scroll lock doesn't swallow wheel/touch scrolling in the popover. */
-export function PopoverContent({ className, align = "center", sideOffset = 6, container, ...props }: React.ComponentPropsWithoutRef<typeof PopoverPrimitive.Content> & { container?: HTMLElement | null }) {
+export function PopoverContent({ className, align = "center", side, sideOffset = 6, container, ...props }: React.ComponentPropsWithoutRef<typeof PopoverPrimitive.Content> & { container?: HTMLElement | null }) {
+  const direction = useSettings((s) => s.direction);
   return (
     <PopoverPrimitive.Portal container={container ?? undefined}>
-      <PopoverPrimitive.Content align={align} sideOffset={sideOffset} className={cn("z-50 max-h-(--radix-popover-content-available-height) origin-(--radix-popover-content-transform-origin) overflow-y-auto overscroll-contain rounded-lg border border-border bg-surface p-3 shadow-lg focus:outline-none", surfaceMotion, className)} {...props} />
+      <PopoverPrimitive.Content dir={direction} align={align} side={mirrorSide(side, direction === "rtl")} sideOffset={sideOffset} className={cn("z-50 max-h-(--radix-popover-content-available-height) origin-(--radix-popover-content-transform-origin) overflow-y-auto overscroll-contain rounded-lg border border-border bg-surface p-3 shadow-lg focus:outline-none", surfaceMotion, className)} {...props} />
     </PopoverPrimitive.Portal>
   );
 }
@@ -389,13 +405,14 @@ export function ResponsivePopover({ title, trigger, children, open, onOpenChange
 
 export const TooltipProvider = TooltipPrimitive.Provider;
 export function Tooltip({ content, children, side = "bottom", shortcut }: { content: React.ReactNode; children: React.ReactNode; side?: "top" | "bottom" | "left" | "right"; shortcut?: string }) {
+  const direction = useSettings((s) => s.direction);
   return (
     <TooltipPrimitive.Root>
       <TooltipPrimitive.Trigger asChild>{children}</TooltipPrimitive.Trigger>
       <TooltipPrimitive.Portal>
-        <TooltipPrimitive.Content side={side} sideOffset={6} className="z-[60] flex items-center gap-2 rounded-md bg-fg px-2 py-1 text-[12px] font-medium text-bg shadow-md data-[state=delayed-open]:animate-fade-in">
+        <TooltipPrimitive.Content dir={direction} side={mirrorSide(side, direction === "rtl")} sideOffset={6} className="z-[60] flex items-center gap-2 rounded-md bg-fg px-2 py-1 text-[12px] font-medium text-bg shadow-md data-[state=delayed-open]:animate-fade-in">
           {content}
-          {shortcut && <span className="opacity-60">{shortcut}</span>}
+          {shortcut && <span dir="ltr" className="opacity-60">{shortcut}</span>}
         </TooltipPrimitive.Content>
       </TooltipPrimitive.Portal>
     </TooltipPrimitive.Root>

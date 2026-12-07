@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { api, isMobile } from "@/services/api";
 import { migrateReadingWidth, type ReadingWidth } from "@/features/reading/typography";
+import { normalizeLayoutDirection, resolveLayoutDirection, type LayoutDirection, type LayoutDirectionPreference } from "@/lib/layoutDirection";
 import { normalizeUiTextSize, UI_TEXT_SIZE_SCALE, type UiTextSize } from "./uiTextSize";
 
 export type ThemeMode = "system" | "light" | "dark";
@@ -25,6 +26,7 @@ export const DARK_PALETTES: { id: DarkPalette; label: string; bg: string; surfac
 
 export interface Settings {
   "appearance.theme": ThemeMode;
+  "appearance.direction": LayoutDirectionPreference;
   "appearance.accent": Accent;
   "appearance.density": "comfortable" | "compact";
   "appearance.uiFont": "inter" | "system";
@@ -103,6 +105,7 @@ export const DEFAULT_SHORTCUTS: Record<string, string> = {
 
 export const DEFAULT_SETTINGS: Settings = {
   "appearance.theme": "system",
+  "appearance.direction": "auto",
   "appearance.accent": "ember",
   "appearance.density": "comfortable",
   "appearance.uiFont": "inter",
@@ -159,18 +162,42 @@ export const DEFAULT_SETTINGS: Settings = {
 
 interface SettingsState {
   values: Settings;
+  direction: LayoutDirection;
   loaded: boolean;
   load: () => Promise<void>;
   set: <K extends keyof Settings>(key: K, value: Settings[K]) => void;
+  refreshDirection: () => void;
 }
 
+function cachedLayoutDirection(): LayoutDirectionPreference {
+  try {
+    return normalizeLayoutDirection(localStorage.getItem("bookshelf.direction"));
+  } catch {
+    return "auto";
+  }
+}
+
+function browserLayoutDirection(preference: LayoutDirectionPreference): LayoutDirection {
+  return resolveLayoutDirection(preference, typeof navigator === "undefined" ? undefined : navigator.languages?.[0]);
+}
+
+function applyLayoutDirection(preference: LayoutDirectionPreference): LayoutDirection {
+  const direction = browserLayoutDirection(preference);
+  document.documentElement.dir = direction;
+  return direction;
+}
+
+const initialDirection = cachedLayoutDirection();
+
 export const useSettings = create<SettingsState>((set, get) => ({
-  values: DEFAULT_SETTINGS,
+  values: { ...DEFAULT_SETTINGS, "appearance.direction": initialDirection },
+  direction: browserLayoutDirection(initialDirection),
   loaded: false,
   load: async () => {
     try {
       const { "reading.margins": oldMargins, ...stored } = await api.getSettings();
       const values = { ...DEFAULT_SETTINGS, ...(stored as Partial<Settings>) };
+      values["appearance.direction"] = normalizeLayoutDirection(stored["appearance.direction"]);
       values["appearance.textSize"] = normalizeUiTextSize(stored["appearance.textSize"]);
       const width = migrateReadingWidth(stored["reading.width"], oldMargins);
       values["reading.width"] = width ?? DEFAULT_SETTINGS["reading.width"];
@@ -179,18 +206,18 @@ export const useSettings = create<SettingsState>((set, get) => ({
       }
       values.shortcuts = { ...DEFAULT_SHORTCUTS, ...(values.shortcuts ?? {}) };
       values["dashboard.sections"] = { ...DEFAULT_SETTINGS["dashboard.sections"], ...(values["dashboard.sections"] ?? {}) };
-      set({ values, loaded: true });
+      set({ values, direction: applyAppearance(values), loaded: true });
     } catch {
-      set({ loaded: true });
+      set({ direction: applyAppearance(get().values), loaded: true });
     }
-    applyAppearance(get().values);
   },
   set: (key, value) => {
     const values = { ...get().values, [key]: value };
-    set({ values });
-    if (key.startsWith("appearance.")) applyAppearance(values);
+    const direction = key.startsWith("appearance.") ? applyAppearance(values) : get().direction;
+    set({ values, direction });
     api.setSetting(key, value).catch(() => {});
   },
+  refreshDirection: () => set({ direction: applyLayoutDirection(get().values["appearance.direction"]) }),
 }));
 
 export function useSetting<K extends keyof Settings>(key: K): Settings[K] {
@@ -201,6 +228,7 @@ let mediaListener: ((e: MediaQueryListEvent) => void) | null = null;
 
 export function applyAppearance(v: Settings) {
   const root = document.documentElement;
+  const direction = applyLayoutDirection(v["appearance.direction"]);
   const mq = window.matchMedia("(prefers-color-scheme: dark)");
   const apply = () => {
     const dark = v["appearance.theme"] === "dark" || (v["appearance.theme"] === "system" && mq.matches);
@@ -216,12 +244,14 @@ export function applyAppearance(v: Settings) {
   root.style.setProperty("--font-sans", v["appearance.uiFont"] === "system" ? "system-ui, 'Segoe UI', sans-serif" : "");
   root.style.setProperty("--ui-text-scale", String(UI_TEXT_SIZE_SCALE[v["appearance.textSize"]]));
   try {
+    localStorage.setItem("bookshelf.direction", v["appearance.direction"]);
     localStorage.setItem("bookshelf.theme", v["appearance.theme"]);
     localStorage.setItem("bookshelf.accent", v["appearance.accent"]);
     localStorage.setItem("bookshelf.palettes", JSON.stringify([v["appearance.lightPalette"], v["appearance.darkPalette"]]));
   } catch {
     /* storage unavailable */
   }
+  return direction;
 }
 
 export function isDarkActive() {

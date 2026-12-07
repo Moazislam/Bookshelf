@@ -58,7 +58,7 @@ export function AddBooksButton() {
       tabIndex={hidden ? -1 : undefined}
       aria-hidden={hidden || undefined}
       className={cn(
-        "fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom,0px))] right-[max(1rem,env(safe-area-inset-right,0px))] z-20 h-12 rounded-full px-4 shadow-lg motion-safe:transition-[translate,opacity] md:hidden",
+        "fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom,0px))] end-[max(1rem,var(--safe-area-inset-end))] z-20 h-12 rounded-full px-4 shadow-lg motion-safe:transition-[translate,opacity] md:hidden",
         hidden && "pointer-events-none translate-y-2 opacity-0",
       )}
       onClick={() => void pickAndImportFiles()}

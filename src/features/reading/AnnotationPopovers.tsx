@@ -356,6 +356,7 @@ export function HighlightPopover({ onAddNote }: { onAddNote: (highlightId: strin
         </div>
       </div>
       <Textarea
+        dir="auto"
         value={comment}
         onChange={(e) => setComment(e.target.value)}
         onBlur={() => comment !== (h.comment ?? "") && update(undefined, comment)}
@@ -370,7 +371,7 @@ export function HighlightPopover({ onAddNote }: { onAddNote: (highlightId: strin
         className="mt-2.5 min-h-16 text-[13px]"
         autoFocus={!phone && !h.comment}
       />
-      <p className="mt-1.5 text-[11px] text-subtle">Saved automatically<span className="hidden md:inline"> · Ctrl+Enter to close</span></p>
+      <p className="mt-1.5 text-[11px] text-subtle">Saved automatically<span className="hidden md:inline"> · <bdi dir="ltr">Ctrl+Enter</bdi> to close</span></p>
     </>
   );
   if (phone) return <Sheet open title="Highlight" onOpenChange={(open) => !open && dismiss()}>{controls}</Sheet>;

@@ -191,7 +191,7 @@ function SlideReader({ deck, initial, hasCover }: { deck: PptxDeck; initial: str
   // inside the animated surface, since a transformed ancestor would re-anchor it.
   return (
     <div ref={presentationRef} data-reader-presentation={presenting ? "" : undefined} className={cn("flex h-full flex-col bg-bg-subtle", presenting && "fixed inset-0 z-[80] bg-black text-white")}>
-      <div ref={viewport} onScroll={onScroll} className={cn("min-h-0 flex-1", scroll ? "reader-scroll overflow-y-auto" : "overflow-hidden")}>
+      <div ref={viewport} dir="ltr" onScroll={onScroll} className={cn("min-h-0 flex-1", scroll ? "reader-scroll overflow-y-auto" : "overflow-hidden")}>
         {scroll ? (
           <div
             className="relative"
@@ -209,15 +209,15 @@ function SlideReader({ deck, initial, hasCover }: { deck: PptxDeck; initial: str
           </div>
         )}
       </div>
-      <div className={cn("flex shrink-0 flex-wrap items-start gap-2 px-3 py-2", presenting && "absolute inset-x-0 bottom-0 flex-row-reverse pb-[max(0.5rem,env(safe-area-inset-bottom,0px))] pl-[max(0.75rem,env(safe-area-inset-left,0px))] pr-[max(0.75rem,env(safe-area-inset-right,0px))]")}>
+      <div className={cn("flex shrink-0 flex-wrap items-start gap-2 px-3 py-2", presenting && "absolute inset-x-0 bottom-0 flex-row-reverse pb-[max(0.5rem,env(safe-area-inset-bottom,0px))] ps-[max(0.75rem,var(--safe-area-inset-start))] pe-[max(0.75rem,var(--safe-area-inset-end))]")}>
         {presenting ? (
           <Button size="sm" onClick={leavePresentation}>Exit presentation</Button>
         ) : (
           <>
             {!scroll && (
               <div className="flex gap-1 md:hidden">
-                <Button size="icon-sm" variant="ghost" disabled={page === 1} aria-label="Previous slide" onClick={() => goTo(page - 1)}><ChevronLeft /></Button>
-                <Button size="icon-sm" variant="ghost" disabled={page === deck.total} aria-label="Next slide" onClick={() => goTo(page + 1)}><ChevronRight /></Button>
+                <Button size="icon-sm" variant="ghost" disabled={page === 1} aria-label="Previous slide" onClick={() => goTo(page - 1)}><ChevronLeft className="rtl:-scale-x-100" /></Button>
+                <Button size="icon-sm" variant="ghost" disabled={page === deck.total} aria-label="Next slide" onClick={() => goTo(page + 1)}><ChevronRight className="rtl:-scale-x-100" /></Button>
               </div>
             )}
             <Button size="sm" onClick={() => void startPresentation()}><Presentation /> Present</Button>

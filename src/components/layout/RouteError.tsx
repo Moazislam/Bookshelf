@@ -14,7 +14,7 @@ export function RouteError() {
         </div>
         <h1 className="font-serif text-xl font-medium">Something went wrong on this screen</h1>
         <p className="mt-2 text-[13px] text-muted">Your library, highlights and notes are safe. You can go back or reload the window.</p>
-        {error?.message && <pre className="selectable mt-4 max-h-32 overflow-auto rounded-md bg-bg-subtle p-3 text-left text-[12px] text-muted">{error.message}</pre>}
+        {error?.message && <pre dir="ltr" className="selectable mt-4 max-h-32 overflow-auto rounded-md bg-bg-subtle p-3 text-start text-[12px] text-muted">{error.message}</pre>}
         <div className="mt-5 flex justify-center gap-2">
           <Button onClick={() => navigate("/")}>Go to dashboard</Button>
           <Button variant="primary" onClick={() => window.location.reload()}>Reload</Button>

@@ -520,7 +520,7 @@ export function DocxEngine({ doc, initial }: { doc: BookDocument; initial: strin
   return (
     <div className="relative h-full" style={{ background: bg, color: fg }}>
       {!view && <div className="absolute inset-0 z-10" style={{ background: bg }}><EngineLoading /></div>}
-      <div ref={scrollRef} data-docx-scroll="" className="h-full overflow-auto px-3 py-5">
+      <div ref={scrollRef} dir="ltr" data-docx-scroll="" className="h-full overflow-auto px-3 py-5">
         <div ref={hostRef}>
           {/* No allow-scripts: the parent reaches the document, but its CSS cannot style the app. */}
           <iframe ref={frameRef} sandbox="allow-same-origin" title={doc.title} className="block h-px w-full border-0" />

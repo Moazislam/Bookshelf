@@ -83,7 +83,7 @@ export function StatisticsPage() {
       <div className="mt-4 grid gap-4 lg:grid-cols-3">
         <Card title={`Reading activity · ${formatDuration(periodSeconds)} over ${activeDays} active day${activeDays === 1 ? "" : "s"} · ${periodPages} pages`} className="lg:col-span-2">
           <div className="h-[240px]">
-            <ResponsiveContainer width="100%" height="100%">
+            <ResponsiveContainer dir="ltr" width="100%" height="100%">
               <AreaChart data={activity} margin={{ left: -18, right: 4, top: 4 }}>
                 <defs>
                   <linearGradient id="g" x1="0" y1="0" x2="0" y2="1">
@@ -115,7 +115,7 @@ export function StatisticsPage() {
         </Card>
         <Card title="Documents added per month">
           <div className="h-[200px]">
-            <ResponsiveContainer width="100%" height="100%">
+            <ResponsiveContainer dir="ltr" width="100%" height="100%">
               <BarChart data={months} margin={{ left: -24, right: 4 }}>
                 <CartesianGrid vertical={false} stroke="var(--border)" strokeDasharray="3 3" />
                 <XAxis dataKey="label" tick={axis} axisLine={false} tickLine={false} />
@@ -129,7 +129,7 @@ export function StatisticsPage() {
         <Card title="Library by format">
           <div className="flex h-[200px] items-center gap-4">
             {/* Percent radii follow the measured chart size, so a narrow card shrinks the donut instead of clipping it. */}
-            <ResponsiveContainer width="55%" height="100%" minWidth={0}>
+            <ResponsiveContainer dir="ltr" width="55%" height="100%" minWidth={0}>
               <PieChart margin={{ top: 4, right: 4, bottom: 4, left: 4 }}>
                 <Pie data={data.byFormat} dataKey="count" nameKey="key" innerRadius="62%" outerRadius="100%" paddingAngle={2} stroke="var(--surface)">
                   {data.byFormat.map((_, i) => <Cell key={i} fill={PALETTE[i % PALETTE.length]} />)}
@@ -152,7 +152,7 @@ export function StatisticsPage() {
         <Card title="Reading time by collection">
           {data.byCollection.some((b) => b.seconds > 0) ? (
             <div className="h-[200px]">
-              <ResponsiveContainer width="100%" height="100%">
+              <ResponsiveContainer dir="ltr" width="100%" height="100%">
                 <BarChart data={data.byCollection.filter((b) => b.seconds > 0).map((b) => ({ ...b, minutes: Math.round(b.seconds / 60) }))} layout="vertical" margin={{ left: 8, right: 8 }}>
                   <XAxis type="number" hide />
                   <YAxis type="category" dataKey="key" tick={axis} axisLine={false} tickLine={false} width={96} />
