@@ -4,7 +4,6 @@ use crate::downloads::ModelFile;
 #[serde(rename_all = "camelCase")]
 pub enum PackKind {
     Translation,
-    #[allow(dead_code)] // no dictionary packs are pinned until they are published
     Dictionary,
 }
 
@@ -34,6 +33,22 @@ macro_rules! cdn {
             sha256: $sha256,
             size: $size,
             gzip: false,
+        }
+    };
+}
+
+// The dictionary packs, built by .github/workflows/dictpacks.yml from a Wiktionary extract and
+// published as the dict-v1 release. Each is gzipped; the hash and size are of the .gz file.
+#[cfg(test)]
+const RELEASE: &str = "https://github.com/Moazislam/Bookshelf/releases/download/dict-v1/";
+macro_rules! release {
+    ($name:literal, $asset:literal, $sha256:literal, $size:literal) => {
+        ModelFile {
+            id: $name,
+            url: concat!("https://github.com/Moazislam/Bookshelf/releases/download/dict-v1/", $asset),
+            sha256: $sha256,
+            size: $size,
+            gzip: true,
         }
     };
 }
@@ -84,12 +99,30 @@ pub static PACKS: &[LanguagePack] = &[
             cdn!("vocab.aren.spm", "2dc6ab68-1f3e-4149-9c7c-d3dc1e6f70c3.spm", "51b4ee3f828d10015464523d0b4f5a6c086b0b2a9bde716a581001cf6c260366", 860_035),
         ],
     },
-    // TODO(release): add the four dictionary packs once CI has built and published them. Each is a
-    // `LanguagePack { id: "dict-en" | "dict-de" | "dict-fr" | "dict-ar", kind: PackKind::Dictionary,
-    // label: "English dictionary" etc., files: &[ModelFile { id: "dict-<lang>-v1.sqlite", url,
-    // sha256 and size of the .sqlite.gz, gzip: true }] }`, with the values from the build's
-    // manifest.json (`compressed_sha256`, `compressed_bytes`). Also relax `manifest_is_consistent`
-    // below, which expects uncompressed Mozilla CDN files.
+    LanguagePack {
+        id: "dict-en",
+        kind: PackKind::Dictionary,
+        label: "English dictionary",
+        files: &[release!("dict-en-v1.sqlite", "dict-en-v1.sqlite.gz", "ae5fb4457439c0b57cada72200fa7f07126b0f94acef39435c9885f7c7fb3b8d", 34_011_769)],
+    },
+    LanguagePack {
+        id: "dict-de",
+        kind: PackKind::Dictionary,
+        label: "German dictionary",
+        files: &[release!("dict-de-v1.sqlite", "dict-de-v1.sqlite.gz", "8f0197021f23c1a705b9b7442b1c54cddae332f8f1660cdb488378e7c4ab6718", 9_248_634)],
+    },
+    LanguagePack {
+        id: "dict-fr",
+        kind: PackKind::Dictionary,
+        label: "French dictionary",
+        files: &[release!("dict-fr-v1.sqlite", "dict-fr-v1.sqlite.gz", "638c00c6c939b1df35f1e79e2b1b1eb28188cfa2a0fd5ddc60c1a41eb665dc58", 6_887_787)],
+    },
+    LanguagePack {
+        id: "dict-ar",
+        kind: PackKind::Dictionary,
+        label: "Arabic dictionary",
+        files: &[release!("dict-ar-v1.sqlite", "dict-ar-v1.sqlite.gz", "bf188b48a93c6b85b730ead7ddd21acc59c93ad39aefe710135be1aa9ea7a3a4", 10_465_933)],
+    },
 ];
 
 pub fn pack(id: &str) -> Option<&'static LanguagePack> {
@@ -109,7 +142,10 @@ mod tests {
             let mut files = HashSet::new();
             for file in pack.files {
                 assert!(files.insert(file.id), "duplicate file {}", file.id);
-                assert!(!file.gzip && file.url.starts_with(CDN));
+                match pack.kind {
+                    PackKind::Translation => assert!(!file.gzip && file.url.starts_with(CDN)),
+                    PackKind::Dictionary => assert!(file.gzip && file.url.starts_with(RELEASE)),
+                }
                 assert!(file.size > 0);
                 assert_eq!(file.sha256.len(), 64);
                 assert!(file.sha256.bytes().all(|byte| byte.is_ascii_hexdigit()));
