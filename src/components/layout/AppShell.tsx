@@ -13,8 +13,9 @@ import { useBookReturn } from "@/components/library/DocumentCover";
 import { useShortcut } from "@/hooks";
 import { BackPriority, useBackHandler } from "@/hooks/useBackHandler";
 import { useUI } from "@/stores/ui";
+import { useLibrary } from "@/stores/library";
 import { useSettings } from "@/stores/settings";
-import { importPaths, pickAndImportFiles } from "@/features/documents/importer";
+import { importPaths, pickAndImportFiles, SUPPORTED_FORMATS_TEXT } from "@/features/documents/importer";
 import { isMobile, isTauri } from "@/services/api";
 import { cn } from "@/utils";
 
@@ -45,7 +46,7 @@ export function GlobalShortcuts() {
   const toggleSidebar = useUI((s) => s.toggleSidebar);
   const settings = useSettings();
   useShortcut("search", () => setSearchOpen(true), { allowInInputs: true });
-  useShortcut("import", () => void pickAndImportFiles());
+  useShortcut("import", () => void pickAndImportFiles(), { allowInInputs: "never" });
   useShortcut("toggleSidebar", toggleSidebar);
   useShortcut("toggleTheme", () => {
     const dark = document.documentElement.classList.contains("dark");
@@ -60,7 +61,8 @@ export function AppShell() {
   const location = useLocation();
   const returnedBook = useBookReturn();
   const phone = usePhoneLayout();
-  const fab = phone && (location.pathname === "/" || location.pathname === "/library");
+  const firstRun = useLibrary((s) => s.loaded && !s.loadFailed && s.documents.length === 0);
+  const fab = phone && (location.pathname === "/library" || (location.pathname === "/" && !firstRun));
   const navOpen = useUI((s) => s.mobileNavOpen);
   const setNavOpen = useUI((s) => s.setMobileNavOpen);
   useBackHandler(phone && navOpen, () => setNavOpen(false), BackPriority.drawer);
@@ -116,7 +118,7 @@ export function AppShell() {
               <Upload className="size-5" />
             </div>
             <p className="font-serif text-lg font-medium">Drop to add to your library</p>
-            <p className="text-[13px] text-muted">PDF, EPUB, CBZ, Word, PowerPoint, TXT and Markdown. Drop files or whole folders.</p>
+            <p className="text-[13px] text-muted">{SUPPORTED_FORMATS_TEXT} Drop files or whole folders.</p>
           </div>
         </div>
       )}

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { NavLink } from "react-router-dom";
-import { BookOpen, Highlighter, LayoutDashboard, Library, Menu, Plus } from "lucide-react";
+import { Folders, Highlighter, LayoutDashboard, Library, Menu, Plus } from "lucide-react";
 import { Button } from "@/components/ui";
 import { pickAndImportFiles } from "@/features/documents/importer";
 import { useUI } from "@/stores/ui";
@@ -9,7 +9,7 @@ import { cn } from "@/utils";
 const TABS = [
   { to: "/", label: "Home", icon: LayoutDashboard, end: true },
   { to: "/library", label: "Library", icon: Library, tour: "nav-library" },
-  { to: "/reading", label: "Reading", icon: BookOpen },
+  { to: "/collections", label: "Collections", icon: Folders },
   { to: "/notes", label: "Notes", icon: Highlighter, tour: "nav-notes" },
 ];
 

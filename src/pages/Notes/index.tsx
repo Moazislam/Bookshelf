@@ -13,6 +13,7 @@ import { HIGHLIGHT_COLORS, isCustomColor, swatchOf } from "@/features/reading/st
 import { cn, formatDate, relativeTime } from "@/utils";
 import type { Highlight, HighlightColor, Note } from "@/types";
 import { highlightsToMarkdown, notesToMarkdown } from "@/features/annotations/export";
+import { flushUndoRemovals, queueUndoRemoval, waitForUndoRemovals } from "@/features/undoRemoval";
 
 async function exportMarkdown(defaultName: string, contents: string) {
   const path = await save({ title: "Export as Markdown", defaultPath: defaultName, filters: [{ name: "Markdown", extensions: ["md"] }] });
@@ -25,12 +26,43 @@ async function exportMarkdown(defaultName: string, contents: string) {
   }
 }
 
+function useAnnotationList<T extends { id: string }>(list: () => Promise<T[]>, remove: (id: string) => Promise<void>, name: "Note" | "Highlight", refresh: () => Promise<void>) {
+  const { data, loading, setData } = useAsync(async () => {
+    // A workspace can reopen while a removal from its previous visit is still writing.
+    await waitForUndoRemovals();
+    return list();
+  }, []);
+  const [hidden, setHidden] = useState<Set<string>>(() => new Set());
+  const visible = useMemo(() => data?.filter((item) => !hidden.has(item.id)) ?? null, [data, hidden]);
+  const removeItem = (id: string) => {
+    if (hidden.has(id)) return;
+    setHidden((items) => new Set(items).add(id));
+    const restore = () => setHidden((items) => {
+      const next = new Set(items);
+      next.delete(id);
+      return next;
+    });
+    queueUndoRemoval({
+      message: `${name} deleted`,
+      failureMessage: `Could not delete ${name.toLowerCase()}`,
+      restore,
+      commit: async () => {
+        await remove(id);
+        setData((items) => (items ?? []).filter((item) => item.id !== id));
+        restore();
+        void refresh().catch((e) => console.warn(`Could not refresh after deleting ${name.toLowerCase()}`, e));
+      },
+    });
+  };
+  return { data: visible, loading, setData, removeItem };
+}
+
 function NotesWorkspace() {
   const [params, setParams] = useSearchParams();
   const tags = useLibrary((s) => s.tags);
   const documents = useLibrary((s) => s.documents);
   const refreshTags = useLibrary((s) => s.refreshTags);
-  const { data: notes, setData, loading, reload } = useAsync(() => api.listNotes(), []);
+  const { data: notes, setData, loading, removeItem } = useAnnotationList(api.listNotes, api.deleteNote, "Note", refreshTags);
   const [q, setQ] = useState("");
   const [tagFilter, setTagFilter] = useState("");
   const selectedId = params.get("note");
@@ -39,7 +71,7 @@ function NotesWorkspace() {
   const create = async () => {
     try {
       const n = await api.createNote({ title: "", body: "" });
-      setData([n, ...(notes ?? [])]);
+      setData((items) => [n, ...(items ?? [])]);
       setParams({ note: n.id });
     } catch (e) {
       toast.error("Could not create note", { description: errorMessage(e) });
@@ -56,7 +88,7 @@ function NotesWorkspace() {
     return (notes ?? []).filter((n) => (!tagFilter || n.tagIds.includes(tagFilter)) && (!ql || `${n.title} ${n.body} ${n.documentTitle ?? ""}`.toLowerCase().includes(ql)));
   }, [notes, q, tagFilter]);
 
-  const replace = (n: Note) => setData((notes ?? []).map((x) => (x.id === n.id ? n : x)));
+  const replace = (n: Note) => setData((items) => (items ?? []).map((x) => (x.id === n.id ? n : x)));
 
   return (
     <div className="grid min-h-0 flex-1 grid-cols-[320px_1fr] max-md:grid-cols-1">
@@ -142,14 +174,8 @@ function NotesWorkspace() {
                     variant="ghost"
                     size="icon-sm"
                     aria-label="Delete note"
-                    className="hover:text-danger"
-                    onClick={async () => {
-                      if (!window.confirm(`Delete “${selected.title || "Untitled note"}”? This cannot be undone.`)) return;
-                      await api.deleteNote(selected.id);
-                      setParams({});
-                      reload();
-                      void refreshTags();
-                    }}
+                    className="hover:text-danger max-md:min-h-11 max-md:min-w-11"
+                    onClick={() => removeItem(selected.id)}
                   >
                     <Trash />
                   </Button>
@@ -182,7 +208,8 @@ function NotesWorkspace() {
 function HighlightsWorkspace() {
   const navigate = useNavigate();
   const documents = useLibrary((s) => s.documents);
-  const { data, loading } = useAsync(() => api.listHighlights(), []);
+  const refreshDocuments = useLibrary((s) => s.refreshDocuments);
+  const { data, loading, removeItem } = useAnnotationList(api.listHighlights, api.deleteHighlight, "Highlight", refreshDocuments);
   const [q, setQ] = useState("");
   const [color, setColor] = useState<HighlightColor | "">("");
   const [docId, setDocId] = useState("");
@@ -239,14 +266,19 @@ function HighlightsWorkspace() {
               </button>
               <div className="space-y-2">
                 {items.map((h) => (
-                  <button key={h.id} onClick={() => navigate(`/read/${h.documentId}?hl=${h.id}`)} className="flex w-full gap-3 rounded-lg border border-border bg-surface p-3.5 text-left shadow-sm transition-colors hover:border-border-strong">
-                    <span className="w-1 shrink-0 rounded-full" style={{ background: swatchOf(h.color) }} />
-                    <span className="min-w-0 flex-1">
-                      <span className="block font-reading text-[14px] leading-relaxed">{h.text}</span>
-                      {h.comment && <span className="mt-2 flex items-start gap-1.5 text-[13px] text-muted"><MessageSquare className="mt-0.5 size-3.5 shrink-0" />{h.comment}</span>}
-                      <span className="mt-1.5 block text-[11px] text-subtle">{[h.label, formatDate(h.createdAt)].filter(Boolean).join(" · ")}</span>
-                    </span>
-                  </button>
+                  <div key={h.id} className="flex items-start rounded-lg border border-border bg-surface shadow-sm transition-colors hover:border-border-strong">
+                    <button onClick={() => navigate(`/read/${h.documentId}?hl=${h.id}`)} className="flex min-w-0 flex-1 gap-3 rounded-lg p-3.5 text-left max-md:min-h-11">
+                      <span className="w-1 shrink-0 rounded-full" style={{ background: swatchOf(h.color) }} />
+                      <span className="min-w-0 flex-1">
+                        <span className="block font-reading text-[14px] leading-relaxed">{h.text}</span>
+                        {h.comment && <span className="mt-2 flex items-start gap-1.5 text-[13px] text-muted"><MessageSquare className="mt-0.5 size-3.5 shrink-0" />{h.comment}</span>}
+                        <span className="mt-1.5 block text-[11px] text-subtle">{[h.label, formatDate(h.createdAt)].filter(Boolean).join(" · ")}</span>
+                      </span>
+                    </button>
+                    <Tooltip content="Delete highlight">
+                      <Button variant="ghost" size="icon-sm" aria-label="Delete highlight" className="mr-2 mt-2 hover:text-danger max-md:min-h-11 max-md:min-w-11" onClick={() => removeItem(h.id)}><Trash /></Button>
+                    </Tooltip>
+                  </div>
                 ))}
               </div>
             </section>
@@ -261,6 +293,7 @@ export function NotesPage() {
   const [params, setParams] = useSearchParams();
   const view = params.get("view") === "highlights" ? "highlights" : "notes";
   useBreadcrumbs([{ label: "Notes & Highlights" }]);
+  useEffect(() => () => { void flushUndoRemovals(); }, [view]);
   return (
     <div className="flex h-full flex-col">
       <div className="flex items-end justify-between gap-3 px-4 md:px-8 pb-4 pt-7 max-md:flex-col max-md:items-start">

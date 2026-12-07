@@ -239,6 +239,7 @@ export const api = {
   searchInDocument: (documentId: string, query: string) => call<ContentHit[]>("search_in_document", { documentId, query }),
   getStats: (days = 30) => call<Stats>("get_stats", { days }),
   readingHistory: (limit = 300, before?: number) => call<HistoryEntry[]>("reading_history", { limit, before: before ?? null }),
+  getResumeDetails: (documentId: string) => call<{ section: string | null; activeSeconds: number; pagesRead: number }>("get_resume_details", { documentId }),
 
   // Android in-app updates (Kotlin bookshelf-android plugin)
   androidAppInfo: () => androidCall<AndroidAppInfo>("appInfo"),

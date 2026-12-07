@@ -1,5 +1,6 @@
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { ChevronRight, CircleCheck, CircleExclamationPoint, FolderPlus, LoaderCircle, Monitor, Moon, PanelLeft, Plus, Search, Sun, Upload } from "lucide-react";
+import { Activity, ChevronRight, CircleCheck, CircleExclamationPoint, FolderPlus, LoaderCircle, Monitor, Moon, PanelLeft, Plus, Search, Sun, Upload } from "lucide-react";
 import { useUI } from "@/stores/ui";
 import { useSettings, type ThemeMode } from "@/stores/settings";
 import {
@@ -18,49 +19,92 @@ import { pickAndImportFiles, pickAndImportFolder } from "@/features/documents/im
 import { cn, relativeTime } from "@/utils";
 import { isMobile } from "@/services/api";
 import { EyeComfortToggle } from "./EyeComfort";
+import { overallTaskProgress } from "./taskProgress";
 import { WindowControls, dragRegion, ownTitleBar } from "./WindowControls";
+
+const COMPLETION_MS = 2000;
+
+function TaskProgressRing({ progress }: { progress: number | null }) {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 20 20"
+      fill="none"
+      strokeWidth="2"
+      className={cn("-rotate-90 text-accent", progress === null && "motion-safe:animate-spin")}
+    >
+      <circle cx="10" cy="10" r="8" stroke="currentColor" className="opacity-25" />
+      <circle
+        cx="10"
+        cy="10"
+        r="8"
+        pathLength="1"
+        stroke="currentColor"
+        strokeDasharray="1"
+        strokeDashoffset={1 - (progress ?? 0.25)}
+        className="motion-safe:transition-[stroke-dashoffset] motion-safe:duration-300"
+      />
+    </svg>
+  );
+}
 
 function TaskIndicator() {
   const tasks = Object.values(useUI((s) => s.tasks)).sort((a, b) => b.updatedAt - a.updatedAt);
   const removeTask = useUI((s) => s.removeTask);
-  const running = tasks.filter((t) => t.status === "running");
-  const errors = tasks.filter((t) => t.status === "error");
+  const running = tasks.some((t) => t.status === "running");
+  const hasErrors = tasks.some((t) => t.status === "error");
+  const completedAt = tasks.find((t) => t.status === "done")?.updatedAt;
+  const [expiredThrough, setExpiredThrough] = useState(() => Date.now() - COMPLETION_MS);
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (completedAt === undefined) return;
+    const timeout = setTimeout(() => setExpiredThrough(completedAt), Math.max(0, completedAt + COMPLETION_MS - Date.now()));
+    return () => clearTimeout(timeout);
+  }, [completedAt]);
+
+  const showCompletion = completedAt !== undefined && completedAt > expiredThrough;
+  // Keep the current popover or sheet available until the user closes it.
+  if (!open && !running && !hasErrors && !showCompletion) return null;
+  const progress = overallTaskProgress(tasks);
+  const label = running
+    ? progress === null ? "Background tasks in progress" : `Background tasks, ${Math.round(progress * 100)}% complete`
+    : hasErrors ? "Background task errors" : showCompletion ? "Background tasks complete" : "Background tasks";
+
   return (
-    <ResponsivePopover title="Activity" align="end" className="w-80 p-0" trigger={(
-        <Button variant="ghost" size="icon" aria-label="Background tasks" className="relative">
-          {running.length ? (
-            <LoaderCircle className="animate-spin text-accent" />
-          ) : errors.length ? (
-            <CircleExclamationPoint className="text-danger" />
-          ) : (
-            <CircleCheck />
-          )}
-          {running.length > 0 && <span className="absolute right-1 top-1 size-1.5 rounded-full bg-accent" />}
-        </Button>
-      )}>
-        <div className="hidden border-b border-border px-3.5 py-2.5 text-[12px] font-medium text-subtle md:block">Activity</div>
-        {tasks.length === 0 ? (
-          <p className="px-3.5 py-6 text-center text-[13px] text-muted">No background tasks. Imports and indexing show up here.</p>
+    <ResponsivePopover title="Activity" align="end" className="w-80 p-0" open={open} onOpenChange={setOpen} trigger={(
+      <Button variant="ghost" size="icon" aria-label={label}>
+        {running ? (
+          <TaskProgressRing progress={progress} />
+        ) : hasErrors ? (
+          <CircleExclamationPoint className="text-danger" />
+        ) : showCompletion ? (
+          <CircleCheck className="text-success" />
         ) : (
-          <ul className="max-h-80 divide-y divide-border overflow-y-auto">
-            {tasks.map((t) => (
-              <li key={t.id} className="px-3.5 py-2.5">
-                <div className="flex items-center gap-2">
-                  {t.status === "running" ? <LoaderCircle className="size-3.5 animate-spin text-accent" /> : t.status === "error" ? <CircleExclamationPoint className="size-3.5 text-danger" /> : <CircleCheck className="size-3.5 text-success" />}
-                  <span className="truncate text-[13px] font-medium">{t.label}</span>
-                  {t.status !== "running" && (
-                    <button className="ml-auto text-[11px] text-subtle hover:text-fg max-md:min-h-11 max-md:px-2 max-md:active:bg-bg-subtle" onClick={() => removeTask(t.id)}>
-                      Dismiss
-                    </button>
-                  )}
-                </div>
-                {t.detail && <p className="mt-0.5 truncate pl-5.5 text-[12px] text-muted">{t.detail}</p>}
-                {t.status === "running" && t.progress !== null && <Progress value={t.progress} className="mt-2 ml-5.5 w-auto" />}
-                {t.status !== "running" && <p className="pl-5.5 text-[11px] text-subtle">{relativeTime(t.updatedAt)}</p>}
-              </li>
-            ))}
-          </ul>
+          <Activity />
         )}
+      </Button>
+    )}>
+      <div className="hidden border-b border-border px-3.5 py-2.5 text-[12px] font-medium text-subtle md:block">Activity</div>
+      {!tasks.length ? (
+        <p className="px-3.5 py-6 text-center text-[13px] text-muted">No background tasks.</p>
+      ) : <ul className="max-h-80 divide-y divide-border overflow-y-auto">
+        {tasks.map((t) => (
+          <li key={t.id} className="px-3.5 py-2.5">
+            <div className="flex items-center gap-2">
+              {t.status === "running" ? <LoaderCircle className="size-3.5 text-accent motion-safe:animate-spin" /> : t.status === "error" ? <CircleExclamationPoint className="size-3.5 text-danger" /> : <CircleCheck className="size-3.5 text-success" />}
+              <span className="truncate text-[13px] font-medium">{t.label}</span>
+              {t.status !== "running" && (
+                <button className="ml-auto text-[11px] text-subtle hover:text-fg max-md:min-h-11 max-md:px-2 max-md:active:bg-bg-subtle" onClick={() => removeTask(t.id)}>
+                  Dismiss
+                </button>
+              )}
+            </div>
+            {t.detail && <p className="mt-0.5 truncate pl-5.5 text-[12px] text-muted">{t.detail}</p>}
+            {t.status === "running" && t.progress !== null && <Progress value={t.progress} className="mt-2 ml-5.5 w-auto" />}
+            {t.status !== "running" && <p className="pl-5.5 text-[11px] text-subtle">{relativeTime(t.updatedAt)}</p>}
+          </li>
+        ))}
+      </ul>}
     </ResponsivePopover>
   );
 }
@@ -137,9 +181,9 @@ export function TopBar() {
       <div className="flex shrink-0 items-center gap-0.5">
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="icon" aria-label="Quick add">
+            <IconButton label="Add books" shortcut="Ctrl+O">
               <Plus />
-            </Button>
+            </IconButton>
           </DropdownMenuTrigger>
           <DropdownMenuContent className="w-52">
             <DropdownMenuItem onSelect={() => pickAndImportFiles()}>

@@ -911,3 +911,61 @@ fn shorter_ocr_rerun_prunes_later_pages_and_clears_progress_only_on_completion()
         assert!(get_ocr_lines_inner(&conn, "d1", Some(n)).unwrap().is_empty());
     }
 }
+
+#[test]
+fn daily_stats_include_recorded_completions_and_highlight_creation_dates() {
+    let mut conn = version_two_db();
+    seed_doc(&conn, "legacy");
+    conn.execute("UPDATE documents SET status = 'completed' WHERE id = 'legacy'", []).unwrap();
+    crate::database::migrations::run(&mut conn).unwrap();
+    seed_doc(&conn, "d1");
+    conn.execute_batch(
+        "UPDATE documents SET status = 'completed' WHERE id = 'd1';
+         UPDATE documents SET status = 'completed', favorite = 1 WHERE id = 'd1';
+         UPDATE documents SET status = 'reading' WHERE id = 'd1';
+         UPDATE documents SET status = 'completed' WHERE id = 'd1';",
+    ).unwrap();
+    let completion_count: i64 = conn.query_row("SELECT count(*) FROM document_completions", [], |r| r.get(0)).unwrap();
+    assert_eq!(completion_count, 2, "only transitions into completed are dated");
+    assert_eq!(crate::commands::stats::totals(&conn).completed, 2, "the lifetime tile still counts legacy completions");
+
+    // Give the events stable local dates so their day buckets can be checked
+    // regardless of the time of day or the machine's time zone.
+    conn.execute_batch(
+        "UPDATE document_completions
+         SET completed_at = unixepoch(date('now', 'localtime', CASE id WHEN 1 THEN '-8 days' ELSE '-1 day' END) || ' 12:00', 'utc') * 1000;
+         INSERT INTO highlights (id, document_id, locator, anchor, text, created_at, updated_at)
+         VALUES ('old', 'd1', '1', '{}', 'old highlight',
+                 unixepoch(date('now', 'localtime', '-8 days') || ' 12:00', 'utc') * 1000,
+                 unixepoch('now') * 1000),
+                ('recent', 'd1', '2', '{}', 'new highlight',
+                 unixepoch(date('now', 'localtime', '-1 day') || ' 12:00', 'utc') * 1000,
+                 unixepoch('now') * 1000);",
+    ).unwrap();
+    let days = crate::commands::stats::activity(&conn, 14).unwrap();
+    assert_eq!(days.len(), 14);
+    for (index, day) in days.iter().enumerate() {
+        let expected = i64::from(index == 5 || index == 12);
+        assert_eq!((day.completed, day.highlights), (expected, expected), "{}", day.date);
+    }
+}
+
+#[test]
+fn epub_section_heading_uses_the_saved_cfi_and_omits_unknown_headings() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("book.epub");
+    write_zip(&path, &[
+        ("META-INF/container.xml", br#"<container><rootfile full-path="OPS/content.opf"/></container>"#),
+        ("OPS/content.opf", br#"<package><manifest>
+            <item id="first" href="first.xhtml" media-type="application/xhtml+xml"/>
+            <item id="second" href="text/second.xhtml" media-type="application/xhtml+xml"/>
+        </manifest><spine><itemref idref="first"/><itemref idref="second"/></spine></package>"#),
+        ("OPS/first.xhtml", b"<html><body><p>Untitled text.</p></body></html>"),
+        ("OPS/text/second.xhtml", b"<html><body><h2>The second chapter</h2></body></html>"),
+    ]);
+    let heading = |locator| crate::document_processing::epub::section_heading(&path, locator).unwrap();
+    assert_eq!(heading("epubcfi(/6/4[second]!/4/2:0)").as_deref(), Some("The second chapter"));
+    assert_eq!(heading("epubcfi(/6/2!/4/2:0)"), None);
+    assert_eq!(heading("epubcfi(/6/8!/4/2:0)"), None);
+    assert_eq!(heading("first.xhtml"), None);
+}

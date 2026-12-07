@@ -8,7 +8,8 @@ import { refreshLibrary } from "@/stores/library";
 import { useUI } from "@/stores/ui";
 import type { ImportProgress, ImportReport } from "@/types";
 
-export const SUPPORTED_EXTENSIONS = ["pdf", "epub", "txt", "md", "markdown", "cbz", "docx", "pptx"];
+export const SUPPORTED_EXTENSIONS = ["pdf", "epub", "txt", "text", "md", "markdown", "cbz", "docx", "pptx"];
+export const SUPPORTED_FORMATS_TEXT = "PDF, EPUB, CBZ, Word (.docx), PowerPoint (.pptx), plain text and Markdown.";
 
 let listenersReady: Promise<void> | undefined;
 const jobLabels = new Map<string, number>();
@@ -89,7 +90,7 @@ export async function importPaths(paths: string[], collectionId?: string | null,
   try {
     const job = await api.importPaths(paths, collectionId);
     if (job.total === 0) {
-      toast.message("No supported files found", { description: "BookShelf can import PDF, EPUB, CBZ, Word (.docx), PowerPoint (.pptx), TXT and Markdown files." });
+      toast.message("No supported files found", { description: `BookShelf can import ${SUPPORTED_FORMATS_TEXT}` });
       return;
     }
     if (openDocument) {
@@ -145,7 +146,7 @@ export async function pickAndImportFiles(collectionId?: string | null) {
       { name: "EPUB", extensions: ["epub"] },
       { name: "Comics", extensions: ["cbz"] },
       { name: "Office", extensions: ["docx", "pptx"] },
-      { name: "Text", extensions: ["txt", "md", "markdown"] },
+      { name: "Text", extensions: ["txt", "text", "md", "markdown"] },
     ],
   });
   if (!selected) return;

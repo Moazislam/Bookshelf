@@ -27,6 +27,7 @@ import { startUpdateChecker } from "@/services/updates";
 import { OcrDialog } from "@/features/ocr/OcrDialog";
 import { Tour } from "@/features/tour/Tour";
 import { api, isMobile, isTauri } from "@/services/api";
+import { flushUndoRemovals, hasUndoRemovals } from "@/features/undoRemoval";
 
 const router = createHashRouter([
   {
@@ -116,26 +117,57 @@ export default function App() {
     };
   }, []);
 
-  // Desktop: warn before quitting while OCR is running (it would resume next launch).
+  useEffect(() => {
+    let pathname = getPath();
+    const flush = () => { void flushUndoRemovals(); };
+    const stopRoute = router.subscribe(({ location }) => {
+      if (pathname === location.pathname) return;
+      pathname = location.pathname;
+      flush();
+    });
+    window.addEventListener("pagehide", flush);
+    return () => {
+      stopRoute();
+      window.removeEventListener("pagehide", flush);
+      flush();
+    };
+  }, []);
+
+  // Desktop can wait for removals before WebView teardown, even when pagehide runs late.
   useEffect(() => {
     if (!isTauri() || isMobile()) return;
+    let disposed = false;
     let unlisten: (() => void) | undefined;
+    let closing = false;
     void (async () => {
       const { getCurrentWindow } = await import("@tauri-apps/api/window");
       const { ask } = await import("@tauri-apps/plugin-dialog");
-      unlisten = await getCurrentWindow().onCloseRequested(async (e) => {
-        if (!isOcrRunning()) return;
+      const appWindow = getCurrentWindow();
+      const stop = await appWindow.onCloseRequested(async (e) => {
+        const recognising = isOcrRunning();
+        if (!closing && !recognising && !hasUndoRemovals()) return;
         e.preventDefault();
-        const quit = await ask("BookShelf is still recognising text in a scanned book. If you quit now, it will continue from the same page next time you open BookShelf.", {
-          title: "Text recognition is running",
-          kind: "warning",
-          okLabel: "Quit anyway",
-          cancelLabel: "Keep running",
-        });
-        if (quit) await getCurrentWindow().destroy();
+        if (closing) return;
+        closing = true;
+        try {
+          if (recognising && !await ask("BookShelf is still recognising text in a scanned book. If you quit now, it will continue from the same page next time you open BookShelf.", {
+            title: "Text recognition is running",
+            kind: "warning",
+            okLabel: "Quit anyway",
+            cancelLabel: "Keep running",
+          })) return;
+          await flushUndoRemovals();
+          await appWindow.destroy();
+        } catch (err) {
+          console.warn("Could not close the window", err);
+        } finally {
+          closing = false;
+        }
       });
-    })();
-    return () => unlisten?.();
+      if (disposed) stop();
+      else unlisten = stop;
+    })().catch((err) => console.warn("Could not listen for window close", err));
+    return () => { disposed = true; unlisten?.(); };
   }, []);
 
   return (

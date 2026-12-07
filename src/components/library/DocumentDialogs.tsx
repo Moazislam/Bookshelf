@@ -1,15 +1,15 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { create } from "zustand";
 import { toast } from "sonner";
 import { ImagePlus, TriangleExclamationPoint } from "lucide-react";
-import { Button, Dialog, DialogContent, DialogFooter, Field, Input, Select, Switch, Textarea } from "@/components/ui";
+import { Button, Dialog, DialogContent, DialogFooter, Field, Input, Select, Textarea } from "@/components/ui";
 import { DocumentCover } from "./DocumentCover";
 import { useExitValue } from "./useExitValue";
 import { TagPicker } from "./TagPicker";
 import { collectionOptions } from "./CollectionDialog";
 import { useLibrary, refreshLibrary } from "@/stores/library";
 import { api, errorMessage, isMobile } from "@/services/api";
-import { changeCover, removeDocuments } from "@/features/documents/actions";
+import { changeCover, removeDocumentsAndFiles, removeFromLibrary, saveCollectionChanges } from "@/features/documents/actions";
 import { cn, formatBytes, formatDate, FORMAT_LABEL, STATUSES, STATUS_LABEL, swatch } from "@/utils";
 import type { ReadingStatus } from "@/types";
 
@@ -28,6 +28,11 @@ export const useDocDialogs = create<DialogState>((set) => ({
   close: () => set({ editId: null, removeIds: [] }),
 }));
 
+export function requestLibraryRemoval(ids: string[]) {
+  if (isMobile()) useDocDialogs.getState().openRemove(ids);
+  else removeFromLibrary(ids);
+}
+
 function EditDocumentDialog() {
   const id = useDocDialogs((s) => s.editId);
   const close = useDocDialogs((s) => s.close);
@@ -38,6 +43,7 @@ function EditDocumentDialog() {
   const [form, setForm] = useState({ title: "", author: "", description: "", publisher: "", published: "", language: "", status: "unread" as ReadingStatus });
   const [tagIds, setTagIds] = useState<string[]>([]);
   const [collectionIds, setCollectionIds] = useState<string[]>([]);
+  const originalCollections = useRef<string[]>([]);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -54,6 +60,7 @@ function EditDocumentDialog() {
       });
       setTagIds(doc.tagIds);
       setCollectionIds(doc.collectionIds);
+      originalCollections.current = doc.collectionIds;
     }
     // only when the dialog opens for a document
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -69,7 +76,7 @@ function EditDocumentDialog() {
     try {
       await api.updateDocuments([doc.id], form);
       await api.setDocumentTags(doc.id, tagIds);
-      await api.setDocumentCollections(doc.id, collectionIds);
+      await saveCollectionChanges(doc.id, originalCollections.current, collectionIds);
       await refreshLibrary();
       toast.success("Details saved");
       close();
@@ -160,49 +167,43 @@ function RemoveDocumentsDialog() {
   const liveIds = useDocDialogs((s) => s.removeIds);
   const close = useDocDialogs((s) => s.close);
   const byId = useLibrary((s) => s.byId);
-  const [deleteFiles, setDeleteFiles] = useState(false);
   const [busy, setBusy] = useState(false);
-  useEffect(() => setDeleteFiles(false), [liveIds]);
   // Freeze the payload while the dialog fades out: the documents are gone from the library by then.
   const view = useExitValue(liveIds.length ? { ids: liveIds, docs: liveIds.map((i) => byId[i]).filter(Boolean) } : null);
   if (!view) return null;
   const { ids, docs } = view;
   const annotations = docs.reduce((n, d) => n + d.highlightCount, 0);
   const single = docs.length === 1 ? docs[0] : null;
+  const mobile = isMobile();
 
   return (
     <Dialog open={liveIds.length > 0} onOpenChange={(o) => !o && close()}>
-      <DialogContent title={single ? `Remove “${single.title}”?` : `Remove ${docs.length} documents?`}>
+      <DialogContent title={single ? `Remove “${single.title}” and its file?` : `Remove ${docs.length} books and their files?`}>
         <div className="space-y-4 text-[13px]">
           <p className="text-muted">
             {single ? "It" : "They"} will be removed from your library together with {annotations ? `${annotations} highlight${annotations === 1 ? "" : "s"}, ` : ""}bookmarks and reading progress. Notes are kept as standalone notes.
           </p>
-          {!isMobile() && <label className="flex items-start gap-3 rounded-lg border border-border bg-surface-2 p-3">
-            <Switch checked={deleteFiles} onChange={setDeleteFiles} label="Also move files to the Recycle Bin" />
-            <span>
-              <span className="font-medium">Also move the original file{docs.length > 1 ? "s" : ""} to the Recycle Bin</span>
-              <span className="block text-[12px] text-muted">Off by default — your files stay where they are.</span>
-            </span>
-          </label>}
-          {deleteFiles && (
-            <p className="flex items-center gap-2 text-[13px] text-warning">
-              <TriangleExclamationPoint className="size-4" /> The file{docs.length > 1 ? "s" : ""} can be restored from the Recycle Bin.
-            </p>
-          )}
+          <p className="flex items-center gap-2 text-[13px] text-warning">
+            <TriangleExclamationPoint className="size-4 shrink-0" />
+            {mobile ? "BookShelf deletes its stored copies. Your original files stay on your device." : "Your files move to the Recycle Bin, where you can restore them."}
+          </p>
         </div>
         <DialogFooter>
-          <Button onClick={close}>Cancel</Button>
+          <Button className="max-md:min-h-11" onClick={close}>Cancel</Button>
           <Button
             variant="danger"
+            className="max-md:min-h-11"
             disabled={busy}
             onClick={async () => {
               setBusy(true);
-              await removeDocuments(ids, deleteFiles);
-              setBusy(false);
-              close();
+              try {
+                if (await removeDocumentsAndFiles(ids)) close();
+              } finally {
+                setBusy(false);
+              }
             }}
           >
-            {deleteFiles ? "Remove and delete files" : "Remove from library"}
+            {mobile ? "Remove and delete copies" : "Remove and move files to the Recycle Bin"}
           </Button>
         </DialogFooter>
       </DialogContent>

@@ -32,14 +32,16 @@ export function formatShortcut(binding: string) {
 }
 
 /** Bind a configurable shortcut by its action name. */
-export function useShortcut(action: keyof typeof DEFAULT_SHORTCUTS | string, handler: (e: KeyboardEvent) => void, opts: { allowInInputs?: boolean; enabled?: boolean } = {}) {
+export function useShortcut(action: keyof typeof DEFAULT_SHORTCUTS | string, handler: (e: KeyboardEvent) => void, opts: { allowInInputs?: boolean | "never"; enabled?: boolean } = {}) {
   const binding = useSettings((s) => s.values.shortcuts[action] ?? DEFAULT_SHORTCUTS[action]);
   const ref = useRef(handler);
   ref.current = handler;
   useEffect(() => {
     if (opts.enabled === false) return;
     const onKey = (e: KeyboardEvent) => {
-      if (!opts.allowInInputs && isTypingTarget(e) && !(e.ctrlKey || e.metaKey)) return;
+      // Ctrl/Command chords normally work in fields, unless a binding opts out.
+      const skipTyping = opts.allowInInputs === "never" || (!opts.allowInInputs && !(e.ctrlKey || e.metaKey));
+      if (skipTyping && isTypingTarget(e)) return;
       if (matchesShortcut(e, binding)) {
         e.preventDefault();
         ref.current(e);
@@ -74,5 +76,12 @@ export function useAsync<T>(fn: () => Promise<T>, deps: unknown[]) {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [...deps, tick]);
-  return { ...state, reload: () => setTick((t) => t + 1), setData: (data: T) => setState((s) => ({ ...s, data })) };
+  return {
+    ...state,
+    reload: () => setTick((t) => t + 1),
+    setData: (data: T | ((current: T | null) => T)) => setState((s) => ({
+      ...s,
+      data: typeof data === "function" ? (data as (current: T | null) => T)(s.data) : data,
+    })),
+  };
 }
