@@ -9,8 +9,8 @@
       var direction;
       try { direction = localStorage.getItem("bookshelf.direction"); } catch (e) {}
       var language = (navigator.languages?.[0] || "").trim().replaceAll("_", "-");
-      document.documentElement.dir = direction === "ltr" || direction === "rtl" ? direction
-        : /^(ar|he|iw|fa|ur|ps|sd|ckb|ku-arab|ug|dv|yi)(-|$)/i.test(language) ? "rtl" : "ltr";
+      document.documentElement.dir = direction === "rtl" ? "rtl"
+        : direction === "auto" && /^(ar|he|iw|fa|ur|ps|sd|ckb|ku-arab|ug|dv|yi)(-|$)/i.test(language) ? "rtl" : "ltr";
     </script>
     <script>
       // Apply the saved theme before first paint to avoid a flash.

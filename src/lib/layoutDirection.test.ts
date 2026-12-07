@@ -18,7 +18,8 @@ describe("Layout direction", () => {
   it("uses an explicit preference over the language", () => {
     expect(resolveLayoutDirection("ltr", "ar-EG")).toBe("ltr");
     expect(resolveLayoutDirection("rtl", "en-US")).toBe("rtl");
-    expect(normalizeLayoutDirection("invalid")).toBe("auto");
+    expect(normalizeLayoutDirection("invalid")).toBe("ltr");
+    expect(normalizeLayoutDirection(null)).toBe("ltr");
   });
 
   it("gives the pre-paint HTML the same direction without changing its language", () => {

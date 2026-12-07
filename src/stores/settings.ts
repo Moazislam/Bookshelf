@@ -105,7 +105,7 @@ export const DEFAULT_SHORTCUTS: Record<string, string> = {
 
 export const DEFAULT_SETTINGS: Settings = {
   "appearance.theme": "system",
-  "appearance.direction": "auto",
+  "appearance.direction": "ltr",
   "appearance.accent": "ember",
   "appearance.density": "comfortable",
   "appearance.uiFont": "inter",
