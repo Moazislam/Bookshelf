@@ -2,18 +2,21 @@
 
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import ePub, { type Book } from "epubjs";
+import ePub, { type Book, type Contents } from "epubjs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui";
 import { DefineHost } from "@/features/dictionary/DefineCard";
 import { useDefine } from "@/features/dictionary/store";
 import { TranslateCard } from "@/features/translate/TranslateCard";
 import { api, fileUrl } from "@/services/api";
+import { useSettings } from "@/stores/settings";
 import type { Document } from "@/types";
 import { SelectionPopover } from "./AnnotationPopovers";
 import { shouldHandleReaderNavigation } from "./cardFocus";
 import { EpubEngine } from "./engines/EpubEngine";
+import { ReadingTypographyContext } from "./engines/common";
 import { useReader, type PendingSelection } from "./store";
+import { typographyFromSettings } from "./typography";
 
 vi.mock("epubjs", () => ({ default: vi.fn() }));
 
@@ -91,16 +94,30 @@ describe("reader cards", () => {
     const frame = document.createElement("iframe");
     const registerContent = vi.fn();
     const cfiFromRange = vi.fn(() => "test-cfi");
+    let contents: Pick<Contents, "document" | "cfiFromRange"> | undefined;
+    let firstDisplayStyle: { lang: string; width: string; hyphens: string } | undefined;
     const rendition = {
+      settings: { layout: "reflowable" },
       hooks: { content: { register: registerContent } },
       on: vi.fn(),
-      display: vi.fn().mockResolvedValue(undefined),
+      getContents: () => contents ? [contents] : [],
+      display: vi.fn(async () => {
+        if (contents) return;
+        const frameDoc = frame.contentDocument!;
+        frameDoc.documentElement.setAttribute("xml:lang", "fr-CA");
+        contents = { document: frameDoc, cfiFromRange };
+        registerContent.mock.calls[0][0](contents);
+        firstDisplayStyle = {
+          lang: frameDoc.body.lang,
+          width: frameDoc.body.style.getPropertyValue("--bookshelf-line-length"),
+          hyphens: frameDoc.body.style.hyphens,
+        };
+      }),
       destroy: vi.fn(),
-      themes: { override: vi.fn(), fontSize: vi.fn(), font: vi.fn() },
     };
     vi.mocked(ePub).mockReturnValue({
       ready: Promise.resolve(),
-      loaded: { navigation: Promise.resolve({ toc: [] }) },
+      loaded: { navigation: Promise.resolve({ toc: [] }), metadata: Promise.resolve({ language: "en" }) },
       renderTo: (host: HTMLElement) => {
         host.append(frame);
         return rendition;
@@ -113,9 +130,12 @@ describe("reader cards", () => {
     vi.spyOn(fileUrl, "document").mockReturnValue("/book.epub");
     vi.spyOn(api, "cacheGet").mockResolvedValue("[]");
 
-    await act(async () => root.render(<><EpubEngine doc={book} initial={null} /><DefineHost /></>));
+    const typography = { ...typographyFromSettings(useSettings.getState().values), width: "narrow", align: "justify" } as const;
+    await act(async () => root.render(
+      <ReadingTypographyContext value={typography}><EpubEngine doc={book} initial={null} /><DefineHost /></ReadingTypographyContext>,
+    ));
+    expect(firstDisplayStyle).toEqual({ lang: "fr-CA", width: "55ch", hyphens: "auto" });
     const frameDoc = frame.contentDocument!;
-    registerContent.mock.calls[0][0]({ document: frameDoc, cfiFromRange });
     vi.spyOn(frame, "getBoundingClientRect").mockReturnValue(new DOMRect(120, 160, 500, 200));
     frameDoc.body.textContent = "A house in the woods.";
     const range = frameDoc.createRange();

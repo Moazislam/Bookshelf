@@ -8,7 +8,7 @@ import { useSettings } from "@/stores/settings";
 import { BackPriority, useBackHandler } from "@/hooks/useBackHandler";
 import { cn } from "@/utils";
 import type { Document } from "@/types";
-import { EngineError, EngineLoading, readingPalette } from "./common";
+import { EngineError, EngineLoading, useReadingPalette, useTypography } from "./common";
 import { PdfBitmapCache } from "./pdf/bitmapCache";
 import { PdfPage } from "./pdf/PdfPage";
 import { PdfRenderQueue } from "./pdf/renderQueue";
@@ -106,9 +106,8 @@ export function PdfEngine({ doc, initial, presenting = false, findTarget }: {
   const pad = presenting ? 0 : PAD;
   const invertSetting = useSettings((s) => s.values["reading.pdfDarkInvert"]);
   const pdfDarkMode = useSettings((s) => s.values["reading.pdfDarkMode"]);
-  const readingTheme = useSettings((s) => s.values["reading.theme"]);
-  const [dark, setDark] = useState(document.documentElement.classList.contains("dark"));
-  const [palette, setPalette] = useState(() => readingPalette("auto"));
+  const { theme: readingTheme } = useTypography();
+  const { bg, fg, dark } = useReadingPalette(readingTheme);
 
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -154,15 +153,6 @@ export function PdfEngine({ doc, initial, presenting = false, findTarget }: {
     return () => mq?.removeEventListener("change", onChange);
   }, []);
 
-  useEffect(() => {
-    const mo = new MutationObserver(() => {
-      setDark(document.documentElement.classList.contains("dark"));
-      setPalette(readingPalette("auto"));
-    });
-    mo.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "data-palette", "data-accent"] });
-    return () => mo.disconnect();
-  }, []);
-
   const { queue, cache } = useMemo(() => {
     return { queue: queueFor(pdf), cache: new PdfBitmapCache() };
   }, [pdf]);
@@ -173,9 +163,8 @@ export function PdfEngine({ doc, initial, presenting = false, findTarget }: {
 
   const smartColors = useMemo(() => {
     if (!invertSetting || !dark || pdfDarkMode !== "smart") return undefined;
-    const colors = readingTheme === "auto" ? palette : readingPalette(readingTheme);
-    return { background: colors.bg, foreground: colors.fg };
-  }, [invertSetting, dark, pdfDarkMode, readingTheme, palette]);
+    return { background: bg, foreground: fg };
+  }, [invertSetting, dark, pdfDarkMode, bg, fg]);
 
   // Load document, first page size and outline.
   useEffect(() => {
@@ -853,9 +842,15 @@ export function PdfEngine({ doc, initial, presenting = false, findTarget }: {
       <div className="relative flex min-h-0 flex-1 flex-col">
         <div
           ref={scrollRef}
+          data-pdf-dark-pages={invertSetting && dark ? "" : undefined}
           className={cn("pdf-scroll min-h-0 flex-1", presenting ? "select-none overflow-hidden bg-black [&_.textLayer]:pointer-events-none" : "reader-scroll overflow-auto bg-bg-subtle")}
           // --pdf-view-*: native PDF comment popups size themselves against this viewport.
-          style={{ ...(box.w > 0 && { "--pdf-view-w": `${box.w}px`, "--pdf-view-h": `${box.h}px` }), ...(presenting && { touchAction: "pan-y", scrollbarGutter: "auto" }) } as CSSProperties}
+          style={{
+            ...(box.w > 0 && { "--pdf-view-w": `${box.w}px`, "--pdf-view-h": `${box.h}px` }),
+            ...(presenting ? { touchAction: "pan-y", scrollbarGutter: "auto" } : { background: bg, color: fg }),
+            ...(invert && { "--pdf-invert-page-bg": bg }),
+            ...(readingTheme === "true-black" && { "--pdf-invert": 1, "--pdf-invert-brightness": 0.85 }),
+          } as CSSProperties}
           onMouseUp={onMouseUp}
           onClick={presenting ? (e) => {
             if (!(e.target as Element).closest(ANNOTATION_ACTIONS) && window.getSelection()?.isCollapsed !== false) turn(1);

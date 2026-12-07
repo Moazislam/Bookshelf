@@ -12,13 +12,13 @@ import { DocxEngine } from "./DocxEngine";
 vi.mock("docx-preview", () => ({ renderAsync: vi.fn() }));
 
 it("keeps DOCX content and its generated stylesheet inside the sandboxed reader frame", async () => {
-  const book = { id: "test-docx", format: "docx", language: "en" } as Document;
+  const book = { id: "test-docx", format: "docx", language: "de-DE" } as Document;
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
 
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  vi.stubGlobal("matchMedia", vi.fn().mockReturnValue({ matches: false }));
+  vi.stubGlobal("matchMedia", vi.fn().mockReturnValue({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
   vi.stubGlobal("ResizeObserver", class {
     observe() {}
     disconnect() {}
@@ -53,6 +53,7 @@ it("keeps DOCX content and its generated stylesheet inside the sandboxed reader 
     expect(styles?.ownerDocument).toBe(frameDocument);
     expect(frameDocument?.getElementById(stylesheet.id)).toBe(stylesheet);
     expect(frameDocument?.body.contains(content)).toBe(true);
+    expect(body.lang).toBe("de-DE");
     expect(document.getElementById(stylesheet.id)).toBeNull();
     expect(document.body.contains(content)).toBe(false);
 

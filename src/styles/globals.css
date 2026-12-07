@@ -310,6 +310,12 @@
 .prose-reader mark.bs-hl { background: var(--hl); color: inherit; border-radius: 2px; cursor: pointer; }
 .prose-reader mark.bs-search { background: color-mix(in srgb, var(--accent) 35%, transparent); color: inherit; }
 
+.reader-prose[data-align="justify"] { hyphens: auto; }
+@media (width < 48rem) {
+  .reader-prose { hyphens: auto; }
+}
+.reader-prose :is(pre, code) { hyphens: none !important; }
+
 /* TipTap editor */
 .note-editor .ProseMirror { outline: none; min-height: 50vh; font-family: var(--font-sans); font-size: 15px; line-height: 1.7; }
 .note-editor .ProseMirror h1 { font-family: var(--font-serif); font-size: 1.8em; font-weight: 600; margin: 1em 0 0.4em; }

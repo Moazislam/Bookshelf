@@ -2,14 +2,16 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { renderAsync } from "docx-preview";
 import { toast } from "sonner";
+import { usePhoneLayout } from "@/components/ui/Sheet";
 import { fileUrl } from "@/services/api";
 import type { Anchor, Document as BookDocument } from "@/types";
 import { HIGHLIGHT_COLORS, locateQuote, paintMark, quoteFrom, useReader, type PendingSelection, type ReaderEngine } from "../store";
 import { useTouchSelection } from "../useTouchSelection";
-import { EngineError, EngineLoading } from "./common";
+import { EngineError, EngineLoading, readingTextStyle, useReadingPalette, useTypography } from "./common";
 import { markFindMatches, offsetOf, pointFromOffset, wrapRange } from "./domText";
 import { readFlowAloud, useReadAloudHighlight } from "./readAloudSource";
 import { parentFrameRect, readingFontFaceCss, type ReaderFrameDoubleClick } from "./readerFrame";
+import { readingLanguage } from "./readingLanguage";
 
 interface WordView {
   root: HTMLElement;
@@ -21,9 +23,8 @@ interface WordView {
 const pageClass = "bs-docx";
 const headingClass = new RegExp(`^${pageClass}_(title|heading-?[1-3])$`);
 const textEncoder = new TextEncoder();
-const themeProperties = ["--accent", ...HIGHLIGHT_COLORS.map((color) => `--hl-${color}`)];
-// The document used to inherit the app's body text style and theme variables. The frame
-// gets the same base text style; highlight and accent colours are synced from the app.
+const highlightProperties = HIGHLIGHT_COLORS.map((color) => `--hl-${color}`);
+// Keep the Word page box and inline formatting. Reader width only constrains body paragraphs.
 const viewerCss = `
   html, body { margin: 0; overflow: clip; }
   body {
@@ -33,6 +34,22 @@ const viewerCss = `
     -webkit-font-smoothing: antialiased;
     user-select: text;
   }
+  .${pageClass}-wrapper > section.${pageClass} {
+    background: var(--reader-bg);
+    color: var(--reader-fg);
+    hyphens: inherit;
+  }
+  section.${pageClass} > article > p:not(:has(img, svg)) {
+    max-inline-size: var(--reader-line-length);
+    margin-inline: auto;
+  }
+  section.${pageClass} > article > p:where(:not([class*="${pageClass}_heading"], [class*="${pageClass}_title"])) {
+    font-family: var(--reader-font);
+    font-size: var(--reader-font-size);
+    line-height: var(--reader-line-height);
+    text-align: var(--reader-align);
+  }
+  .${pageClass} :is(pre, code) { hyphens: none !important; }
   ::selection { background: color-mix(in srgb, var(--accent) 28%, transparent); }
   mark.bs-hl, mark.bs-search { color: inherit; }
   mark.bs-hl { background-color: var(--hl); border-radius: 2px; cursor: pointer; }
@@ -110,6 +127,11 @@ export function DocxEngine({ doc, initial }: { doc: BookDocument; initial: strin
   const highlights = useReader((s) => s.highlights);
   const findQuery = useReader((s) => s.findQuery);
   const activeId = useReader((s) => s.activeHighlight?.id);
+  const typo = useTypography();
+  const { bg, fg, link, dark } = useReadingPalette(typo.theme);
+  const phone = usePhoneLayout();
+  const { fontFamily, fontSize, lineHeight, textAlign, maxWidth } = readingTextStyle(typo);
+  const lang = readingLanguage(doc.language);
   const scrollRef = useRef<HTMLDivElement>(null);
   const hostRef = useRef<HTMLDivElement>(null);
   const frameRef = useRef<HTMLIFrameElement>(null);
@@ -190,16 +212,34 @@ export function DocxEngine({ doc, initial }: { doc: BookDocument; initial: strin
 
   useLayoutEffect(() => {
     if (!view) return;
-    const frameStyle = view.root.ownerDocument.documentElement.style;
-    const appRoot = document.documentElement;
-    const syncTheme = () => {
-      const css = getComputedStyle(appRoot);
-      for (const property of themeProperties) frameStyle.setProperty(property, css.getPropertyValue(property).trim());
-      frameStyle.setProperty("--hl-opacity", appRoot.classList.contains("dark") ? "32%" : "45%");
+    const root = view.root;
+    root.lang = lang;
+    root.style.hyphens = phone || textAlign === "justify" ? "auto" : "manual";
+    for (const [property, value] of Object.entries({
+      "--reader-bg": bg,
+      "--reader-fg": fg,
+      "--reader-font": fontFamily,
+      "--reader-font-size": `${fontSize}px`,
+      "--reader-line-height": lineHeight,
+      "--reader-align": textAlign,
+      "--reader-line-length": maxWidth,
+      "--accent": link,
+      "--hl-opacity": dark ? "32%" : "45%",
+    })) {
+      if (value === undefined) root.style.removeProperty(property);
+      else root.style.setProperty(property, String(value));
+    }
+  }, [view, lang, bg, fg, link, dark, fontFamily, fontSize, lineHeight, textAlign, maxWidth, phone]);
+
+  useLayoutEffect(() => {
+    if (!view) return;
+    const syncHighlights = () => {
+      const css = getComputedStyle(document.documentElement);
+      for (const property of highlightProperties) view.root.style.setProperty(property, css.getPropertyValue(property).trim());
     };
-    syncTheme();
-    const observer = new MutationObserver(syncTheme);
-    observer.observe(appRoot, { attributes: true, attributeFilter: ["class", "data-palette", "data-accent"] });
+    syncHighlights();
+    const observer = new MutationObserver(syncHighlights);
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "data-palette"] });
     return () => observer.disconnect();
   }, [view]);
 
@@ -478,8 +518,8 @@ export function DocxEngine({ doc, initial }: { doc: BookDocument; initial: strin
 
   if (error) return <EngineError message={error} />;
   return (
-    <div className="relative h-full bg-bg-subtle">
-      {!view && <div className="absolute inset-0 z-10"><EngineLoading /></div>}
+    <div className="relative h-full" style={{ background: bg, color: fg }}>
+      {!view && <div className="absolute inset-0 z-10" style={{ background: bg }}><EngineLoading /></div>}
       <div ref={scrollRef} data-docx-scroll="" className="h-full overflow-auto px-3 py-5">
         <div ref={hostRef}>
           {/* No allow-scripts: the parent reaches the document, but its CSS cannot style the app. */}

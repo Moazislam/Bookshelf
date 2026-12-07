@@ -4,10 +4,11 @@ import DOMPurify from "dompurify";
 import { api } from "@/services/api";
 import { useReader, locateQuote, paintMark, quoteFrom } from "../store";
 import { useTouchSelection } from "../useTouchSelection";
-import { EngineError, EngineLoading, FONT_STACKS, readingPalette, useTypography } from "./common";
+import { EngineError, EngineLoading, readingTextStyle, useReadingPalette, useTypography } from "./common";
 import type { Document } from "@/types";
 import { markFindMatches, offsetOf, pointFromOffset, wrapRange } from "./domText";
 import { readFlowAloud, useReadAloudHighlight } from "./readAloudSource";
+import { readingLanguage } from "./readingLanguage";
 
 function escapeHtml(s: string) {
   return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
@@ -19,6 +20,7 @@ export function TextEngine({ doc, initial }: { doc: Document; initial: string | 
   const findQuery = useReader((s) => s.findQuery);
   const active = useReader((s) => s.activeHighlight);
   const typo = useTypography();
+  const pal = useReadingPalette(typo.theme);
   const [source, setSource] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -26,13 +28,6 @@ export function TextEngine({ doc, initial }: { doc: Document; initial: string | 
   const restored = useRef(false);
   const lastOffset = useRef(0);
   const readAloudHighlight = useReadAloudHighlight();
-  const [, setDarkTick] = useState(0);
-
-  useEffect(() => {
-    const mo = new MutationObserver(() => setDarkTick((t) => t + 1));
-    mo.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "data-palette", "data-accent"] });
-    return () => mo.disconnect();
-  }, []);
 
   useEffect(() => {
     let alive = true;
@@ -237,20 +232,19 @@ export function TextEngine({ doc, initial }: { doc: Document; initial: string | 
   if (error) return <EngineError message={error} />;
   if (source === null) return <EngineLoading />;
 
-  const pal = readingPalette(typo.theme);
-  const pad = [12, 32, 56, 88, 128][typo.margins] ?? 56;
   return (
-    <div ref={scrollRef} className="h-full overflow-y-auto transition-colors" style={{ background: pal.bg, color: pal.fg }} onMouseUp={onMouseUp}>
-      <div className="mx-auto max-w-[760px] py-14" style={{ paddingInline: pad }}>
+    <div ref={scrollRef} className="h-full overflow-y-auto motion-safe:transition-colors" style={{ background: pal.bg, color: pal.fg }} onMouseUp={onMouseUp}>
+      <div className="px-4 py-14 md:px-8">
         <div
           ref={contentRef}
-          className="prose-reader selectable"
+          lang={readingLanguage(doc.language)}
+          data-align={typo.align}
+          className="prose-reader reader-prose selectable mx-auto"
           style={{
-            fontFamily: FONT_STACKS[typo.font] || undefined,
-            fontSize: `${(18 * typo.fontSize) / 100}px`,
-            lineHeight: typo.lineHeight,
-            textAlign: typo.align,
+            ...readingTextStyle(typo),
             ["--accent" as string]: pal.link,
+            ["--fg-muted" as string]: pal.muted,
+            ["--bg-subtle" as string]: `color-mix(in srgb, ${pal.bg} 92%, ${pal.fg})`,
           }}
         />
       </div>
