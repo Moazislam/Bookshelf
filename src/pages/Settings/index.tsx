@@ -1,11 +1,11 @@
-import { useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { open, save, ask } from "@tauri-apps/plugin-dialog";
-import { Archive, BookOpen, Check, Database, FolderOpen, Keyboard, Library, Palette, RefreshCw, RotateCcw, Upload, Download, Wrench, CircleQuestionMark } from "lucide-react";
+import { Archive, BookOpen, Check, Database, FolderOpen, Keyboard, Library, Palette, RefreshCw, RotateCcw, Upload, Download, Wrench, CircleQuestionMark, Search } from "lucide-react";
 import { toast } from "sonner";
 import { api, errorMessage, isMobile, type LanguagePack } from "@/services/api";
 import { isAndroidApp } from "@/services/androidSystem";
 import { canSelfUpdateOnAndroid, checkForUpdates, getCurrentVersion, installUpdate, openReleasePage, restartToFinishUpdate, usesMobileUpdates } from "@/services/updates";
-import { useBreadcrumbs, useAsync, formatShortcut } from "@/hooks";
+import { useBreadcrumbs, useAsync, formatShortcut, matchesShortcut } from "@/hooks";
 import { useSettings, DEFAULT_SHORTCUTS, DARK_PALETTES, LIGHT_PALETTES, type Accent, type Settings } from "@/stores/settings";
 import { useUpdates } from "@/stores/updates";
 import { EyeComfortControls } from "@/components/layout/EyeComfort";
@@ -20,6 +20,7 @@ import { Button, Input, Kbd, SegmentedControl, Select, Progress, Slider, Spinner
 import { highlightsToMarkdown, notesToMarkdown } from "@/features/annotations/export";
 import { cn, formatBytes } from "@/utils";
 import { rearmReaderTour, replayLibraryTour } from "@/features/tour/useTour";
+import { SETTINGS_SEARCH as S, matchesSetting, searchSetting, settingsSearchTerms, type SearchSetting } from "./search";
 
 const SECTIONS = [
   { id: "appearance", label: "Appearance", icon: Palette },
@@ -31,23 +32,57 @@ const SECTIONS = [
   { id: "help", label: "Help", icon: CircleQuestionMark },
 ] as const;
 
-function Row({ label, description, children }: { label: string; description?: string; children: React.ReactNode }) {
+const SearchTerms = createContext<readonly string[]>([]);
+const showWithResults = "hidden has-[[data-settings-result]]:block";
+
+type SettingContent = {
+  setting: SearchSetting;
+  label?: string;
+  description?: string;
+  children: React.ReactNode;
+};
+
+function SettingResult({ setting, label, description, children, className }: SettingContent & { className?: string }) {
+  const terms = useContext(SearchTerms);
+  const matches = matchesSetting(setting, terms, [label, description]);
   return (
-    <div className="flex flex-col items-start gap-3 border-b border-border py-4 last:border-0 sm:flex-row sm:items-center sm:justify-between sm:gap-8">
+    <div hidden={!matches} data-settings-result={terms.length > 0 && matches ? setting.id : undefined} className={cn(className, !matches && "hidden")}>
+      {children}
+    </div>
+  );
+}
+
+function Row({ setting, label = setting.label, description = setting.description, children }: SettingContent) {
+  return (
+    <SettingResult setting={setting} label={label} description={description} className="flex flex-col items-start gap-3 border-b border-border py-4 last:border-0 sm:flex-row sm:items-center sm:justify-between sm:gap-8">
       <div className="min-w-0">
         <div className="text-[14px] font-medium">{label}</div>
         {description && <div className="mt-0.5 text-[13px] text-muted">{description}</div>}
       </div>
       {/* p-1/-m-1: 4px of room so focus outlines and rings aren't clipped by the scroller. */}
       <div className="-m-1 max-w-full shrink-0 overflow-x-auto p-1">{children}</div>
-    </div>
+    </SettingResult>
+  );
+}
+
+function SettingBlock({ setting, children }: SettingContent) {
+  return (
+    <SettingResult setting={setting} className="border-b border-border py-4 last:border-0">
+      <div className="text-[14px] font-medium">{setting.label}</div>
+      {setting.description && <div className="mt-0.5 text-[13px] text-muted">{setting.description}</div>}
+      {children}
+    </SettingResult>
   );
 }
 
 function Group({ title, children }: { title: string; children: React.ReactNode }) {
+  const searching = useContext(SearchTerms).length > 0;
+  const Heading = searching ? "h3" : "h2";
   return (
-    <section className="mb-8">
-      <h2 className="mb-1 font-serif text-[19px] font-medium">{title}</h2>
+    <section className={cn("mb-8", searching && showWithResults)}>
+      {(!searching || !SECTIONS.some((section) => section.label === title)) && (
+        <Heading className="mb-1 font-serif text-[19px] font-medium">{title}</Heading>
+      )}
       <div className="rounded-xl border border-border bg-surface px-5 shadow-sm">{children}</div>
     </section>
   );
@@ -65,8 +100,8 @@ type PaletteDef = (typeof LIGHT_PALETTES)[number] | (typeof DARK_PALETTES)[numbe
 
 function PaletteCard({ p, selected, onSelect }: { p: PaletteDef; selected: boolean; onSelect: () => void }) {
   return (
-    <button onClick={onSelect} className={cn("group flex flex-col gap-1.5 text-left", selected ? "text-fg" : "text-muted hover:text-fg")} aria-pressed={selected}>
-      <span className={cn("relative block h-[68px] w-[104px] overflow-hidden rounded-lg border-2 transition", selected ? "border-accent" : "border-border group-hover:border-border-strong")} style={{ background: p.bg }}>
+    <button type="button" onClick={onSelect} className={cn("group flex flex-col gap-1.5 rounded-lg text-left", selected ? "text-fg" : "text-muted hover:text-fg")} aria-pressed={selected}>
+      <span className={cn("relative block h-[4.25rem] w-[6.5rem] overflow-hidden rounded-lg border-2 transition motion-reduce:transition-none", selected ? "border-accent" : "border-border group-hover:border-border-strong")} style={{ background: p.bg }}>
         <span className="absolute inset-y-0 left-0 w-6" style={{ background: p.surface, borderRight: `1px solid ${p.border}` }} />
         <span className="absolute left-8 right-2.5 top-2.5 h-9 rounded-md" style={{ background: p.surface, border: `1px solid ${p.border}` }} />
         <span className="absolute left-10 top-4 h-1.5 w-10 rounded-full" style={{ background: p.fg }} />
@@ -85,40 +120,62 @@ function Appearance() {
   const [name, setName] = useState(v["profile.name"]);
   return (
     <Group title="Appearance">
-      <Row label="Theme" description="Follow your system or pick one.">
+      <Row setting={S.theme}>
         <SegmentedControl value={v["appearance.theme"]} onChange={(x) => set("appearance.theme", x)} options={[{ value: "light", label: "Light" }, { value: "dark", label: "Dark" }, { value: "system", label: "System" }]} />
       </Row>
-      <div className="border-b border-border py-4">
-        <div className="text-[14px] font-medium">Light theme</div>
-        <div className="mt-0.5 text-[13px] text-muted">Used in Light mode, and in System mode during the day.</div>
-        <div className="mt-3 flex flex-wrap gap-4">
+      <SettingBlock setting={S.lightPalette}>
+        <div className="mt-3 flex flex-wrap gap-4 max-md:gap-x-1.5">
           {LIGHT_PALETTES.map((p) => <PaletteCard key={p.id} p={p} selected={v["appearance.lightPalette"] === p.id} onSelect={() => set("appearance.lightPalette", p.id)} />)}
         </div>
-      </div>
-      <div className="border-b border-border py-4">
-        <div className="text-[14px] font-medium">Dark theme</div>
-        <div className="mt-0.5 text-[13px] text-muted">Used in Dark mode, and in System mode at night.</div>
-        <div className="mt-3 flex flex-wrap gap-4">
+      </SettingBlock>
+      <SettingBlock setting={S.darkPalette}>
+        <div className="mt-3 flex flex-wrap gap-4 max-md:gap-x-1.5">
           {DARK_PALETTES.map((p) => <PaletteCard key={p.id} p={p} selected={v["appearance.darkPalette"] === p.id} onSelect={() => set("appearance.darkPalette", p.id)} />)}
         </div>
-      </div>
-      <Row label="Accent colour">
-        {/* p-1 keeps the selected ring and its offset inside the scrolling row. */}
-        <div className="flex gap-2 p-1">
-          {ACCENTS.map((a) => (
-            <button key={a.id} title={a.label} aria-label={a.label} onClick={() => set("appearance.accent", a.id)} className={cn("grid size-7 place-items-center rounded-full ring-offset-2 ring-offset-surface", v["appearance.accent"] === a.id && "ring-2 ring-fg/40")} style={{ background: a.color }}>
-              {v["appearance.accent"] === a.id && <Check className="size-3.5 text-white" />}
-            </button>
-          ))}
+      </SettingBlock>
+      <Row setting={S.accent}>
+        {/* Leave room for the focus outline even when the buttons wrap. */}
+        <div className="flex flex-wrap gap-2 px-1.5 py-1">
+          {ACCENTS.map((a) => {
+            const selected = v["appearance.accent"] === a.id;
+            return (
+              <button
+                key={a.id}
+                type="button"
+                title={a.label}
+                aria-label={a.label}
+                aria-pressed={selected}
+                onClick={() => set("appearance.accent", a.id)}
+                className="grid size-7 shrink-0 place-items-center rounded-full max-md:size-[44px] max-md:min-h-11 max-md:min-w-11"
+              >
+                <span aria-hidden className={cn("grid size-7 place-items-center rounded-full ring-offset-2 ring-offset-surface", selected && "ring-2 ring-fg/40")} style={{ background: a.color }}>
+                  {selected && <Check className="size-3.5 text-white" />}
+                </span>
+              </button>
+            );
+          })}
         </div>
       </Row>
-      <Row label="Interface density">
+      <Row setting={S.density}>
         <SegmentedControl value={v["appearance.density"]} onChange={(x) => set("appearance.density", x)} options={[{ value: "comfortable", label: "Comfortable" }, { value: "compact", label: "Compact" }]} />
       </Row>
-      <Row label="Interface font">
+      <Row setting={S.uiFont}>
         <SegmentedControl value={v["appearance.uiFont"]} onChange={(x) => set("appearance.uiFont", x)} options={[{ value: "inter", label: "Inter" }, { value: "system", label: "System" }]} />
       </Row>
-      <Row label="Your name" description="Used for the dashboard greeting. Stays on this computer.">
+      <Row setting={S.textSize}>
+        <Select
+          aria-label="Text size"
+          value={v["appearance.textSize"]}
+          onChange={(e) => set("appearance.textSize", e.target.value as Settings["appearance.textSize"])}
+          className="w-40 max-md:h-11 max-md:min-h-[44px]"
+        >
+          <option value="small">Small</option>
+          <option value="default">Default</option>
+          <option value="large">Large</option>
+          <option value="larger">Larger</option>
+        </Select>
+      </Row>
+      <Row setting={S.name}>
         <Input value={name} onChange={(e) => setName(e.target.value)} onBlur={() => set("profile.name", name.trim())} placeholder="Optional" className="w-52" />
       </Row>
     </Group>
@@ -130,55 +187,56 @@ function Reading() {
   const set = useSettings((s) => s.set);
   const typography = useGlobalTypography();
   const palette = useReadingPalette(typography.theme);
+  const searching = useContext(SearchTerms).length > 0;
   return (
     <>
       <Group title="Reader controls">
-        <Row label="Page turn animation" description="Applies to paginated reading layouts.">
+        <Row setting={S.pageTurn}>
           <SegmentedControl value={v["reading.pageTurn"]} onChange={(x) => set("reading.pageTurn", x)} options={[{ value: "slide", label: "Slide" }, { value: "fade", label: "Fade" }, { value: "none", label: "None" }]} />
         </Row>
-        <Row label="Auto-hide reader controls" description="On desktop, hide the header and footer after three seconds. Move to the top or bottom edge to show them.">
+        <Row setting={S.autoHideChrome}>
           <Switch checked={v["reading.autoHideChrome"]} onChange={(x) => set("reading.autoHideChrome", x)} label="Auto-hide reader controls" />
         </Row>
       </Group>
       {isAndroidApp() && (
         <Group title="Android">
-          <Row label="Keep screen on" description="Keep the display awake while a book is open.">
+          <Row setting={S.keepScreenOn}>
             <Switch checked={v["reading.keepScreenOn"]} onChange={(x) => set("reading.keepScreenOn", x)} label="Keep screen on" />
           </Row>
-          <Row label="Volume buttons turn pages" description="Use volume down for next and volume up for previous.">
+          <Row setting={S.volumeKeys}>
             <Switch checked={v["reading.volumeKeys"]} onChange={(x) => set("reading.volumeKeys", x)} label="Volume buttons turn pages" />
           </Row>
         </Group>
       )}
       <Group title="PDF">
-        <Row label="Default zoom">
+        <Row setting={S.pdfZoom}>
           <Select value={String(v["reading.pdfZoom"])} onChange={(e) => set("reading.pdfZoom", e.target.value === "fit-width" || e.target.value === "fit-page" ? e.target.value : Number(e.target.value))} className="w-40">
             <option value="fit-width">Fit width</option>
             <option value="fit-page">Fit page</option>
             {[0.75, 1, 1.25, 1.5, 2].map((z) => <option key={z} value={z}>{z * 100}%</option>)}
           </Select>
         </Row>
-        <Row label="Page layout">
+        <Row setting={S.pdfLayout}>
           <SegmentedControl value={v["reading.pdfLayout"]} onChange={(x) => set("reading.pdfLayout", x)} options={[{ value: "continuous", label: "Continuous" }, { value: "single", label: "Single page" }]} />
         </Row>
-        <Row label="Dark pages in dark mode" description="Inverts page colours for comfortable night reading.">
+        <Row setting={S.pdfDark}>
           <Switch checked={v["reading.pdfDarkInvert"]} onChange={(x) => set("reading.pdfDarkInvert", x)} label="Dark pages" />
         </Row>
-        <Row label="Two-page spread">
+        <Row setting={S.pdfSpread}>
           <Switch checked={v["reading.pdfSpread"]} onChange={(x) => set("reading.pdfSpread", x)} label="Two-page spread" />
         </Row>
-        <Row label="Cover page on its own">
+        <Row setting={S.pdfCover}>
           <Switch checked={v["reading.pdfCoverPage"]} onChange={(x) => set("reading.pdfCoverPage", x)} label="Cover page on its own" />
         </Row>
-        <Row label="Right-to-left spreads">
+        <Row setting={S.pdfRtl}>
           <Switch checked={v["reading.pdfRightToLeft"]} onChange={(x) => set("reading.pdfRightToLeft", x)} label="Right-to-left spreads" />
         </Row>
       </Group>
       <Group title="Typography">
-        <Row label="Reading theme">
+        <Row setting={S.readingTheme}>
           <SegmentedControl value={v["reading.theme"]} onChange={(x) => set("reading.theme", x)} options={READING_THEME_OPTIONS} className="flex-wrap" />
         </Row>
-        <Row label="Font">
+        <Row setting={S.readingFont}>
           <Select value={v["reading.font"]} onChange={(e) => set("reading.font", e.target.value as Settings["reading.font"])} className="w-48">
             <option value="literata">Literata</option>
             <option value="serif">Source Serif</option>
@@ -186,22 +244,22 @@ function Reading() {
             <option value="publisher">Publisher default (EPUB)</option>
           </Select>
         </Row>
-        <Row label="Font size" description={`${v["reading.fontSize"]}%`}>
+        <Row setting={S.readingSize} description={`${v["reading.fontSize"]}%`}>
           <Slider value={v["reading.fontSize"]} min={70} max={200} step={5} onChange={(x) => set("reading.fontSize", x)} className="w-48" label="Font size" />
         </Row>
-        <Row label="Line spacing" description={v["reading.lineHeight"].toFixed(2)}>
+        <Row setting={S.lineSpacing} description={v["reading.lineHeight"].toFixed(2)}>
           <Slider value={v["reading.lineHeight"]} min={1.2} max={2.4} step={0.05} onChange={(x) => set("reading.lineHeight", x)} className="w-48" label="Line spacing" />
         </Row>
-        <Row label="Line length" description={`Up to ${READING_LINE_LENGTHS[typography.width]} characters`}>
+        <Row setting={S.lineLength} description={`Up to ${READING_LINE_LENGTHS[typography.width]} characters`}>
           <SegmentedControl value={v["reading.width"]} onChange={(x) => set("reading.width", x)} options={READING_WIDTH_OPTIONS} />
         </Row>
-        <Row label="Text alignment">
+        <Row setting={S.alignment}>
           <SegmentedControl value={v["reading.align"]} onChange={(x) => set("reading.align", x)} options={[{ value: "left", label: "Left" }, { value: "justify", label: "Justified" }]} />
         </Row>
-        <Row label="EPUB layout">
+        <Row setting={S.epubLayout}>
           <SegmentedControl value={v["reading.epubFlow"]} onChange={(x) => set("reading.epubFlow", x)} options={[{ value: "paginated", label: "Paginated" }, { value: "scrolled", label: "Continuous scroll" }]} />
         </Row>
-        <div className="py-4">
+        <div hidden={searching} className="py-4">
           <h3 className="mb-3 text-[14px] font-medium">Reading preview</h3>
           <div className="rounded-lg border border-border px-4 py-5" style={{ background: palette.bg, color: palette.fg }}>
             <div className="prose-reader reader-prose mx-auto" data-align={typography.align} style={readingTextStyle(typography)}>
@@ -240,15 +298,15 @@ function OcrModelSettings() {
   const installed = status.packs.filter((pack) => pack.installed);
   return (
     <>
-      <Row label="Engine" description="Auto uses enhanced recognition when its language models are installed.">
+      <Row setting={S.ocrEngine}>
         <Select aria-label="Text recognition engine" value={engine} onChange={(e) => set("ocr.engine", e.target.value as Settings["ocr.engine"])} className="w-40">
           <option value="auto">Auto</option>
           <option value="paddle">Enhanced</option>
           <option value="tesseract">Standard</option>
         </Select>
       </Row>
-      <div className="border-b border-border py-4">
-        <div className="text-[14px] font-medium">Enhanced recognition model packs</div>
+      <SettingResult setting={S.ocrModels} description={installed.map((pack) => pack.id).join(" ")} className="border-b border-border py-4">
+        <div className="text-[14px] font-medium">{S.ocrModels.label}</div>
         {installed.length ? (
           <ul className="mt-2 space-y-2">
             {installed.map(({ id, sizeBytes }) => (
@@ -259,9 +317,9 @@ function OcrModelSettings() {
             ))}
           </ul>
         ) : (
-          <div className="mt-0.5 text-[13px] text-muted">Download model packs from the text recognition dialog for a scanned book.</div>
+          <div className="mt-0.5 text-[13px] text-muted">{S.ocrModels.description}</div>
         )}
-      </div>
+      </SettingResult>
     </>
   );
 }
@@ -291,7 +349,7 @@ function LanguagePackRow({ pack }: { pack: LanguagePack }) {
   };
   const fraction = download && download.total > 0 ? download.received / download.total : 0;
   return (
-    <Row label={pack.label} description={formatBytes(pack.sizeBytes)}>
+    <Row setting={searchSetting("library", pack.id, pack.label, `language pack download offline ${pack.kind === "translation" ? "translate translation" : "define dictionary dictionaries"}`)} description={formatBytes(pack.sizeBytes)}>
       {download ? (
         <div className="flex w-full min-w-0 items-center gap-3 sm:w-48">
           <Progress value={fraction} className="flex-1" />
@@ -310,6 +368,7 @@ function LanguagePackRow({ pack }: { pack: LanguagePack }) {
 
 function LanguagesSettings() {
   const packs = useLanguages((s) => s.packs);
+  const searching = useContext(SearchTerms).length > 0;
   useEffect(() => {
     void refreshLanguages();
   }, []);
@@ -319,17 +378,19 @@ function LanguagesSettings() {
   return (
     <Group title="Languages">
       {translation.length > 0 && (
-        <div className="border-b border-border py-4">
-          <div className="text-[14px] font-medium">Translation</div>
-          <div className="mt-0.5 text-[13px] text-muted">Downloaded once, then translation works offline.</div>
+        <div className={searching ? showWithResults : undefined}>
+          <div className="border-b border-border py-4">
+            <div className="text-[14px] font-medium">Translation</div>
+            <div className="mt-0.5 text-[13px] text-muted">Downloaded once, then translation works offline.</div>
+          </div>
+          {translation.map((pack) => <LanguagePackRow key={pack.id} pack={pack} />)}
         </div>
       )}
-      {translation.map((pack) => <LanguagePackRow key={pack.id} pack={pack} />)}
       {dictionaries.length > 0 && (
-        <>
+        <div className={searching ? showWithResults : undefined}>
           <div className="border-b border-border py-4 text-[14px] font-medium">Dictionaries</div>
           {dictionaries.map((pack) => <LanguagePackRow key={pack.id} pack={pack} />)}
-        </>
+        </div>
       )}
       <div className="py-4 text-[12px] text-subtle">
         Translation models by Mozilla (Firefox Translations), MPL 2.0.
@@ -348,11 +409,11 @@ function LibrarySettings() {
   return (
     <Group title="Library">
       {isMobile() ? (
-        <Row label="Storage" description="Imported books are copied into BookShelf's own storage on this device. The originals are never modified.">
+        <Row setting={S.storage}>
           <span className="text-[12px] text-subtle">Automatic</span>
         </Row>
       ) : (<>
-      <Row label="Library folder" description={v["library.folder"] ?? "Not set — documents stay where you imported them from."}>
+      <Row setting={S.libraryFolder} description={v["library.folder"] ?? undefined}>
         <div className="flex gap-2">
           {v["library.folder"] && <Button size="sm" onClick={() => set("library.folder", null)}>Clear</Button>}
           <Button
@@ -366,23 +427,21 @@ function LibrarySettings() {
           </Button>
         </div>
       </Row>
-      <Row label="Copy files into the library folder on import" description="Keeps a managed copy; originals are never modified or moved.">
+      <Row setting={S.copyOnImport}>
         <Switch checked={v["library.copyOnImport"]} disabled={!v["library.folder"]} onChange={(x) => set("library.copyOnImport", x)} label="Copy on import" />
       </Row>
       </>)}
-      <Row label="Index PDF text for search" description="Extracts text in the background after import so PDFs are fully searchable.">
+      <Row setting={S.indexPdf}>
         <Switch checked={v["library.extractText"]} onChange={(x) => set("library.extractText", x)} label="Index PDF text" />
       </Row>
       <OcrModelSettings />
-      <div className="border-b border-border py-4">
-        <div className="text-[14px] font-medium">Text recognition (OCR) languages</div>
-        <div className="mt-0.5 mb-3 text-[13px] text-muted">For standard recognition, English is built in. Other languages download once from jsDelivr and then work offline.</div>
-        <LanguagePicker />
-      </div>
-      <Row label="Duplicate handling" description="Files are identified by content. Re-importing a file you already have is skipped; if the original was moved, the document is relinked to the new location.">
+      <SettingBlock setting={S.ocrLanguages}>
+        <div className="mt-3"><LanguagePicker /></div>
+      </SettingBlock>
+      <Row setting={S.duplicates}>
         <span className="text-[12px] text-subtle">Automatic</span>
       </Row>
-      <Row label="Find moved or deleted files" description="Checks every document's file is still where BookShelf expects it.">
+      <Row setting={S.missingFiles}>
         <Button
           size="sm"
           disabled={checking}
@@ -401,7 +460,7 @@ function LibrarySettings() {
         </Button>
       </Row>
       {pdfPending.length > 0 && (
-        <Row label={`${pdfPending.length} PDF${pdfPending.length === 1 ? "" : "s"} not fully processed`} description="Metadata or search text is still missing.">
+        <Row setting={S.pendingPdf} label={`${pdfPending.length} PDF${pdfPending.length === 1 ? "" : "s"} not fully processed`}>
           <Button size="sm" onClick={() => enqueuePdfProcessing(pdfPending.map((d) => d.id))}><RefreshCw /> Process now</Button>
         </Row>
       )}
@@ -426,7 +485,7 @@ function Data() {
   return (
     <>
       <Group title="Backup">
-        <Row label="Back up library" description="Saves your database (metadata, collections, tags, highlights, notes, bookmarks, progress, history) and covers into one .zip. Document files themselves are not included.">
+        <Row setting={S.backup}>
           <Button
             size="sm"
             disabled={!!busy}
@@ -442,7 +501,7 @@ function Data() {
             {busy === "backup" ? <Spinner className="size-3.5" /> : <Archive />} Create backup…
           </Button>
         </Row>
-        <Row label="Restore from backup" description="Replaces your current library data. A safety copy of the current database is kept next to it.">
+        <Row setting={S.restore}>
           <Button
             size="sm"
             disabled={!!busy}
@@ -463,7 +522,7 @@ function Data() {
         </Row>
       </Group>
       <Group title="Export">
-        <Row label="Export all notes" description="One Markdown file with every note.">
+        <Row setting={S.exportNotes}>
           <Button size="sm" disabled={!!busy} onClick={() => run("notes", async () => {
             const notes = await api.listNotes();
             const path = await save({ title: "Export notes", defaultPath: "BookShelf-notes.md", filters: [{ name: "Markdown", extensions: ["md"] }] });
@@ -474,7 +533,7 @@ function Data() {
             <Download /> Export…
           </Button>
         </Row>
-        <Row label="Export all highlights" description="Markdown grouped by document, or JSON for other tools.">
+        <Row setting={S.exportHighlights}>
           <div className="flex gap-2">
             <Button size="sm" disabled={!!busy} onClick={() => run("hl", async () => {
               const hl = await api.listHighlights();
@@ -494,7 +553,7 @@ function Data() {
         </Row>
       </Group>
       <Group title="Maintenance">
-        <Row label="Optimise database" description="Checks integrity, compacts the database, optimises search indexes and removes unused cover images.">
+        <Row setting={S.maintenance}>
           <Button size="sm" disabled={!!busy} onClick={() => run("maint", async () => {
             const r = await api.runMaintenance();
             toast.success(r.integrity === "ok" ? "Database is healthy" : `Integrity check: ${r.integrity}`, { description: `${formatBytes(r.sizeBefore)} → ${formatBytes(r.sizeAfter)} · ${r.orphanCoversRemoved} unused covers removed${r.orphanFilesRemoved ? ` · ${r.orphanFilesRemoved} unused stored files removed` : ""}` });
@@ -504,29 +563,29 @@ function Data() {
           </Button>
         </Row>
         {info.data && (
-          <div className="space-y-1 py-4 text-[12px] text-muted">
+          <SettingResult setting={S.dataFolder} description={info.data.dataDir} className="space-y-1 py-4 text-[12px] text-muted">
             <div>Data folder: <span className="selectable text-fg">{info.data.dataDir}</span></div>
             <div>Database: {formatBytes(info.data.databaseSize)} · Covers: {formatBytes(info.data.coversSize)} · Schema v{info.data.schemaVersion}</div>
-          </div>
+          </SettingResult>
         )}
       </Group>
     </>
   );
 }
 
-const SHORTCUT_LABELS: Record<string, string> = {
-  search: "Open search",
-  import: "Import documents",
-  toggleSidebar: "Toggle sidebar",
-  toggleTheme: "Toggle light / dark",
-  toggleEyeComfort: "Toggle eye comfort",
-  readerLeftPanel: "Reader: contents panel",
-  readerRightPanel: "Reader: highlights panel",
-  readerFind: "Reader: find in document",
-  readerBookmark: "Reader: bookmark page",
-  readerFullscreen: "Reader: full screen",
-  zoomIn: "Reader: zoom in",
-  zoomOut: "Reader: zoom out",
+const SHORTCUT_SETTINGS: Record<string, SearchSetting> = {
+  search: searchSetting("shortcuts", "search", "Open search", "global find command palette"),
+  import: searchSetting("shortcuts", "import", "Import documents", "add books files"),
+  toggleSidebar: searchSetting("shortcuts", "toggle-sidebar", "Toggle sidebar", "show hide navigation"),
+  toggleTheme: searchSetting("shortcuts", "toggle-theme", "Toggle light / dark", "theme appearance night"),
+  toggleEyeComfort: searchSetting("shortcuts", "toggle-eye-comfort", "Toggle eye comfort", "warmth dim blue light"),
+  readerLeftPanel: searchSetting("shortcuts", "reader-contents", "Reader: contents panel", "outline chapters bookmarks"),
+  readerRightPanel: searchSetting("shortcuts", "reader-highlights", "Reader: highlights panel", "annotations notes info"),
+  readerFind: searchSetting("shortcuts", "reader-find", "Reader: find in document", "search book text"),
+  readerBookmark: searchSetting("shortcuts", "reader-bookmark", "Reader: bookmark page", "save place marker"),
+  readerFullscreen: searchSetting("shortcuts", "reader-fullscreen", "Reader: full screen", "fullscreen immersive presentation"),
+  zoomIn: searchSetting("shortcuts", "zoom-in", "Reader: zoom in", "pdf magnify larger"),
+  zoomOut: searchSetting("shortcuts", "zoom-out", "Reader: zoom out", "pdf shrink smaller"),
 };
 
 function ShortcutRecorder({ value, onChange }: { value: string; onChange: (v: string) => void }) {
@@ -571,20 +630,24 @@ function Shortcuts() {
   const set = useSettings((s) => s.set);
   return (
     <Group title="Keyboard shortcuts">
-      {Object.keys(DEFAULT_SHORTCUTS).map((k) => (
-        <Row key={k} label={SHORTCUT_LABELS[k] ?? k}>
-          <ShortcutRecorder value={shortcuts[k] ?? DEFAULT_SHORTCUTS[k]} onChange={(v) => set("shortcuts", { ...shortcuts, [k]: v })} />
-        </Row>
-      ))}
+      {Object.keys(DEFAULT_SHORTCUTS).map((k) => {
+        const binding = shortcuts[k] ?? DEFAULT_SHORTCUTS[k];
+        const setting = SHORTCUT_SETTINGS[k] ?? searchSetting("shortcuts", k, k, "");
+        return (
+          <Row key={k} setting={{ ...setting, keywords: `${setting.keywords} keyboard shortcuts ${binding}` }}>
+            <ShortcutRecorder value={binding} onChange={(v) => set("shortcuts", { ...shortcuts, [k]: v })} />
+          </Row>
+        );
+      })}
       {PDF_SHORTCUTS.map(({ label, keys }) => (
-        <Row key={label} label={label}>
+        <Row key={label} setting={searchSetting("shortcuts", label, label, `keyboard shortcuts ${keys.join(" ")}`)}>
           <div className="flex flex-wrap justify-end gap-1">{keys.map((key) => <Kbd key={key}>{formatShortcut(key)}</Kbd>)}</div>
         </Row>
       ))}
-      <div className="flex items-center justify-between py-4 text-[13px] text-muted">
-        <span>In the reader, ← → / Page Up / Page Down turn pages and Esc closes popups.</span>
+      <SettingResult setting={S.resetShortcuts} className="flex items-center justify-between py-4 text-[13px] text-muted">
+        <span>{S.resetShortcuts.description}</span>
         <Button size="sm" variant="ghost" onClick={() => set("shortcuts", DEFAULT_SHORTCUTS)}><RotateCcw /> Reset to defaults</Button>
-      </div>
+      </SettingResult>
     </Group>
   );
 }
@@ -633,13 +696,13 @@ function Updates() {
 
   return (
     <Group title="Updates">
-      <Row label="Automatically check for updates">
+      <Row setting={S.autoUpdate}>
         <Switch checked={checkUpdates} onChange={(value) => set("app.checkUpdates", value)} label="Automatically check for updates" />
       </Row>
-      <Row label="Current version">
+      <Row setting={S.version}>
         <span className="text-[13px] text-muted">{currentVersion ?? "Unavailable"}</span>
       </Row>
-      <Row label={status} description={description}>
+      <Row setting={S.checkUpdates} label={status} description={description}>
         {installation?.phase === "restart" ? (
           <Button size="sm" onClick={() => void restartToFinishUpdate()}>Restart</Button>
         ) : (
@@ -661,56 +724,129 @@ function Updates() {
 function Help() {
   return (
     <Group title="Help">
-      <Row label="Show the tour again" description="A short walkthrough of the library.">
+      <Row setting={S.libraryTour}>
         <Button size="sm" onClick={replayLibraryTour}>Show the tour again</Button>
       </Row>
-      <Row label="Show the reader tour again" description="Plays the next time you open a book.">
+      <Row setting={S.readerTour}>
         <Button size="sm" onClick={() => { rearmReaderTour(); toast("The reader tour will play the next time you open a book."); }}>Show the reader tour again</Button>
       </Row>
     </Group>
   );
 }
 
+function AppearanceSection() {
+  return (
+    <>
+      <Appearance />
+      <Group title="Eye comfort">
+        <SettingResult setting={S.eyeComfort} className="py-4">
+          <EyeComfortControls />
+        </SettingResult>
+      </Group>
+    </>
+  );
+}
+
+function LibrarySection() {
+  return (
+    <>
+      <LibrarySettings />
+      <LanguagesSettings />
+    </>
+  );
+}
+
+const SECTION_CONTENT = {
+  appearance: AppearanceSection,
+  reading: Reading,
+  library: LibrarySection,
+  data: Data,
+  shortcuts: Shortcuts,
+  updates: Updates,
+  help: Help,
+};
+
+const APP_SHORTCUTS = ["search", "import", "toggleSidebar", "toggleTheme", "toggleEyeComfort"];
+
 export function SettingsPage() {
   useBreadcrumbs([{ label: "Settings" }]);
   const [section, setSection] = useState<(typeof SECTIONS)[number]["id"]>("appearance");
+  const [query, setQuery] = useState("");
+  const searchInput = useRef<HTMLInputElement>(null);
+  const shortcuts = useSettings((s) => s.values.shortcuts);
+  const terms = settingsSearchTerms(query);
+  const searching = terms.length > 0;
+
+  function clearSearch() {
+    setQuery("");
+    searchInput.current?.focus();
+  }
+
+  useEffect(() => {
+    const focusSearch = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || !matchesShortcut(event, "Ctrl+F")) return;
+      if (APP_SHORTCUTS.some((action) => matchesShortcut(event, shortcuts[action] ?? DEFAULT_SHORTCUTS[action]))) return;
+      if (document.querySelector('[role="dialog"][data-state="open"]')) return;
+      event.preventDefault();
+      searchInput.current?.focus();
+    };
+    window.addEventListener("keydown", focusSearch);
+    return () => window.removeEventListener("keydown", focusSearch);
+  }, [shortcuts]);
+
   return (
-    <div className="mx-auto flex max-w-5xl flex-col gap-4 px-4 py-7 md:flex-row md:gap-10 md:px-8">
-      <nav className="h-fit shrink-0 md:sticky md:top-7 md:w-48">
-        <h1 className="mb-5 font-serif text-[28px] font-medium">Settings</h1>
-        {/* Phones: the section list becomes a horizontally scrolling tab strip. */}
-        <ul className="-m-1 flex gap-1 overflow-x-auto p-1 [scrollbar-width:none] md:block md:space-y-0.5 [&_button]:max-md:whitespace-nowrap">
-          {SECTIONS.map((s) => (
-            <li key={s.id}>
-              <button onClick={() => setSection(s.id)} className={cn("flex h-8 w-full items-center gap-2.5 rounded-md px-2.5 text-[13px] font-medium", section === s.id ? "bg-surface text-fg shadow-sm ring-1 ring-border" : "text-muted hover:bg-bg-subtle hover:text-fg")}>
-                <s.icon className={cn("size-4", section === s.id ? "text-accent" : "text-subtle")} /> {s.label}
-              </button>
-            </li>
-          ))}
-        </ul>
-      </nav>
-      <div className="min-w-0 flex-1 md:pt-16">
-        {section === "appearance" && (
-          <>
-            <Appearance />
-            <Group title="Eye comfort">
-              <div className="py-4">
-                <EyeComfortControls />
+    <div className="mx-auto max-w-5xl px-4 py-7 md:px-8" onKeyDown={(event) => {
+      if (event.key !== "Escape" || event.defaultPrevented || event.nativeEvent.isComposing || !query) return;
+      event.preventDefault();
+      clearSearch();
+    }}>
+      <h1 className="mb-5 font-serif text-[28px] font-medium">Settings</h1>
+      <div role="search" aria-label="Settings" className="relative mb-4 md:max-w-sm">
+        <Search aria-hidden className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" />
+        <Input
+          ref={searchInput}
+          type="search"
+          aria-label="Search settings"
+          placeholder="Search settings"
+          className="w-full pl-9 max-md:min-h-11 max-md:min-h-[max(44px,2.75rem)]"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+        />
+      </div>
+      <div className="flex flex-col gap-4 md:flex-row md:gap-10">
+        {!searching && (
+          <nav aria-label="Settings sections" className="h-fit shrink-0 md:sticky md:top-7 md:w-48">
+            {/* Phones: the section list becomes a horizontally scrolling tab strip. */}
+            <ul className="-m-1 flex gap-1 overflow-x-auto p-1 [scrollbar-width:none] md:block md:space-y-0.5 [&_button]:max-md:whitespace-nowrap">
+              {SECTIONS.map((s) => (
+                <li key={s.id}>
+                  <button onClick={() => setSection(s.id)} aria-current={section === s.id ? "true" : undefined} className={cn("flex h-8 w-full items-center gap-2.5 rounded-md px-2.5 text-[13px] font-medium", section === s.id ? "bg-surface text-fg shadow-sm ring-1 ring-border" : "text-muted hover:bg-bg-subtle hover:text-fg")}>
+                    <s.icon className={cn("size-4", section === s.id ? "text-accent" : "text-subtle")} /> {s.label}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </nav>
+        )}
+        <SearchTerms.Provider value={terms}>
+          <div className="min-w-0 flex-1 [&:has([data-settings-result])>[data-empty-search]]:hidden">
+            {SECTIONS.filter((s) => searching || s.id === section).map(({ id, label }) => {
+              const Content = SECTION_CONTENT[id];
+              return (
+                <div key={id} className={searching ? showWithResults : undefined}>
+                  {searching && <h2 className="mb-2 font-serif text-[19px] font-medium">{label}</h2>}
+                  <Content />
+                </div>
+              );
+            })}
+            {searching && (
+              <div data-empty-search className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-surface p-4">
+                <p role="status" className="min-w-0 break-words text-sm text-muted">No settings match "{query.trim()}"</p>
+                <Button size="sm" className="max-md:min-h-11 max-md:min-h-[max(44px,2.75rem)]" onClick={clearSearch}>Clear search</Button>
               </div>
-            </Group>
-          </>
-        )}
-        {section === "reading" && <Reading />}
-        {section === "library" && (
-          <>
-            <LibrarySettings />
-            <LanguagesSettings />
-          </>
-        )}
-        {section === "data" && <Data />}
-        {section === "shortcuts" && <Shortcuts />}
-        {section === "updates" && <Updates />}
-        {section === "help" && <Help />}
+            )}
+          </div>
+        </SearchTerms.Provider>
       </div>
     </div>
   );

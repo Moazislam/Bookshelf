@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { api, isMobile } from "@/services/api";
 import { migrateReadingWidth, type ReadingWidth } from "@/features/reading/typography";
+import { normalizeUiTextSize, UI_TEXT_SIZE_SCALE, type UiTextSize } from "./uiTextSize";
 
 export type ThemeMode = "system" | "light" | "dark";
 export type Accent = "ember" | "ink" | "moss" | "plum" | "slate";
@@ -27,6 +28,7 @@ export interface Settings {
   "appearance.accent": Accent;
   "appearance.density": "comfortable" | "compact";
   "appearance.uiFont": "inter" | "system";
+  "appearance.textSize": UiTextSize;
   "appearance.lightPalette": LightPalette;
   "appearance.darkPalette": DarkPalette;
   "comfort.enabled": boolean;
@@ -104,6 +106,7 @@ export const DEFAULT_SETTINGS: Settings = {
   "appearance.accent": "ember",
   "appearance.density": "comfortable",
   "appearance.uiFont": "inter",
+  "appearance.textSize": "default",
   "appearance.lightPalette": "paper",
   "appearance.darkPalette": "charcoal",
   "comfort.enabled": false,
@@ -168,6 +171,7 @@ export const useSettings = create<SettingsState>((set, get) => ({
     try {
       const { "reading.margins": oldMargins, ...stored } = await api.getSettings();
       const values = { ...DEFAULT_SETTINGS, ...(stored as Partial<Settings>) };
+      values["appearance.textSize"] = normalizeUiTextSize(stored["appearance.textSize"]);
       const width = migrateReadingWidth(stored["reading.width"], oldMargins);
       values["reading.width"] = width ?? DEFAULT_SETTINGS["reading.width"];
       if (width && width !== stored["reading.width"]) {
@@ -210,6 +214,7 @@ export function applyAppearance(v: Settings) {
   root.dataset.accent = v["appearance.accent"];
   root.dataset.density = v["appearance.density"];
   root.style.setProperty("--font-sans", v["appearance.uiFont"] === "system" ? "system-ui, 'Segoe UI', sans-serif" : "");
+  root.style.setProperty("--ui-text-scale", String(UI_TEXT_SIZE_SCALE[v["appearance.textSize"]]));
   try {
     localStorage.setItem("bookshelf.theme", v["appearance.theme"]);
     localStorage.setItem("bookshelf.accent", v["appearance.accent"]);
