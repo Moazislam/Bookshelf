@@ -1,11 +1,10 @@
-import { toast } from "sonner";
 import { create } from "zustand";
-import { api, errorMessage } from "@/services/api";
+import { api } from "@/services/api";
+import { queueUndoRemoval } from "@/features/undoRemoval";
 import type { Bookmark, Highlight } from "@/types";
 import { useReader } from "./store";
 
 const useHiddenItems = create<{ ids: ReadonlySet<string> }>(() => ({ ids: new Set() }));
-const pending = new Map<string, () => void>();
 
 export function visibleReaderItems<T extends { id: string }>(items: T[], hidden = useHiddenItems.getState().ids): T[] {
   return hidden.size ? items.filter((item) => !hidden.has(item.id)) : items;
@@ -16,19 +15,6 @@ export function useVisibleReaderItems<T extends { id: string }>(items: T[] | nul
   return items && visibleReaderItems(items, hidden);
 }
 
-function flushReaderDeletions() {
-  pending.forEach((commit) => commit());
-}
-
-function finish(id: string) {
-  const existed = pending.delete(id);
-  if (!pending.size) {
-    window.removeEventListener("beforeunload", flushReaderDeletions);
-    window.removeEventListener("pagehide", flushReaderDeletions);
-  }
-  return existed;
-}
-
 function scheduleDeletion(
   kind: "highlight" | "bookmark" | "note",
   id: string,
@@ -37,35 +23,20 @@ function scheduleDeletion(
 ) {
   const { ids } = useHiddenItems.getState();
   if (ids.has(id)) return;
-  const restore = () => {
-    const next = new Set(useHiddenItems.getState().ids);
-    next.delete(id);
-    useHiddenItems.setState({ ids: next });
-    effects?.restore();
-  };
-  const commit = () => {
-    if (!finish(id)) return;
-    // Keep successfully deleted IDs hidden from any read that was already in flight.
-    void remove().catch((error) => {
-      restore();
-      toast.error(`Could not delete ${kind}`, { description: errorMessage(error) });
-    });
-  };
-
-  if (!pending.size) {
-    window.addEventListener("beforeunload", flushReaderDeletions);
-    window.addEventListener("pagehide", flushReaderDeletions);
-  }
-  pending.set(id, commit);
   useHiddenItems.setState({ ids: new Set(ids).add(id) });
   effects?.hide();
-
-  toast(`${kind[0].toUpperCase()}${kind.slice(1)} deleted`, {
-    duration: 6000,
-    classNames: { actionButton: "max-md:!min-h-11 max-md:!min-w-11" },
-    action: { label: "Undo", onClick: () => { if (finish(id)) restore(); } },
-    onAutoClose: commit,
-    onDismiss: commit,
+  // The shared queue also commits on route changes, page unload and window close.
+  queueUndoRemoval({
+    message: `${kind[0].toUpperCase()}${kind.slice(1)} deleted`,
+    failureMessage: `Could not delete ${kind}`,
+    restore: () => {
+      const next = new Set(useHiddenItems.getState().ids);
+      next.delete(id);
+      useHiddenItems.setState({ ids: next });
+      effects?.restore();
+    },
+    // Keep successfully deleted IDs hidden from any read that was already in flight.
+    commit: remove,
   });
 }
 
