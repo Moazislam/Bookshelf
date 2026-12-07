@@ -172,6 +172,17 @@
   --animate-slide-in-left: slide-in-left var(--motion-normal) var(--motion-ease);
 }
 
+/* Existing UI labels also use pixel-based text utilities, which do not follow the root size. */
+@utility text-* {
+  font-size: calc(--value([length]) * var(--ui-text-scale, 1));
+}
+
+@layer utilities {
+  /* The cover artwork's typography follows the cover dimensions. */
+  .text-\[13cqw\] { font-size: 13cqw; }
+  .text-\[7\.5cqw\] { font-size: 7.5cqw; }
+}
+
 @keyframes slide-in-left { from { transform: translateX(-100%); } to { transform: translateX(0); } }
 @keyframes slide-out-left { from { transform: translateX(0); } to { transform: translateX(-100%); } }
 
@@ -229,12 +240,13 @@
 @layer base {
   * { border-color: var(--border); }
   html, body, #root { height: 100%; }
+  html { font-size: calc(100% * var(--ui-text-scale, 1)); }
   body {
     margin: 0;
     background: var(--bg);
     color: var(--fg);
     font-family: var(--font-sans);
-    font-size: 14px;
+    font-size: 0.875rem;
     line-height: 1.5;
     -webkit-font-smoothing: antialiased;
     font-feature-settings: "cv11", "ss01";
@@ -317,7 +329,7 @@
 .reader-prose :is(pre, code) { hyphens: none !important; }
 
 /* TipTap editor */
-.note-editor .ProseMirror { outline: none; min-height: 50vh; font-family: var(--font-sans); font-size: 15px; line-height: 1.7; }
+.note-editor .ProseMirror { outline: none; min-height: 50vh; font-family: var(--font-sans); font-size: 0.9375rem; line-height: 1.7; }
 .note-editor .ProseMirror h1 { font-family: var(--font-serif); font-size: 1.8em; font-weight: 600; margin: 1em 0 0.4em; }
 .note-editor .ProseMirror h2 { font-family: var(--font-serif); font-size: 1.4em; font-weight: 600; margin: 1em 0 0.4em; }
 .note-editor .ProseMirror h3 { font-size: 1.15em; font-weight: 600; margin: 1em 0 0.4em; }
