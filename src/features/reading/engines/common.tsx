@@ -1,6 +1,8 @@
+import { createContext, useContext, useMemo, useSyncExternalStore, type CSSProperties } from "react";
 import { FileWarning } from "lucide-react";
 import { Spinner } from "@/components/ui";
 import { useSettings, type ReadingTheme } from "@/stores/settings";
+import { READING_LINE_LENGTHS, typographyFromSettings, type ReadingTypography } from "../typography";
 
 export function EngineLoading({ label = "Opening document…" }: { label?: string }) {
   return (
@@ -32,42 +34,73 @@ export interface ReadingPalette {
   fg: string;
   muted: string;
   link: string;
+  dark: boolean;
 }
 
 /** Resolve the reading theme (auto follows the app theme). */
 export function readingPalette(theme: ReadingTheme): ReadingPalette {
   if (theme === "auto") {
-    // Follow the active colour theme (Paper, Midnight, Sepia, …).
-    const css = getComputedStyle(document.documentElement);
+    const root = document.documentElement;
+    const css = getComputedStyle(root);
     const v = (n: string, f: string) => css.getPropertyValue(n).trim() || f;
-    return { bg: v("--reading-bg", "#fffdf9"), fg: v("--reading-fg", "#24211d"), muted: v("--reading-muted", "#6c675f"), link: v("--accent", "#a5502b") };
+    const dark = root.classList.contains("dark");
+    const fallback = readingPalette(dark ? "dark" : "light");
+    return { bg: v("--bg", fallback.bg), fg: v("--fg", fallback.fg), muted: v("--fg-muted", fallback.muted), link: v("--accent", fallback.link), dark };
   }
-  const t = theme;
-  switch (t) {
+  switch (theme) {
     case "sepia":
-      return { bg: "#f4ecd8", fg: "#4a3b28", muted: "#7d6b52", link: "#9a5b2b" };
+      return { bg: "#f4ecd8", fg: "#4a3b28", muted: "#7d6b52", link: "#9a5b2b", dark: false };
     case "dark":
-      return { bg: "#18181b", fg: "#dedbd4", muted: "#9a968e", link: "#e0a37f" };
+      return { bg: "#18181b", fg: "#dedbd4", muted: "#9a968e", link: "#e0a37f", dark: true };
+    case "true-black":
+      return { bg: "#000000", fg: "#e8e6e1", muted: "#9a968e", link: "#e0a37f", dark: true };
     default:
-      return { bg: "#fffdf9", fg: "#24211d", muted: "#6c675f", link: "#a5502b" };
+      return { bg: "#fffdf9", fg: "#24211d", muted: "#6c675f", link: "#a5502b", dark: false };
   }
 }
 
-export const FONT_STACKS: Record<string, string> = {
+function subscribeToAppPalette(onChange: () => void) {
+  const observer = new MutationObserver(onChange);
+  observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "data-palette", "data-accent"] });
+  return () => observer.disconnect();
+}
+
+function appPaletteSnapshot() {
+  const root = document.documentElement;
+  return `${root.classList.contains("dark")}/${root.dataset.palette}/${root.dataset.accent}`;
+}
+
+export function useReadingPalette(theme: ReadingTheme) {
+  const appPalette = useSyncExternalStore(subscribeToAppPalette, appPaletteSnapshot);
+  return useMemo(() => readingPalette(theme), [theme, appPalette]);
+}
+
+export const FONT_STACKS: Record<ReadingTypography["font"], string> = {
   literata: "'Literata Variable', Georgia, serif",
   serif: "'Source Serif 4 Variable', Georgia, 'Times New Roman', serif",
   sans: "'Inter Variable', 'Segoe UI', system-ui, sans-serif",
   publisher: "",
 };
 
+export const ReadingTypographyContext = createContext<ReadingTypography | null>(null);
+
+export function useGlobalTypography() {
+  const values = useSettings((s) => s.values);
+  return useMemo(() => typographyFromSettings(values), [values]);
+}
+
 export function useTypography() {
-  const v = useSettings((s) => s.values);
+  const book = useContext(ReadingTypographyContext);
+  const defaults = useGlobalTypography();
+  return book ?? defaults;
+}
+
+export function readingTextStyle(typography: ReadingTypography) {
   return {
-    font: v["reading.font"],
-    fontSize: v["reading.fontSize"],
-    lineHeight: v["reading.lineHeight"],
-    align: v["reading.align"],
-    margins: v["reading.margins"],
-    theme: v["reading.theme"],
-  };
+    fontFamily: FONT_STACKS[typography.font] || undefined,
+    fontSize: (18 * typography.fontSize) / 100,
+    lineHeight: typography.lineHeight,
+    textAlign: typography.align,
+    maxWidth: `${READING_LINE_LENGTHS[typography.width]}ch`,
+  } satisfies CSSProperties;
 }

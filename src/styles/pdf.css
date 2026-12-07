@@ -25,7 +25,8 @@
   --scale-round-x: 1px;
   --scale-round-y: 1px;
 }
-.dark .pdf-page.pdf-dim canvas { filter: invert(0.9) hue-rotate(180deg); }
+.pdf-page.pdf-dim { background: var(--pdf-invert-page-bg); }
+.pdf-page.pdf-dim canvas { filter: invert(var(--pdf-invert, 0.9)) hue-rotate(180deg) brightness(var(--pdf-invert-brightness, 1)); }
 .pdf-base-canvas,
 .pdf-detail-canvas { position: absolute; display: block; pointer-events: none; border-radius: 2px; }
 .pdf-base-canvas { inset: 0; width: 100%; height: 100%; }
@@ -92,7 +93,7 @@
 .textLayer.selecting .endOfContent { top: 0; }
 
 .pdf-hl-layer { position: absolute; inset: 0; z-index: 1; pointer-events: none; mix-blend-mode: multiply; }
-.dark .pdf-hl-layer { mix-blend-mode: normal; }
+[data-pdf-dark-pages] .pdf-hl-layer { mix-blend-mode: normal; }
 .pdf-hl-layer > div { position: absolute; background: var(--hl); border-radius: 2px; pointer-events: auto; cursor: pointer; }
 .pdf-hl-layer > div.active { outline: 2px solid var(--accent); outline-offset: 1px; }
 .textLayer ::highlight(bookshelf-pdf-find) { background-color: #ffe16b80; color: transparent; }

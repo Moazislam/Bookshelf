@@ -1,9 +1,10 @@
 import { create } from "zustand";
 import { api, isMobile } from "@/services/api";
+import { migrateReadingWidth, type ReadingWidth } from "@/features/reading/typography";
 
 export type ThemeMode = "system" | "light" | "dark";
 export type Accent = "ember" | "ink" | "moss" | "plum" | "slate";
-export type ReadingTheme = "auto" | "light" | "sepia" | "dark";
+export type ReadingTheme = "auto" | "light" | "sepia" | "dark" | "true-black";
 export type LightPalette = "paper" | "snow" | "sepia" | "sage";
 export type DarkPalette = "charcoal" | "midnight" | "oled" | "mocha";
 
@@ -45,7 +46,7 @@ export interface Settings {
   "reading.fontSize": number; // percent
   "reading.lineHeight": number;
   "reading.align": "left" | "justify";
-  "reading.margins": number; // 0..4
+  "reading.width": ReadingWidth;
   "reading.theme": ReadingTheme;
   "reading.epubFlow": "paginated" | "scrolled";
   "reading.comicFit": "width" | "height" | "both";
@@ -122,7 +123,7 @@ export const DEFAULT_SETTINGS: Settings = {
   "reading.fontSize": 100,
   "reading.lineHeight": 1.65,
   "reading.align": "left",
-  "reading.margins": 2,
+  "reading.width": "medium",
   "reading.theme": "auto",
   "reading.epubFlow": "paginated",
   "reading.comicFit": "height",
@@ -165,8 +166,13 @@ export const useSettings = create<SettingsState>((set, get) => ({
   loaded: false,
   load: async () => {
     try {
-      const stored = await api.getSettings();
+      const { "reading.margins": oldMargins, ...stored } = await api.getSettings();
       const values = { ...DEFAULT_SETTINGS, ...(stored as Partial<Settings>) };
+      const width = migrateReadingWidth(stored["reading.width"], oldMargins);
+      values["reading.width"] = width ?? DEFAULT_SETTINGS["reading.width"];
+      if (width && width !== stored["reading.width"]) {
+        await api.setSetting("reading.width", width).catch((e) => console.warn("Could not migrate reading width", e));
+      }
       values.shortcuts = { ...DEFAULT_SHORTCUTS, ...(values.shortcuts ?? {}) };
       values["dashboard.sections"] = { ...DEFAULT_SETTINGS["dashboard.sections"], ...(values["dashboard.sections"] ?? {}) };
       set({ values, loaded: true });

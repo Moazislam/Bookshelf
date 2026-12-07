@@ -5,10 +5,11 @@ import { api, errorMessage } from "@/services/api";
 import { needsOcr, useOcr } from "@/services/ocr";
 import { useReader, HIGHLIGHT_COLORS, isCustomColor, swatchOf, type TocItem } from "./store";
 import { jumpToHighlight } from "./AnnotationPopovers";
+import { deleteReaderBookmark, deleteReaderHighlight, deleteReaderNote, useVisibleReaderItems } from "./readerDeletion";
 import { fitPanelWidths, maxPanelWidth, PANEL_MIN } from "./readerLayout";
 import { PdfThumbnails } from "./engines/PdfEngine";
 import { ComicThumbnails } from "./engines/ComicEngine";
-import { Button, EmptyState, Input, Progress, Spinner } from "@/components/ui";
+import { Button, DialogClose, EmptyState, Input, Progress, Spinner } from "@/components/ui";
 import { Sheet, usePhoneLayout } from "@/components/ui/Sheet";
 import { NoteEditor } from "@/components/notes/NoteEditor";
 import { TagChip } from "@/components/library/TagPicker";
@@ -185,6 +186,17 @@ function PanelTabs<T extends string>({ value, onChange, tabs }: { value: T; onCh
   );
 }
 
+function PanelDeleteButton({ label, onClick, className }: { label: string; onClick: () => void; className?: string }) {
+  const phone = usePhoneLayout();
+  const button = (
+    <Button variant="ghost" size="icon-sm" aria-label={label} onClick={onClick} className={cn("hover:text-danger", className)}>
+      <Trash />
+    </Button>
+  );
+  // The modal sheet traps focus, so close it before the reader offers Undo outside it.
+  return phone ? <DialogClose asChild>{button}</DialogClose> : button;
+}
+
 // ---------------------------------------------------------------------------
 // Left panel: contents, pages, bookmarks, search
 // ---------------------------------------------------------------------------
@@ -240,7 +252,8 @@ function BookmarksTab() {
     if (!t) return;
     try {
       const b = await api.createBookmark({ documentId: doc.id, locator: t.locator, label: t.label, sortKey: t.sortKey });
-      set({ bookmarks: [...bookmarks, b].sort((a, c) => a.sortKey - c.sortKey) });
+      const reader = useReader.getState();
+      if (reader.doc?.id === doc.id) set({ bookmarks: [...reader.bookmarks, b].sort((a, c) => a.sortKey - c.sortKey) });
     } catch (e) {
       toast.error("Could not add bookmark", { description: errorMessage(e) });
     }
@@ -263,7 +276,8 @@ function BookmarksTab() {
                   onSubmit={async (e) => {
                     e.preventDefault();
                     const updated = await api.updateBookmark(b.id, label);
-                    set({ bookmarks: bookmarks.map((x) => (x.id === b.id ? updated : x)) });
+                    const reader = useReader.getState();
+                    if (reader.doc?.id === doc.id) set({ bookmarks: reader.bookmarks.map((x) => (x.id === b.id ? updated : x)) });
                     setEditing(null);
                   }}
                 >
@@ -275,19 +289,9 @@ function BookmarksTab() {
                     <div className="line-clamp-2 text-[13px] font-medium">{b.label}</div>
                     <div className="text-[11px] text-subtle">{relativeTime(b.createdAt)}</div>
                   </button>
-                  <div className="flex opacity-0 group-hover:opacity-100">
+                  <div className="flex md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100">
                     <Button variant="ghost" size="icon-sm" aria-label="Rename" onClick={() => { setEditing(b.id); setLabel(b.label); }}><Pencil /></Button>
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label="Delete bookmark"
-                      onClick={async () => {
-                        await api.deleteBookmark(b.id);
-                        set({ bookmarks: useReader.getState().bookmarks.filter((x) => x.id !== b.id) });
-                      }}
-                    >
-                      <Trash />
-                    </Button>
+                    <PanelDeleteButton label="Delete bookmark" onClick={() => deleteReaderBookmark(b)} />
                   </div>
                 </div>
               )}
@@ -450,10 +454,10 @@ function HighlightsTab() {
       ) : (
         <ul className="min-h-0 flex-1 space-y-1 overflow-y-auto px-2 pb-3">
           {shown.map((h) => (
-            <li key={h.id}>
+            <li key={h.id} className="group flex items-start gap-1 rounded-md hover:bg-bg-subtle focus-within:bg-bg-subtle">
               <button
                 onClick={() => jumpToHighlight(h)}
-                className="group flex w-full gap-2.5 rounded-md px-2.5 py-2 text-left hover:bg-bg-subtle"
+                className="flex min-w-0 flex-1 gap-2.5 rounded-md px-2.5 py-2 text-left"
               >
                 <span className="mt-0.5 w-[3px] shrink-0 self-stretch rounded-full" style={{ background: swatchOf(h.color) }} />
                 <span className="min-w-0 flex-1">
@@ -462,6 +466,11 @@ function HighlightsTab() {
                   <span className="mt-1 block text-[11px] text-subtle">{[h.label, relativeTime(h.createdAt)].filter(Boolean).join(" · ")}</span>
                 </span>
               </button>
+              <PanelDeleteButton
+                label="Delete highlight"
+                onClick={() => deleteReaderHighlight(h)}
+                className="shrink-0 md:mt-1 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100"
+              />
             </li>
           ))}
         </ul>
@@ -473,14 +482,23 @@ function HighlightsTab() {
 function NotesTab({ openNoteId, setOpenNoteId }: { openNoteId: string | null; setOpenNoteId: (id: string | null) => void }) {
   const doc = useReader((s) => s.doc)!;
   const [notes, setNotes] = useState<Note[] | null>(null);
+  const visibleNotes = useVisibleReaderItems(notes);
   useEffect(() => {
-    api.listNotes(doc.id).then(setNotes).catch(() => setNotes([]));
+    let alive = true;
+    api.listNotes(doc.id).then((loaded) => {
+      if (alive) setNotes(loaded);
+    }).catch((error) => {
+      if (!alive) return;
+      console.warn("Could not load document notes", error);
+      setNotes([]);
+    });
+    return () => { alive = false; };
   }, [doc.id, openNoteId]);
-  const open = notes?.find((n) => n.id === openNoteId);
+  const open = visibleNotes?.find((n) => n.id === openNoteId);
 
   const create = async () => {
     const n = await api.createNote({ documentId: doc.id, title: "", body: "" });
-    setNotes([n, ...(notes ?? [])]);
+    setNotes((current) => [n, ...(current ?? [])]);
     setOpenNoteId(n.id);
   };
 
@@ -489,19 +507,14 @@ function NotesTab({ openNoteId, setOpenNoteId }: { openNoteId: string | null; se
       <div className="flex min-h-0 flex-1 flex-col">
         <div className="flex items-center gap-2 px-3 py-2">
           <Button variant="ghost" size="sm" onClick={() => setOpenNoteId(null)}>← All notes</Button>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            className="ml-auto hover:text-danger"
-            aria-label="Delete note"
-            onClick={async () => {
-              if (!window.confirm("Delete this note? This cannot be undone.")) return;
-              await api.deleteNote(open.id);
+          <PanelDeleteButton
+            className="ml-auto"
+            label="Delete note"
+            onClick={() => {
+              deleteReaderNote(open.id);
               setOpenNoteId(null);
             }}
-          >
-            <Trash />
-          </Button>
+          />
         </div>
         {open.highlightText && (
           <blockquote className="mx-3 mb-2 border-l-2 border-accent pl-3 font-reading text-[13px] italic text-muted line-clamp-4">{open.highlightText}</blockquote>
@@ -517,13 +530,13 @@ function NotesTab({ openNoteId, setOpenNoteId }: { openNoteId: string | null; se
       <div className="p-3">
         <Button className="w-full" onClick={create}><Plus /> New note</Button>
       </div>
-      {notes === null ? (
+      {visibleNotes === null ? (
         <div className="flex justify-center py-6"><Spinner className="text-subtle" /></div>
-      ) : notes.length === 0 ? (
+      ) : visibleNotes.length === 0 ? (
         <p className="px-5 py-6 text-center text-[13px] text-subtle">Notes you write about this document live here and in your Notes workspace.</p>
       ) : (
         <ul className="min-h-0 flex-1 space-y-1 overflow-y-auto px-2 pb-3">
-          {notes.map((n) => (
+          {visibleNotes.map((n) => (
             <li key={n.id}>
               <button onClick={() => setOpenNoteId(n.id)} className="w-full rounded-md px-2.5 py-2 text-left hover:bg-bg-subtle">
                 <div className="truncate text-[13px] font-medium">{n.title || "Untitled note"}</div>

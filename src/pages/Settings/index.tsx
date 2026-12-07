@@ -14,6 +14,8 @@ import { enqueuePdfProcessing } from "@/services/pdfProcessing";
 import { refreshOcrModelStatus, useOcr } from "@/services/ocr";
 import { downloadLanguagePack, refreshLanguages, useLanguages } from "@/stores/languages";
 import { LanguagePicker } from "@/features/ocr/OcrDialog";
+import { readingTextStyle, useGlobalTypography, useReadingPalette } from "@/features/reading/engines/common";
+import { READING_LINE_LENGTHS, READING_THEME_OPTIONS, READING_WIDTH_OPTIONS } from "@/features/reading/typography";
 import { Button, Input, Kbd, SegmentedControl, Select, Progress, Slider, Spinner, Switch } from "@/components/ui";
 import { highlightsToMarkdown, notesToMarkdown } from "@/features/annotations/export";
 import { cn, formatBytes } from "@/utils";
@@ -126,6 +128,8 @@ function Appearance() {
 function Reading() {
   const v = useSettings((s) => s.values);
   const set = useSettings((s) => s.set);
+  const typography = useGlobalTypography();
+  const palette = useReadingPalette(typography.theme);
   return (
     <>
       <Group title="Reader controls">
@@ -170,9 +174,9 @@ function Reading() {
           <Switch checked={v["reading.pdfRightToLeft"]} onChange={(x) => set("reading.pdfRightToLeft", x)} label="Right-to-left spreads" />
         </Row>
       </Group>
-      <Group title="EPUB & text">
+      <Group title="Typography">
         <Row label="Reading theme">
-          <SegmentedControl value={v["reading.theme"]} onChange={(x) => set("reading.theme", x)} options={[{ value: "auto", label: "Auto" }, { value: "light", label: "Light" }, { value: "sepia", label: "Sepia" }, { value: "dark", label: "Dark" }]} />
+          <SegmentedControl value={v["reading.theme"]} onChange={(x) => set("reading.theme", x)} options={READING_THEME_OPTIONS} className="flex-wrap" />
         </Row>
         <Row label="Font">
           <Select value={v["reading.font"]} onChange={(e) => set("reading.font", e.target.value as Settings["reading.font"])} className="w-48">
@@ -188,8 +192,8 @@ function Reading() {
         <Row label="Line spacing" description={v["reading.lineHeight"].toFixed(2)}>
           <Slider value={v["reading.lineHeight"]} min={1.2} max={2.4} step={0.05} onChange={(x) => set("reading.lineHeight", x)} className="w-48" label="Line spacing" />
         </Row>
-        <Row label="Margins">
-          <Slider value={v["reading.margins"]} min={0} max={4} step={1} onChange={(x) => set("reading.margins", x)} className="w-48" label="Margins" />
+        <Row label="Line length" description={`Up to ${READING_LINE_LENGTHS[typography.width]} characters`}>
+          <SegmentedControl value={v["reading.width"]} onChange={(x) => set("reading.width", x)} options={READING_WIDTH_OPTIONS} />
         </Row>
         <Row label="Text alignment">
           <SegmentedControl value={v["reading.align"]} onChange={(x) => set("reading.align", x)} options={[{ value: "left", label: "Left" }, { value: "justify", label: "Justified" }]} />
@@ -197,6 +201,14 @@ function Reading() {
         <Row label="EPUB layout">
           <SegmentedControl value={v["reading.epubFlow"]} onChange={(x) => set("reading.epubFlow", x)} options={[{ value: "paginated", label: "Paginated" }, { value: "scrolled", label: "Continuous scroll" }]} />
         </Row>
+        <div className="py-4">
+          <h3 className="mb-3 text-[14px] font-medium">Reading preview</h3>
+          <div className="rounded-lg border border-border px-4 py-5" style={{ background: palette.bg, color: palette.fg }}>
+            <div className="prose-reader reader-prose mx-auto" data-align={typography.align} style={readingTextStyle(typography)}>
+              <p>Some books are best read slowly. A few quiet pages can make a familiar place feel different, or leave you with a question to carry into the next chapter.</p>
+            </div>
+          </div>
+        </div>
       </Group>
     </>
   );

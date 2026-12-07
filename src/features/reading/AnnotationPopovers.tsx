@@ -7,6 +7,7 @@ import { androidHaptic } from "@/services/androidSystem";
 import { BackPriority, useBackHandler } from "@/hooks/useBackHandler";
 import { useReducedMotion } from "@/hooks/useReducedMotion";
 import { useReader, HIGHLIGHT_COLORS, isCustomColor, swatchOf, type PendingSelection } from "./store";
+import { deleteReaderHighlight } from "./readerDeletion";
 import { ColorWheel } from "./ColorWheel";
 import { parentFrameRect } from "./engines/readerFrame";
 import { useDefine } from "@/features/dictionary/store";
@@ -340,24 +341,6 @@ export function HighlightPopover({ onAddNote }: { onAddNote: (highlightId: strin
   // exit (including a swipe-down release), so the same root element is returned below.
   if (!active || !h) return phone ? <Sheet open={false} title="Highlight" onOpenChange={() => {}}>{null}</Sheet> : null;
 
-  const remove = async () => {
-    try {
-      await api.deleteHighlight(h.id);
-      set({ highlights: useReader.getState().highlights.filter((x) => x.id !== h.id), activeHighlight: null });
-      toast("Highlight deleted", {
-        action: {
-          label: "Undo",
-          onClick: async () => {
-            const restored = await api.createHighlight({ documentId: h.documentId, locator: h.locator, label: h.label, anchor: h.anchor, text: h.text, color: h.color, comment: h.comment, sortKey: h.sortKey });
-            set({ highlights: [...useReader.getState().highlights, restored].sort((a, b) => a.sortKey - b.sortKey) });
-          },
-        },
-      });
-    } catch (e) {
-      toast.error("Could not delete highlight", { description: errorMessage(e) });
-    }
-  };
-
   const controls = (
     <>
       {/* pt-1: the phone sheet scrolls, so it would clip the selected dot's ring. */}
@@ -368,7 +351,7 @@ export function HighlightPopover({ onAddNote }: { onAddNote: (highlightId: strin
             <Button variant="ghost" size="icon-sm" onClick={() => onAddNote(h.id)} aria-label="Add a note"><StickyNote /></Button>
           </Tooltip>
           <Tooltip content="Delete highlight" side="top">
-            <Button variant="ghost" size="icon-sm" onClick={remove} aria-label="Delete highlight" className="hover:text-danger"><Trash /></Button>
+            <Button variant="ghost" size="icon-sm" onClick={() => deleteReaderHighlight(h)} aria-label="Delete highlight" className="hover:text-danger"><Trash /></Button>
           </Tooltip>
         </div>
       </div>

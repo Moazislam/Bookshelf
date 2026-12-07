@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { useLocation, useNavigate, useParams, useSearchParams, useViewTransitionState } from "react-router-dom";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
@@ -31,6 +31,9 @@ import { flushReadingPosition, scheduleReadingPosition } from "@/features/readin
 import { shouldHandleReaderNavigation } from "@/features/reading/cardFocus";
 import { useReadingSession } from "@/features/reading/session";
 import { useSwipePaging } from "@/features/reading/useSwipePaging";
+import { mergeTypography, READING_LINE_LENGTHS, READING_THEME_OPTIONS, READING_WIDTH_OPTIONS, type ReadingTypography, type TypographyValue } from "@/features/reading/typography";
+import { useBookTypography } from "@/features/reading/useBookTypography";
+import { visibleReaderItems } from "@/features/reading/readerDeletion";
 import { LeftPanel, RightPanel, SidePanel, useSidePanelWidths, type LeftTab, type RightTab } from "@/features/reading/ReaderPanels";
 import { HighlightMotion, HighlightPopover, SelectionPopover } from "@/features/reading/AnnotationPopovers";
 import { DefineHost } from "@/features/dictionary/DefineCard";
@@ -43,7 +46,7 @@ import { PdfDisplayControls, PdfHistoryControls, PdfPageBox } from "@/features/r
 import { EpubEngine } from "@/features/reading/engines/EpubEngine";
 import { TextEngine } from "@/features/reading/engines/TextEngine";
 import { ComicEngine } from "@/features/reading/engines/ComicEngine";
-import { EngineError, EngineLoading, readingPalette } from "@/features/reading/engines/common";
+import { EngineError, EngineLoading, ReadingTypographyContext, readingPalette, useGlobalTypography, useReadingPalette } from "@/features/reading/engines/common";
 import { Button, EmptyState, IconButton, ResponsivePopover, SegmentedControl, Slider, Select, Switch, Tooltip } from "@/components/ui";
 import { usePhoneLayout } from "@/components/ui/Sheet";
 import { ThemeToggle } from "@/components/layout/TopBar";
@@ -59,10 +62,24 @@ import { CaptionStrip, WindowControls, dragRegion, ownTitleBar } from "@/compone
 const DocxEngine = lazy(() => import("@/features/reading/engines/DocxEngine").then((m) => ({ default: m.DocxEngine })));
 const PptxEngine = lazy(() => import("@/features/reading/engines/PptxEngine"));
 
-function TypographyPopover({ format, onPresent }: { format: BookDocument["format"]; onPresent: () => void }) {
+function TypographyPopover({ format, onPresent, book, defaults, effective }: {
+  format: BookDocument["format"];
+  onPresent: () => void;
+  book: ReturnType<typeof useBookTypography>;
+  defaults: ReadingTypography;
+  effective: ReadingTypography;
+}) {
   const v = useSettings((s) => s.values);
   const set = useSettings((s) => s.set);
   const engine = useReader((s) => s.engine);
+  const hasOverrides = Object.keys(book.overrides).length > 0;
+  const [scope, setScope] = useState<"book" | "all">(hasOverrides ? "book" : "all");
+  const autoPalette = useReadingPalette("auto");
+  const typography = scope === "book" ? effective : defaults;
+  const edit = <K extends keyof ReadingTypography,>(field: K, value: TypographyValue<K>) => {
+    if (scope === "book") book.setOverride(field, value);
+    else set(`reading.${field}`, value);
+  };
   if (format === "pdf") {
     return (
       <div className="w-full space-y-4 text-[13px] md:w-64">
@@ -129,27 +146,28 @@ function TypographyPopover({ format, onPresent }: { format: BookDocument["format
   }
   return (
     <div className="w-full space-y-4 text-[13px] md:w-72">
+      <div className="flex flex-wrap items-center justify-between gap-2" role="group" aria-label="Reading settings scope">
+        <SegmentedControl value={scope} onChange={setScope} options={[{ value: "book", label: "This book" }, { value: "all", label: "All books" }]} />
+        {hasOverrides && <Button variant="ghost" size="sm" onClick={book.resetOverrides} className="max-md:min-h-11">Reset to defaults</Button>}
+      </div>
       <div>
         <div className="mb-2 text-[12px] font-medium text-subtle">Theme</div>
-        <div className="grid grid-cols-4 gap-2">
-          {(
-            [
-              ["auto", "Auto", "linear-gradient(135deg,#fffdf9 50%,#18181b 50%)", "#555"],
-              ["light", "Light", "#fffdf9", "#24211d"],
-              ["sepia", "Sepia", "#f4ecd8", "#4a3b28"],
-              ["dark", "Dark", "#18181b", "#dedbd4"],
-            ] as const
-          ).map(([k, label, bg, fg]) => (
-            <button key={k} onClick={() => set("reading.theme", k)} className={cn("flex h-12 flex-col items-center justify-center rounded-md border text-[11px] font-medium", v["reading.theme"] === k ? "border-accent ring-2 ring-accent/30" : "border-border")} style={{ background: bg, color: fg }}>
-              <span className="font-serif text-[15px]">Aa</span>
-              {label}
-            </button>
-          ))}
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(2.75rem,1fr))] gap-2" role="group" aria-label="Reading theme">
+          {READING_THEME_OPTIONS.map(({ value, label }) => {
+            const { bg, fg } = value === "auto" ? autoPalette : readingPalette(value);
+            const selected = typography.theme === value;
+            return (
+              <button key={value} type="button" aria-pressed={selected} onClick={() => edit("theme", value)} className={cn("flex min-h-12 flex-col items-center justify-center rounded-md border px-0.5 text-center text-[11px] leading-tight font-medium max-md:min-w-11", selected ? "border-accent ring-2 ring-accent/30" : "border-border")} style={{ background: bg, color: fg }}>
+                <span aria-hidden="true" className="font-serif text-[15px]">Aa</span>
+                {label}
+              </button>
+            );
+          })}
         </div>
       </div>
       <label className="flex flex-col gap-1.5">
         <span className="text-[12px] font-medium text-subtle">Font</span>
-        <Select value={v["reading.font"]} onChange={(e) => set("reading.font", e.target.value as typeof v["reading.font"])} className="h-11 md:h-8">
+        <Select value={typography.font === "publisher" && format !== "epub" ? "literata" : typography.font} onChange={(e) => edit("font", e.target.value as ReadingTypography["font"])} className="h-11 md:h-8">
           <option value="literata">Literata</option>
           <option value="serif">Source Serif</option>
           <option value="sans">Inter (sans-serif)</option>
@@ -157,23 +175,26 @@ function TypographyPopover({ format, onPresent }: { format: BookDocument["format
         </Select>
       </label>
       <div>
-        <div className="mb-1.5 flex justify-between text-[12px] font-medium text-subtle"><span>Size</span><span className="tabular-nums">{v["reading.fontSize"]}%</span></div>
-        <Slider value={v["reading.fontSize"]} min={70} max={200} step={5} onChange={(x) => set("reading.fontSize", x)} label="Font size" />
+        <div className="mb-1.5 flex justify-between text-[12px] font-medium text-subtle"><span>Size</span><span className="tabular-nums">{typography.fontSize}%</span></div>
+        <Slider value={typography.fontSize} min={70} max={200} step={5} onChange={(x) => edit("fontSize", x)} label="Font size" />
       </div>
       <div>
-        <div className="mb-1.5 flex justify-between text-[12px] font-medium text-subtle"><span>Line spacing</span><span className="tabular-nums">{v["reading.lineHeight"].toFixed(2)}</span></div>
-        <Slider value={v["reading.lineHeight"]} min={1.2} max={2.4} step={0.05} onChange={(x) => set("reading.lineHeight", x)} label="Line spacing" />
+        <div className="mb-1.5 flex justify-between text-[12px] font-medium text-subtle"><span>Line spacing</span><span className="tabular-nums">{typography.lineHeight.toFixed(2)}</span></div>
+        <Slider value={typography.lineHeight} min={1.2} max={2.4} step={0.05} onChange={(x) => edit("lineHeight", x)} label="Line spacing" />
       </div>
       <div>
-        <div className="mb-1.5 flex justify-between text-[12px] font-medium text-subtle"><span>Margins</span></div>
-        <Slider value={v["reading.margins"]} min={0} max={4} step={1} onChange={(x) => set("reading.margins", x)} label="Margins" />
+        <div className="mb-1.5 flex justify-between text-[12px] font-medium text-subtle"><span>Line length</span><span>{READING_LINE_LENGTHS[typography.width]} characters</span></div>
+        <SegmentedControl value={typography.width} onChange={(x) => edit("width", x)} options={READING_WIDTH_OPTIONS} />
       </div>
-      <div className="flex items-center justify-between gap-3 max-md:flex-wrap">
-        <SegmentedControl size="sm" value={v["reading.align"]} onChange={(x) => set("reading.align", x)} options={[{ value: "left", label: "Left" }, { value: "justify", label: "Justify" }]} />
-        {format === "epub" && (
+      <div>
+        <SegmentedControl size="sm" value={typography.align} onChange={(x) => edit("align", x)} options={[{ value: "left", label: "Left" }, { value: "justify", label: "Justify" }]} />
+      </div>
+      {format === "epub" && (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
+          <span className="text-[12px] font-medium text-subtle">EPUB layout</span>
           <SegmentedControl size="sm" value={v["reading.epubFlow"]} onChange={(x) => set("reading.epubFlow", x)} options={[{ value: "paginated", label: "Pages" }, { value: "scrolled", label: "Scroll" }]} />
-        )}
-      </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -411,7 +432,6 @@ function ReaderContent() {
   const engine = useReader((s) => s.engine);
   const location = useReader((s) => s.location);
   const bookmarks = useReader((s) => s.bookmarks);
-  const readingTheme = useSettings((s) => s.values["reading.theme"]);
   const epubFlow = useSettings((s) => s.values["reading.epubFlow"]);
   const pdfLayout = useSettings((s) => s.values["reading.pdfLayout"]);
   const pptxLayout = useSettings((s) => s.values["reading.pptxLayout"]);
@@ -442,6 +462,14 @@ function ReaderContent() {
   const [desktopDisplay, setDesktopDisplay] = useState(false);
   const [presenting, setPresenting] = useState(false);
   const [pdfZoom, setPdfZoom] = useState<PdfZoom>({ zoom: "fit-width", percent: 100 });
+  const bookTypography = useBookTypography(doc?.id === id && !doc?.missing ? id : undefined);
+  const defaults = useGlobalTypography();
+  const typography = useMemo(() => {
+    const effective = mergeTypography(defaults, bookTypography.overrides);
+    // Only EPUB has an embedded publisher font option.
+    return effective.font === "publisher" && doc?.format !== "epub" ? { ...effective, font: "literata" as const } : effective;
+  }, [defaults, bookTypography.overrides, doc?.format]);
+  const palette = useReadingPalette(typography.theme);
 
   const shownLeft = phone ? phonePanel === "left" : leftOpen;
   const shownRight = phone ? phonePanel === "right" : rightOpen;
@@ -453,7 +481,7 @@ function ReaderContent() {
   const showLeft = (open: boolean) => phone ? setPhonePanel(open ? "left" : null) : setLeftOpen(open);
   const showRight = (open: boolean) => phone ? setPhonePanel(open ? "right" : null) : setRightOpen(open);
 
-  const readerReady = Boolean(doc && doc.id === id && !doc.missing && !error && initial !== undefined);
+  const readerReady = Boolean(doc && doc.id === id && !doc.missing && !error && initial !== undefined && bookTypography.ready);
   const readAloud = useReadAloud(readerReady ? id : undefined);
   const { open: readAloudOpen, close: closeReadAloud } = readAloud;
   const readAloudSource = engine?.readAloud;
@@ -548,9 +576,10 @@ function ReaderContent() {
       }
       reset(d);
       setDoc(d);
-      const [highlights, bm, pos] = await Promise.all([api.listHighlights(d.id), api.listBookmarks(d.id), api.getReadingPosition(d.id)]);
+      const [loadedHighlights, bm, pos] = await Promise.all([api.listHighlights(d.id), api.listBookmarks(d.id), api.getReadingPosition(d.id)]);
       if (!alive) return;
-      set({ highlights, bookmarks: bm });
+      const highlights = visibleReaderItems(loadedHighlights);
+      set({ highlights, bookmarks: visibleReaderItems(bm) });
       const hlId = params.get("hl");
       const hl = hlId ? highlights.find((h) => h.id === hlId) : undefined;
       if (routeQuery && d.format !== "pdf") {
@@ -763,7 +792,7 @@ function ReaderContent() {
 
   // The full-page states have no header, so on Windows they get a caption strip for the window buttons.
   if (error) return <div className="flex h-full flex-col"><CaptionStrip /><div className="min-h-0 flex-1"><EngineError message={error} /></div></div>;
-  if (!doc || doc.id !== id || (initial === undefined && !doc.missing)) return <div className="flex h-full flex-col bg-bg"><CaptionStrip /><div className="min-h-0 flex-1"><EngineLoading /></div></div>;
+  if (!doc || doc.id !== id || (!doc.missing && !readerReady)) return <div className="flex h-full flex-col bg-bg"><CaptionStrip /><div className="min-h-0 flex-1"><EngineLoading /></div></div>;
   if (doc.missing) {
     return (
       <div className="flex h-full flex-col bg-bg">
@@ -787,9 +816,9 @@ function ReaderContent() {
 
   const Engine = { pdf: PdfEngine, epub: EpubEngine, txt: TextEngine, md: TextEngine, cbz: ComicEngine, docx: DocxEngine, pptx: PptxEngine }[doc.format];
   const progress = location?.progress ?? doc.progress;
-  const palette = phone && readingTheme !== "auto" ? readingPalette(readingTheme) : undefined;
   const readingStyle = {
-    ...(palette && { "--reading-bg": palette.bg, "--reading-fg": palette.fg }),
+    "--reading-bg": palette.bg,
+    "--reading-fg": palette.fg,
     // Full screen reveals the toolbar over the reader: PDF Find and the scrubber move below it.
     "--reader-chrome-top": `${fullscreen && !chromeHidden ? headerHeight : 0}px`,
     // Phones dock the selection bar above the bottom controls.
@@ -849,7 +878,7 @@ function ReaderContent() {
               <IconButton id="reader-read-aloud" label="Read aloud" active={readAloudOpen} disabled={!readAloudSource} onClick={startReadAloud}><Headphones /></IconButton>
             )}
             <ResponsivePopover open={desktopDisplay} onOpenChange={setDesktopDisplay} title="Display settings" trigger={<Button data-tour="reader-display" variant="ghost" size="icon" aria-label="Display settings"><Type /></Button>} align="end" className="p-4">
-              <TypographyPopover format={doc.format} onPresent={startPresentation} />
+              {desktopDisplay && <TypographyPopover format={doc.format} onPresent={startPresentation} book={bookTypography} defaults={defaults} effective={typography} />}
             </ResponsivePopover>
           </>
         )}
@@ -870,7 +899,7 @@ function ReaderContent() {
             {menu === "display" ? (
               <>
                 <ReaderMenuRow icon={ArrowLeft} onClick={() => setMenu("actions")}>Reader controls</ReaderMenuRow>
-                <TypographyPopover format={doc.format} onPresent={startPresentation} />
+                <TypographyPopover format={doc.format} onPresent={startPresentation} book={bookTypography} defaults={defaults} effective={typography} />
               </>
             ) : (
               <>
@@ -908,12 +937,14 @@ function ReaderContent() {
         <main data-reader-surface="" data-tour="reader-surface" tabIndex={-1} className="relative min-w-0 flex-1 focus:outline-none">
           <div className="absolute inset-0 overflow-clip">
             <div ref={surface} tabIndex={-1} className="relative h-full">
-              <Suspense fallback={<EngineLoading />}>
-                {doc.format === "pdf" ? (
-                  <PdfEngine key={doc.id} doc={doc} initial={initial ?? null} presenting={presenting}
-                    findTarget={routeQuery ? { key: routeKey, query: routeQuery, locator: routeLocator ?? undefined } : undefined} />
-                ) : <Engine key={doc.id} doc={doc} initial={initial ?? null} />}
-              </Suspense>
+              <ReadingTypographyContext value={typography}>
+                <Suspense fallback={<EngineLoading />}>
+                  {doc.format === "pdf" ? (
+                    <PdfEngine key={doc.id} doc={doc} initial={initial ?? null} presenting={presenting}
+                      findTarget={routeQuery ? { key: routeKey, query: routeQuery, locator: routeLocator ?? undefined } : undefined} />
+                  ) : <Engine key={doc.id} doc={doc} initial={initial ?? null} />}
+                </Suspense>
+              </ReadingTypographyContext>
             </div>
           </div>
           {!immersive && !presenting && <PageScrubber key={doc.id} surface={surface} />}
