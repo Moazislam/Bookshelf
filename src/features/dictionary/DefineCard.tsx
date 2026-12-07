@@ -78,7 +78,7 @@ function DownloadPrompt({ lang, sizeBytes }: { lang: DictionaryLanguage; sizeByt
       {download ? (
         <div className="flex items-center gap-3" role="status" aria-label={`Downloading the ${name} dictionary`}>
           <Progress value={fraction} className="flex-1" />
-          <span className="w-9 text-right text-[12px] tabular-nums text-muted">{Math.round(fraction * 100)}%</span>
+          <span className="w-9 text-end text-[12px] tabular-nums text-muted">{Math.round(fraction * 100)}%</span>
         </div>
       ) : (
         <Button size="sm" disabled={busy} onClick={start}><Download /> Download {name} dictionary</Button>

@@ -18,15 +18,17 @@ import type { SearchResults } from "@/types";
 function Snippet({ text, className }: { text: string; className?: string }) {
   return (
     <span className={cn("line-clamp-2 text-[13px] text-muted", className)}>
-      {snippetParts(text).map((p, i) =>
-        p.hit ? (
-          <mark key={i} className="rounded-sm bg-accent-soft px-0.5 font-medium text-fg">
-            {p.text}
-          </mark>
-        ) : (
-          <span key={i}>{p.text}</span>
-        ),
-      )}
+      <bdi dir="auto">
+        {snippetParts(text).map((p, i) =>
+          p.hit ? (
+            <mark key={i} className="rounded-sm bg-accent-soft px-0.5 font-medium text-fg">
+              {p.text}
+            </mark>
+          ) : (
+            <span key={i}>{p.text}</span>
+          ),
+        )}
+      </bdi>
     </span>
   );
 }
@@ -172,9 +174,9 @@ export function SearchPalette() {
                     <Command.Item key={d.id} value={`doc-${d.id}`} onSelect={() => goBook(`/read/${d.id}`, `doc-${d.id}`)} className={itemCls}>
                       <BookTransitionCover source={`search-doc-${d.id}`} doc={d} className={coverCls} small />
                       <div className="min-w-0">
-                        <div className="truncate font-medium">{d.title}</div>
+                        <div className="truncate font-medium"><bdi dir="auto">{d.title}</bdi></div>
                         <div className="truncate text-[12px] text-muted">
-                          {d.author || "Unknown author"} · {FORMAT_LABEL[d.format]}
+                          <bdi dir="auto">{d.author || "Unknown author"}</bdi> · {FORMAT_LABEL[d.format]}
                         </div>
                       </div>
                     </Command.Item>
@@ -195,7 +197,7 @@ export function SearchPalette() {
                       ) : <FileText className="mt-0.5 size-4 shrink-0 text-subtle" />}
                       <div className="min-w-0">
                         <div className="truncate text-[13px] font-medium">
-                          {h.documentTitle}
+                          <bdi dir="auto">{h.documentTitle}</bdi>
                           <span className="font-normal text-subtle"> · {h.label ?? (byId[h.documentId]?.format === "pdf" ? `Page ${h.locator}` : "Text")}</span>
                         </div>
                         <Snippet text={h.snippet} />
@@ -214,8 +216,8 @@ export function SearchPalette() {
                       </div>
                       <div className="min-w-0">
                         <div className="truncate text-[13px] font-medium">
-                          {h.documentTitle}
-                          {h.label && <span className="font-normal text-subtle"> · {h.label}</span>}
+                          <bdi dir="auto">{h.documentTitle}</bdi>
+                          {h.label && <span className="font-normal text-subtle"> · <bdi dir="auto">{h.label}</bdi></span>}
                         </div>
                         <Snippet text={h.snippet} />
                       </div>
@@ -230,8 +232,8 @@ export function SearchPalette() {
                       <StickyNote className="mt-0.5 size-4 shrink-0 text-subtle" />
                       <div className="min-w-0">
                         <div className="truncate text-[13px] font-medium">
-                          {n.title || "Untitled note"}
-                          {n.documentTitle && <span className="font-normal text-subtle"> · {n.documentTitle}</span>}
+                          <bdi dir="auto">{n.title || "Untitled note"}</bdi>
+                          {n.documentTitle && <span className="font-normal text-subtle"> · <bdi dir="auto">{n.documentTitle}</bdi></span>}
                         </div>
                         <Snippet text={n.snippet} />
                       </div>

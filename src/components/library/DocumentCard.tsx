@@ -39,7 +39,7 @@ export const DocumentCard = memo(function DocumentCard({ doc, selected, selectin
   return (
     <DocumentMenu
       doc={doc}
-      className="-mr-1 grid size-6 shrink-0 place-items-center rounded-md text-subtle opacity-0 hover:bg-bg-subtle hover:text-fg group-hover:opacity-100 group-focus-within:opacity-100 data-[state=open]:opacity-100 max-md:absolute max-md:right-1 max-md:top-0 max-md:size-11 max-md:text-white max-md:opacity-100 max-md:[&_svg]:rounded-md max-md:[&_svg]:bg-black/55 max-md:[&_svg]:size-6 max-md:[&_svg]:p-0.5 max-md:active:bg-black/20"
+      className="-me-1 grid size-6 shrink-0 place-items-center rounded-md text-subtle opacity-0 hover:bg-bg-subtle hover:text-fg group-hover:opacity-100 group-focus-within:opacity-100 data-[state=open]:opacity-100 max-md:absolute max-md:end-1 max-md:top-0 max-md:size-11 max-md:text-white max-md:opacity-100 max-md:[&_svg]:rounded-md max-md:[&_svg]:bg-black/55 max-md:[&_svg]:size-6 max-md:[&_svg]:p-0.5 max-md:active:bg-black/20"
     >
       {(menu, sheetOpen) => (
         <div
@@ -52,10 +52,10 @@ export const DocumentCard = memo(function DocumentCard({ doc, selected, selectin
         >
           <div className="relative">
             <BookTransitionCover source="library-grid" doc={doc} className={cn("aspect-[2/3] w-full rounded-[5px] shadow-md transition-transform duration-(--motion-fast) ease-(--motion-ease) md:group-hover:shadow-lg motion-safe:md:group-hover:-translate-y-0.5 motion-safe:[@media(pointer:coarse)]:group-active:scale-[0.98]", doc.missing && "opacity-50 grayscale")} />
-            <span className="absolute bottom-1.5 left-1.5 rounded-[4px] bg-black/55 px-1.5 py-px text-[10px] font-medium text-white backdrop-blur-sm">
+            <span className="absolute bottom-1.5 start-1.5 rounded-[4px] bg-black/55 px-1.5 py-px text-[10px] font-medium text-white backdrop-blur-sm">
               {FORMAT_LABEL[doc.format]}
             </span>
-            {doc.favorite && <Star className="absolute right-2 top-2 size-4 fill-amber-400 text-amber-400 drop-shadow max-md:bottom-2 max-md:top-auto" />}
+            {doc.favorite && <Star className="absolute end-2 top-2 size-4 fill-amber-400 text-amber-400 drop-shadow max-md:bottom-2 max-md:top-auto" />}
             {doc.missing && (
               <span className="absolute inset-x-2 top-2 flex items-center justify-center gap-1 rounded bg-danger px-1.5 py-1 text-[11px] font-medium text-white max-md:bottom-7 max-md:top-auto">
                 <Unlink className="size-3" /> File missing
@@ -68,7 +68,7 @@ export const DocumentCard = memo(function DocumentCard({ doc, selected, selectin
                 onSelect(doc.id, e);
               }}
               className={cn(
-                "absolute left-2 top-2 grid size-5 place-items-center rounded-full border-2 border-white bg-black/30 text-white shadow transition-opacity max-md:after:absolute max-md:after:-inset-3 max-md:motion-reduce:transition-none",
+                "absolute start-2 top-2 grid size-5 place-items-center rounded-full border-2 border-white bg-black/30 text-white shadow transition-opacity max-md:after:absolute max-md:after:-inset-3 max-md:motion-reduce:transition-none",
                 selected ? "border-accent bg-accent opacity-100" : selecting ? "opacity-100" : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100",
               )}
             >
@@ -83,12 +83,12 @@ export const DocumentCard = memo(function DocumentCard({ doc, selected, selectin
           <div className="mt-2.5 flex items-start gap-1 px-0.5">
             <div className="min-w-0 flex-1">
               <h3 className="line-clamp-2 text-[13px] font-semibold leading-snug" title={doc.title}>
-                {doc.title}
+                <bdi dir="auto">{doc.title}</bdi>
               </h3>
-              <p className="mt-0.5 truncate text-[12px] text-muted">{doc.author || "Unknown author"}</p>
+              <p className="mt-0.5 truncate text-[12px] text-muted"><bdi dir="auto">{doc.author || "Unknown author"}</bdi></p>
               <p className="mt-1 flex items-center gap-1.5 text-[11px] text-subtle">
                 <StatusDot status={doc.status} />
-                {doc.status === "reading" ? `${Math.round(doc.progress * 100)}%` : STATUS_LABEL[doc.status]}
+                {doc.status === "reading" ? <bdi dir="ltr">{Math.round(doc.progress * 100)}%</bdi> : STATUS_LABEL[doc.status]}
               </p>
             </div>
             {menu}
@@ -132,14 +132,14 @@ export const DocumentRow = memo(function DocumentRow({ doc, selected, selecting,
             <BookTransitionCover source="library-list" doc={doc} className={cn("h-10 w-7 shrink-0 rounded-[3px] shadow-sm", doc.missing && "opacity-50 grayscale")} small />
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
-                <span className="truncate font-medium">{doc.title}</span>
+                <span dir="auto" className="truncate font-medium">{doc.title}</span>
                 {doc.favorite && <Star className="size-3 shrink-0 fill-amber-400 text-amber-400" />}
                 {doc.missing && <Unlink className="size-3 shrink-0 text-danger" />}
               </div>
-              {tagNames && <div className="truncate text-[12px] text-subtle">{tagNames}</div>}
+              {tagNames && <div className="truncate text-[12px] text-subtle"><bdi dir="auto">{tagNames}</bdi></div>}
             </div>
           </div>
-          <span className="truncate text-muted">{doc.author || "—"}</span>
+          <span className="truncate text-muted"><bdi dir="auto">{doc.author || "—"}</bdi></span>
           <span className="text-[12px] text-muted">{FORMAT_LABEL[doc.format]}</span>
           <span className="flex items-center gap-2 text-[12px] text-muted">
             <StatusDot status={doc.status} />
@@ -147,10 +147,10 @@ export const DocumentRow = memo(function DocumentRow({ doc, selected, selecting,
           </span>
           <span className="flex items-center gap-2">
             <Progress value={doc.progress} className="w-14" tone={doc.status === "completed" ? "success" : "accent"} />
-            <span className="w-8 text-right text-[12px] tabular-nums text-subtle">{Math.round(doc.progress * 100)}%</span>
+            <span className="w-8 text-end text-[12px] tabular-nums text-subtle"><bdi dir="ltr">{Math.round(doc.progress * 100)}%</bdi></span>
           </span>
-          <span className="text-right text-[12px] tabular-nums text-subtle" title={doc.openedAt ? relativeTime(doc.openedAt) : undefined}>
-            {formatBytes(doc.fileSize)}
+          <span className="text-end text-[12px] tabular-nums text-subtle" title={doc.openedAt ? relativeTime(doc.openedAt) : undefined}>
+            <bdi dir="ltr">{formatBytes(doc.fileSize)}</bdi>
           </span>
           {menu}
         </div>

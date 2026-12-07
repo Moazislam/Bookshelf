@@ -15,6 +15,7 @@ import { NoteEditor } from "@/components/notes/NoteEditor";
 import { TagChip } from "@/components/library/TagPicker";
 import { useDocDialogs } from "@/components/library/DocumentDialogs";
 import { useLibrary } from "@/stores/library";
+import { useSettings } from "@/stores/settings";
 import { useDebouncedValue } from "@/hooks";
 import { BackPriority, useBackHandler } from "@/hooks/useBackHandler";
 import { cn, formatBytes, formatDate, FORMAT_LABEL, relativeTime, snippetParts, STATUS_LABEL } from "@/utils";
@@ -100,9 +101,12 @@ function DesktopSidePanel({ side, open, onClose, children, width, maxWidth, onRe
   const onPointerDown = (e: React.PointerEvent) => {
     (e.target as HTMLElement).setPointerCapture(e.pointerId);
     const startX = e.clientX, startW = width;
+    // The "left" panel sits at the start edge, so in RTL it is on the right and grows leftwards.
+    const rtl = getComputedStyle(e.currentTarget).direction === "rtl";
+    const growth = (side === "left") !== rtl ? 1 : -1;
     let last = width;
     const move = (ev: PointerEvent) => {
-      const d = side === "left" ? ev.clientX - startX : startX - ev.clientX;
+      const d = (ev.clientX - startX) * growth;
       last = Math.min(maxWidth, Math.max(PANEL_MIN, startW + d));
       onResize(last, false);
     };
@@ -121,12 +125,12 @@ function DesktopSidePanel({ side, open, onClose, children, width, maxWidth, onRe
       inert={!open}
       className={cn(
         "flex h-full shrink-0 flex-col bg-sidebar",
-        side === "left" ? "border-r border-border" : "border-l border-border",
+        side === "left" ? "border-e border-border" : "border-s border-border",
         // Release the reader's layout space before the closing panel animates over it.
         open
           ? "relative animate-[reader-panel-in_var(--motion-normal)_var(--motion-ease)]"
           : "pointer-events-none absolute inset-y-0 z-10 animate-[reader-panel-out_var(--motion-fast)_var(--motion-ease)_forwards]",
-        !open && (side === "left" ? "left-0" : "right-0"),
+        !open && (side === "left" ? "start-0" : "end-0"),
       )}
       style={{ width, "--reader-panel-offset": side === "left" ? "-16px" : "16px" } as CSSProperties}
       onAnimationEnd={(event) => {
@@ -139,13 +143,14 @@ function DesktopSidePanel({ side, open, onClose, children, width, maxWidth, onRe
         role="separator"
         aria-orientation="vertical"
         aria-label="Resize panel"
-        className={cn("absolute inset-y-0 z-10 w-1.5 cursor-col-resize hover:bg-accent/30 active:bg-accent/40", side === "left" ? "-right-[3px]" : "-left-[3px]")}
+        className={cn("absolute inset-y-0 z-10 w-1.5 cursor-col-resize hover:bg-accent/30 active:bg-accent/40", side === "left" ? "-end-[3px]" : "-start-[3px]")}
       />
     </aside>
   );
 }
 
 function PanelTabs<T extends string>({ value, onChange, tabs }: { value: T; onChange: (v: T) => void; tabs: { value: T; label: string; count?: number }[] }) {
+  const direction = useSettings((s) => s.direction);
   const row = useRef<HTMLDivElement>(null);
   const underline = useRef<HTMLSpanElement>(null);
   const active = useRef<HTMLButtonElement>(null);
@@ -154,7 +159,8 @@ function PanelTabs<T extends string>({ value, onChange, tabs }: { value: T; onCh
     const button = active.current;
     if (!indicator || !button || !row.current) return;
     const placeUnderline = () => {
-      // Use the scrollable row's coordinates so the underline moves with the tabs.
+      // Use the scrollable row's coordinates so the underline moves with the tabs. offsetLeft and the
+      // underline's left-0 origin are both physical, so this holds in RTL too.
       if (indicator.style.transform) indicator.classList.add("transition-transform");
       indicator.style.transform = `translateX(${button.offsetLeft + 8}px) scaleX(${Math.max(0, button.offsetWidth - 16) / 100})`;
     };
@@ -162,7 +168,7 @@ function PanelTabs<T extends string>({ value, onChange, tabs }: { value: T; onCh
     const observer = new ResizeObserver(placeUnderline);
     row.current.querySelectorAll("button").forEach((tab) => observer.observe(tab));
     return () => observer.disconnect();
-  }, [value]);
+  }, [value, direction]);
 
   return (
     <div className="shrink-0 overflow-x-auto border-b border-border [scrollbar-width:none]">
@@ -177,7 +183,7 @@ function PanelTabs<T extends string>({ value, onChange, tabs }: { value: T; onCh
             className={cn("relative h-11 shrink-0 rounded-t-md px-2 text-[13px] font-medium max-md:active:bg-bg-subtle md:h-8", value === t.value ? "text-fg" : "text-subtle hover:text-muted")}
           >
             {t.label}
-            {t.count ? <span className="ml-1.5 text-[11px] text-subtle">{t.count}</span> : null}
+            {t.count ? <span className="ms-1.5 text-[11px] text-subtle"><bdi dir="ltr">{t.count}</bdi></span> : null}
           </button>
         ))}
         <span ref={underline} aria-hidden="true" className="pointer-events-none absolute bottom-0 left-0 h-0.5 w-[100px] origin-left rounded-full bg-accent duration-(--motion-normal) ease-(--motion-ease)" />
@@ -217,10 +223,10 @@ function TocNode({ item, depth, engine, current }: { item: TocItem; depth: numbe
   const isCurrent = current && item.label.trim() === current.trim();
   return (
     <li>
-      <div className={cn("group flex items-center rounded-md hover:bg-bg-subtle", isCurrent && "bg-accent-soft")} style={{ paddingLeft: 6 + depth * 12 }}>
+      <div className={cn("group flex items-center rounded-md hover:bg-bg-subtle", isCurrent && "bg-accent-soft")} style={{ paddingInlineStart: 6 + depth * 12 }}>
         {item.children.length ? (
           <button onClick={() => setOpen(!open)} className="grid size-5 shrink-0 place-items-center text-subtle" aria-label={open ? "Collapse" : "Expand"}>
-            <ChevronDown className={cn("size-3 transition-transform", !open && "-rotate-90")} />
+            <ChevronDown className={cn("size-3 transition-transform", !open && "-rotate-90 rtl:rotate-90")} />
           </button>
         ) : (
           <span className="w-5 shrink-0" />
@@ -228,10 +234,10 @@ function TocNode({ item, depth, engine, current }: { item: TocItem; depth: numbe
         <button
           disabled={!item.locator}
           onClick={() => item.locator && engine?.goTo(item.locator)}
-          className={cn("min-w-0 flex-1 truncate py-1.5 pr-2 text-left text-[13px]", isCurrent ? "font-medium text-fg" : "text-muted group-hover:text-fg", !item.locator && "opacity-50")}
+          className={cn("min-w-0 flex-1 truncate py-1.5 pe-2 text-start text-[13px]", isCurrent ? "font-medium text-fg" : "text-muted group-hover:text-fg", !item.locator && "opacity-50")}
           title={item.label}
         >
-          {item.label}
+          <bdi dir="auto">{item.label}</bdi>
         </button>
       </div>
       {open && item.children.length > 0 && <TocTree items={item.children} depth={depth + 1} current={current} />}
@@ -266,7 +272,7 @@ function BookmarksTab() {
         </Button>
       </div>
       {bookmarks.length === 0 ? (
-        <p className="px-4 py-6 text-center text-[13px] text-subtle">No bookmarks yet. Press Ctrl+D to bookmark where you are.</p>
+        <p className="px-4 py-6 text-center text-[13px] text-subtle">No bookmarks yet. Press <bdi dir="ltr">Ctrl+D</bdi> to bookmark where you are.</p>
       ) : (
         <ul className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
           {bookmarks.map((b) => (
@@ -281,12 +287,12 @@ function BookmarksTab() {
                     setEditing(null);
                   }}
                 >
-                  <Input autoFocus value={label} onChange={(e) => setLabel(e.target.value)} onBlur={() => setEditing(null)} className="h-7 text-[13px]" />
+                  <Input autoFocus dir="auto" value={label} onChange={(e) => setLabel(e.target.value)} onBlur={() => setEditing(null)} className="h-7 text-[13px]" />
                 </form>
               ) : (
                 <div className="flex items-start gap-2">
-                  <button className="min-w-0 flex-1 text-left" onClick={() => engine?.goTo(b.locator)}>
-                    <div className="line-clamp-2 text-[13px] font-medium">{b.label}</div>
+                  <button className="min-w-0 flex-1 text-start" onClick={() => engine?.goTo(b.locator)}>
+                    <div className="line-clamp-2 text-[13px] font-medium"><bdi dir="auto">{b.label}</bdi></div>
                     <div className="text-[11px] text-subtle">{relativeTime(b.createdAt)}</div>
                   </button>
                   <div className="flex md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100">
@@ -348,10 +354,10 @@ function SearchTab({ onPickSearchResult }: { onPickSearchResult?: () => void }) 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="relative p-3">
-        <Search className="pointer-events-none absolute left-5.5 top-1/2 size-3.5 -translate-y-1/2 text-subtle" />
-        <Input ref={inputRef} autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find in document…" className="h-8 pl-8 pr-8" />
+        <Search className="pointer-events-none absolute start-5.5 top-1/2 size-3.5 -translate-y-1/2 text-subtle" />
+        <Input ref={inputRef} autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find in document…" className="h-8 px-8" />
         {q && (
-          <button className="absolute right-5 top-1/2 -translate-y-1/2 text-subtle hover:text-fg" onClick={() => setQ("")} aria-label="Clear search">
+          <button className="absolute end-5 top-1/2 -translate-y-1/2 text-subtle hover:text-fg" onClick={() => setQ("")} aria-label="Clear search">
             <X className="size-3.5" />
           </button>
         )}
@@ -374,10 +380,10 @@ function SearchTab({ onPickSearchResult }: { onPickSearchResult?: () => void }) 
               engine.find(dq, h.locator);
               onPickSearchResult?.();
             } else engine?.goTo(h.locator);
-          }} className="block w-full rounded-md px-2.5 py-2 text-left hover:bg-bg-subtle">
-            <div className="mb-0.5 text-[11px] font-medium text-subtle">{h.label ?? (doc.format === "pdf" ? `Page ${h.locator}` : "Match")}</div>
+          }} className="block w-full rounded-md px-2.5 py-2 text-start hover:bg-bg-subtle">
+            <div className="mb-0.5 text-[11px] font-medium text-subtle"><bdi dir="auto">{h.label ?? (doc.format === "pdf" ? `Page ${h.locator}` : "Match")}</bdi></div>
             <div className="line-clamp-3 text-[13px] text-muted">
-              {snippetParts(h.snippet).map((p, j) => (p.hit ? <mark key={j} className="rounded-sm bg-accent-soft px-0.5 text-fg">{p.text}</mark> : <span key={j}>{p.text}</span>))}
+              <bdi dir="auto">{snippetParts(h.snippet).map((p, j) => (p.hit ? <mark key={j} className="rounded-sm bg-accent-soft px-0.5 text-fg">{p.text}</mark> : <span key={j}>{p.text}</span>))}</bdi>
             </div>
           </button>
         ))}
@@ -457,12 +463,12 @@ function HighlightsTab() {
             <li key={h.id} className="group flex items-start gap-1 rounded-md hover:bg-bg-subtle focus-within:bg-bg-subtle">
               <button
                 onClick={() => jumpToHighlight(h)}
-                className="flex min-w-0 flex-1 gap-2.5 rounded-md px-2.5 py-2 text-left"
+                className="flex min-w-0 flex-1 gap-2.5 rounded-md px-2.5 py-2 text-start"
               >
                 <span className="mt-0.5 w-[3px] shrink-0 self-stretch rounded-full" style={{ background: swatchOf(h.color) }} />
                 <span className="min-w-0 flex-1">
-                  <span className="line-clamp-4 font-reading text-[13px] leading-relaxed text-fg">{h.text}</span>
-                  {h.comment && <span className="mt-1.5 block rounded-md bg-surface px-2 py-1.5 text-[12px] text-muted ring-1 ring-border">{h.comment}</span>}
+                  <span className="line-clamp-4 font-reading text-[13px] leading-relaxed text-fg"><bdi dir="auto">{h.text}</bdi></span>
+                  {h.comment && <span className="mt-1.5 block rounded-md bg-surface px-2 py-1.5 text-[12px] text-muted ring-1 ring-border"><bdi dir="auto">{h.comment}</bdi></span>}
                   <span className="mt-1 block text-[11px] text-subtle">{[h.label, relativeTime(h.createdAt)].filter(Boolean).join(" · ")}</span>
                 </span>
               </button>
@@ -506,9 +512,9 @@ function NotesTab({ openNoteId, setOpenNoteId }: { openNoteId: string | null; se
     return (
       <div className="flex min-h-0 flex-1 flex-col">
         <div className="flex items-center gap-2 px-3 py-2">
-          <Button variant="ghost" size="sm" onClick={() => setOpenNoteId(null)}>← All notes</Button>
+          <Button variant="ghost" size="sm" onClick={() => setOpenNoteId(null)}><span><span className="inline-block rtl:-scale-x-100" aria-hidden="true">←</span> All notes</span></Button>
           <PanelDeleteButton
-            className="ml-auto"
+            className="ms-auto"
             label="Delete note"
             onClick={() => {
               deleteReaderNote(open.id);
@@ -517,7 +523,7 @@ function NotesTab({ openNoteId, setOpenNoteId }: { openNoteId: string | null; se
           />
         </div>
         {open.highlightText && (
-          <blockquote className="mx-3 mb-2 border-l-2 border-accent pl-3 font-reading text-[13px] italic text-muted line-clamp-4">{open.highlightText}</blockquote>
+          <blockquote className="mx-3 mb-2 border-s-2 border-accent ps-3 font-reading text-[13px] italic text-muted line-clamp-4"><bdi dir="auto">{open.highlightText}</bdi></blockquote>
         )}
         <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-4">
           <NoteEditor key={open.id} note={open} compact autoFocus onSaved={(n) => setNotes((ns) => ns?.map((x) => (x.id === n.id ? n : x)) ?? ns)} />
@@ -538,9 +544,9 @@ function NotesTab({ openNoteId, setOpenNoteId }: { openNoteId: string | null; se
         <ul className="min-h-0 flex-1 space-y-1 overflow-y-auto px-2 pb-3">
           {visibleNotes.map((n) => (
             <li key={n.id}>
-              <button onClick={() => setOpenNoteId(n.id)} className="w-full rounded-md px-2.5 py-2 text-left hover:bg-bg-subtle">
-                <div className="truncate text-[13px] font-medium">{n.title || "Untitled note"}</div>
-                <div className="line-clamp-2 text-[12px] text-muted">{n.body.replace(/[#>*_`\-[\]]/g, "").slice(0, 160) || "Empty"}</div>
+              <button onClick={() => setOpenNoteId(n.id)} className="w-full rounded-md px-2.5 py-2 text-start hover:bg-bg-subtle">
+                <div className="truncate text-[13px] font-medium"><bdi dir="auto">{n.title || "Untitled note"}</bdi></div>
+                <div className="line-clamp-2 text-[12px] text-muted"><bdi dir="auto">{n.body.replace(/[#>*_`\-[\]]/g, "").slice(0, 160) || "Empty"}</bdi></div>
                 <div className="mt-0.5 text-[11px] text-subtle">{relativeTime(n.updatedAt)}</div>
               </button>
             </li>
@@ -563,7 +569,7 @@ function InfoTab() {
     ["Format", FORMAT_LABEL[live.format]],
     ["Status", STATUS_LABEL[live.status]],
     [live.format === "epub" ? "Sections" : "Pages", live.pageCount ?? "—"],
-    ["Size", formatBytes(live.fileSize)],
+    ["Size", <bdi dir="ltr">{formatBytes(live.fileSize)}</bdi>],
     ["Publisher", live.publisher || "—"],
     ["Published", live.published || "—"],
     ["Added", formatDate(live.addedAt)],
@@ -571,20 +577,20 @@ function InfoTab() {
   ];
   return (
     <div className="min-h-0 flex-1 overflow-y-auto p-4">
-      <h3 className="font-serif text-[18px] font-medium leading-snug">{live.title}</h3>
+      <h3 className="font-serif text-[18px] font-medium leading-snug"><bdi dir="auto">{live.title}</bdi></h3>
       <div className="mt-3">
         <div className="mb-1 flex justify-between text-[12px] text-subtle">
           <span>Progress</span>
-          <span>{Math.round((location?.progress ?? live.progress) * 100)}%</span>
+          <span dir="ltr">{Math.round((location?.progress ?? live.progress) * 100)}%</span>
         </div>
         <Progress value={location?.progress ?? live.progress} />
       </div>
-      {live.description && <p className="mt-4 text-[13px] leading-relaxed text-muted">{live.description}</p>}
+      {live.description && <p className="mt-4 text-[13px] leading-relaxed text-muted"><bdi dir="auto">{live.description}</bdi></p>}
       <dl className="mt-4 divide-y divide-border text-[13px]">
         {rows.map(([k, v]) => (
           <div key={k} className="flex justify-between gap-4 py-1.5">
             <dt className="text-subtle">{k}</dt>
-            <dd className="truncate text-right">{v}</dd>
+            <dd className="truncate text-end">{v}</dd>
           </div>
         ))}
       </dl>
@@ -599,7 +605,7 @@ function InfoTab() {
       {live.collectionIds.length > 0 && (
         <p className="mt-3 text-[12px] text-muted">In {live.collectionIds.map((id) => collections.find((c) => c.id === id)?.name).filter(Boolean).join(", ")}</p>
       )}
-      <p className="selectable mt-4 break-all text-[11px] text-subtle">{live.path}</p>
+      <p className="selectable mt-4 break-all text-[11px] text-subtle"><bdi dir="ltr">{live.path}</bdi></p>
       <Button className="mt-4 w-full" onClick={() => openEdit(live.id)}><Pencil /> Edit details</Button>
     </div>
   );

@@ -19,6 +19,7 @@ import { READING_LINE_LENGTHS, READING_THEME_OPTIONS, READING_WIDTH_OPTIONS } fr
 import { Button, Input, Kbd, SegmentedControl, Select, Progress, Slider, Spinner, Switch } from "@/components/ui";
 import { highlightsToMarkdown, notesToMarkdown } from "@/features/annotations/export";
 import { cn, formatBytes } from "@/utils";
+import { normalizeLayoutDirection } from "@/lib/layoutDirection";
 import { rearmReaderTour, replayLibraryTour } from "@/features/tour/useTour";
 import { SETTINGS_SEARCH as S, matchesSetting, searchSetting, settingsSearchTerms, type SearchSetting } from "./search";
 
@@ -100,14 +101,14 @@ type PaletteDef = (typeof LIGHT_PALETTES)[number] | (typeof DARK_PALETTES)[numbe
 
 function PaletteCard({ p, selected, onSelect }: { p: PaletteDef; selected: boolean; onSelect: () => void }) {
   return (
-    <button type="button" onClick={onSelect} className={cn("group flex flex-col gap-1.5 rounded-lg text-left", selected ? "text-fg" : "text-muted hover:text-fg")} aria-pressed={selected}>
+    <button type="button" onClick={onSelect} className={cn("group flex flex-col gap-1.5 rounded-lg text-start", selected ? "text-fg" : "text-muted hover:text-fg")} aria-pressed={selected}>
       <span className={cn("relative block h-[4.25rem] w-[6.5rem] overflow-hidden rounded-lg border-2 transition motion-reduce:transition-none", selected ? "border-accent" : "border-border group-hover:border-border-strong")} style={{ background: p.bg }}>
-        <span className="absolute inset-y-0 left-0 w-6" style={{ background: p.surface, borderRight: `1px solid ${p.border}` }} />
-        <span className="absolute left-8 right-2.5 top-2.5 h-9 rounded-md" style={{ background: p.surface, border: `1px solid ${p.border}` }} />
-        <span className="absolute left-10 top-4 h-1.5 w-10 rounded-full" style={{ background: p.fg }} />
-        <span className="absolute left-10 top-7 h-1 w-14 rounded-full opacity-50" style={{ background: p.fg }} />
-        <span className="absolute bottom-2 left-8 h-2 w-8 rounded-full bg-accent" />
-        {selected && <span className="absolute right-1.5 bottom-1.5 grid size-4 place-items-center rounded-full bg-accent"><Check className="size-2.5 text-accent-fg" /></span>}
+        <span className="absolute inset-y-0 start-0 w-6" style={{ background: p.surface, borderInlineEnd: `1px solid ${p.border}` }} />
+        <span className="absolute start-8 end-2.5 top-2.5 h-9 rounded-md" style={{ background: p.surface, border: `1px solid ${p.border}` }} />
+        <span className="absolute start-10 top-4 h-1.5 w-10 rounded-full" style={{ background: p.fg }} />
+        <span className="absolute start-10 top-7 h-1 w-14 rounded-full opacity-50" style={{ background: p.fg }} />
+        <span className="absolute bottom-2 start-8 h-2 w-8 rounded-full bg-accent" />
+        {selected && <span className="absolute end-1.5 bottom-1.5 grid size-4 place-items-center rounded-full bg-accent"><Check className="size-2.5 text-accent-fg" /></span>}
       </span>
       <span className="text-[12px] font-medium">{p.label}</span>
     </button>
@@ -122,6 +123,18 @@ function Appearance() {
     <Group title="Appearance">
       <Row setting={S.theme}>
         <SegmentedControl value={v["appearance.theme"]} onChange={(x) => set("appearance.theme", x)} options={[{ value: "light", label: "Light" }, { value: "dark", label: "Dark" }, { value: "system", label: "System" }]} />
+      </Row>
+      <Row setting={S.direction}>
+        <Select
+          aria-label={S.direction.label}
+          value={v["appearance.direction"]}
+          onChange={(e) => set("appearance.direction", normalizeLayoutDirection(e.target.value))}
+          className="w-40 max-md:min-h-11"
+        >
+          <option value="auto">Auto</option>
+          <option value="ltr">Left to right</option>
+          <option value="rtl">Right to left</option>
+        </Select>
       </Row>
       <SettingBlock setting={S.lightPalette}>
         <div className="mt-3 flex flex-wrap gap-4 max-md:gap-x-1.5">
@@ -176,7 +189,7 @@ function Appearance() {
         </Select>
       </Row>
       <Row setting={S.name}>
-        <Input value={name} onChange={(e) => setName(e.target.value)} onBlur={() => set("profile.name", name.trim())} placeholder="Optional" className="w-52" />
+        <Input dir="auto" value={name} onChange={(e) => setName(e.target.value)} onBlur={() => set("profile.name", name.trim())} placeholder="Optional" className="w-52" />
       </Row>
     </Group>
   );
@@ -262,7 +275,7 @@ function Reading() {
         <div hidden={searching} className="py-4">
           <h3 className="mb-3 text-[14px] font-medium">Reading preview</h3>
           <div className="rounded-lg border border-border px-4 py-5" style={{ background: palette.bg, color: palette.fg }}>
-            <div className="prose-reader reader-prose mx-auto" data-align={typography.align} style={readingTextStyle(typography)}>
+            <div dir="ltr" className="prose-reader reader-prose mx-auto" data-align={typography.align} style={readingTextStyle(typography)}>
               <p>Some books are best read slowly. A few quiet pages can make a familiar place feel different, or leave you with a question to carry into the next chapter.</p>
             </div>
           </div>
@@ -311,7 +324,7 @@ function OcrModelSettings() {
           <ul className="mt-2 space-y-2">
             {installed.map(({ id, sizeBytes }) => (
               <li key={id} className="flex items-center justify-between gap-3 text-[13px]">
-                <span><span className="capitalize">{id}</span> <span className="text-muted">· {formatBytes(sizeBytes)}</span></span>
+                <span><span className="capitalize">{id}</span> <span className="text-muted">· <bdi dir="ltr">{formatBytes(sizeBytes)}</bdi></span></span>
                 <Button size="sm" variant="ghost" disabled={deleting || downloading} aria-label={`Delete ${id} model pack`} onClick={() => remove(id)}>Delete</Button>
               </li>
             ))}
@@ -353,7 +366,7 @@ function LanguagePackRow({ pack }: { pack: LanguagePack }) {
       {download ? (
         <div className="flex w-full min-w-0 items-center gap-3 sm:w-48">
           <Progress value={fraction} className="flex-1" />
-          <span className="w-9 text-right text-[12px] tabular-nums text-muted">{Math.round(fraction * 100)}%</span>
+          <span className="w-9 text-end text-[12px] tabular-nums text-muted"><bdi dir="ltr">{Math.round(fraction * 100)}%</bdi></span>
         </div>
       ) : pack.installed ? (
         <Button size="sm" variant="ghost" disabled={deleting || busy} aria-label={`Delete ${pack.label} language pack`} onClick={remove}>Delete</Button>
@@ -494,7 +507,7 @@ function Data() {
                 const path = await save({ title: "Save backup", defaultPath: `BookShelf-backup-${new Date().toISOString().slice(0, 10)}.zip`, filters: [{ name: "Zip archive", extensions: ["zip"] }] });
                 if (!path) return;
                 const size = await api.createBackup(path);
-                toast.success("Backup created", { description: `${path} (${formatBytes(size)})` });
+                toast.success("Backup created", { description: <bdi dir="ltr">{path} ({formatBytes(size)})</bdi> });
               })
             }
           >
@@ -556,7 +569,7 @@ function Data() {
         <Row setting={S.maintenance}>
           <Button size="sm" disabled={!!busy} onClick={() => run("maint", async () => {
             const r = await api.runMaintenance();
-            toast.success(r.integrity === "ok" ? "Database is healthy" : `Integrity check: ${r.integrity}`, { description: `${formatBytes(r.sizeBefore)} → ${formatBytes(r.sizeAfter)} · ${r.orphanCoversRemoved} unused covers removed${r.orphanFilesRemoved ? ` · ${r.orphanFilesRemoved} unused stored files removed` : ""}` });
+            toast.success(r.integrity === "ok" ? "Database is healthy" : `Integrity check: ${r.integrity}`, { description: <><bdi dir="ltr">{formatBytes(r.sizeBefore)}</bdi> <span className="inline-block rtl:-scale-x-100">→</span> <bdi dir="ltr">{formatBytes(r.sizeAfter)}</bdi> · {r.orphanCoversRemoved} unused covers removed{r.orphanFilesRemoved ? ` · ${r.orphanFilesRemoved} unused stored files removed` : ""}</> });
             info.reload();
           })}>
             {busy === "maint" ? <Spinner className="size-3.5" /> : <Wrench />} Run now
@@ -564,8 +577,8 @@ function Data() {
         </Row>
         {info.data && (
           <SettingResult setting={S.dataFolder} description={info.data.dataDir} className="space-y-1 py-4 text-[12px] text-muted">
-            <div>Data folder: <span className="selectable text-fg">{info.data.dataDir}</span></div>
-            <div>Database: {formatBytes(info.data.databaseSize)} · Covers: {formatBytes(info.data.coversSize)} · Schema v{info.data.schemaVersion}</div>
+            <div>Data folder: <bdi dir="ltr" className="selectable text-fg">{info.data.dataDir}</bdi></div>
+            <div>Database: <bdi dir="ltr">{formatBytes(info.data.databaseSize)}</bdi> · Covers: <bdi dir="ltr">{formatBytes(info.data.coversSize)}</bdi> · Schema <bdi dir="ltr">v{info.data.schemaVersion}</bdi></div>
           </SettingResult>
         )}
       </Group>
@@ -606,7 +619,7 @@ function ShortcutRecorder({ value, onChange }: { value: string; onChange: (v: st
     return () => window.removeEventListener("keydown", on, true);
   }, [recording, onChange]);
   return (
-    <button onClick={() => setRecording(true)} className={cn("flex h-8 min-w-36 items-center justify-center gap-1 rounded-md border px-3 text-[12px]", recording ? "border-accent bg-accent-soft text-accent" : "border-border bg-surface-2 hover:border-border-strong")}>
+    <button dir="ltr" onClick={() => setRecording(true)} className={cn("flex h-8 min-w-36 items-center justify-center gap-1 rounded-md border px-3 text-[12px]", recording ? "border-accent bg-accent-soft text-accent" : "border-border bg-surface-2 hover:border-border-strong")}>
       {recording ? "Press keys… (Esc to cancel)" : formatShortcut(value).split("+").map((k, i) => <Kbd key={i}>{k}</Kbd>)}
     </button>
   );
@@ -802,13 +815,13 @@ export function SettingsPage() {
     }}>
       <h1 className="mb-5 font-serif text-[28px] font-medium">Settings</h1>
       <div role="search" aria-label="Settings" className="relative mb-4 md:max-w-sm">
-        <Search aria-hidden className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" />
+        <Search aria-hidden className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted" />
         <Input
           ref={searchInput}
           type="search"
           aria-label="Search settings"
           placeholder="Search settings"
-          className="w-full pl-9 max-md:min-h-11 max-md:min-h-[max(44px,2.75rem)]"
+          className="w-full ps-9 max-md:min-h-11 max-md:min-h-[max(44px,2.75rem)]"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
         />

@@ -82,7 +82,7 @@ export function ChapterProgressTicks({ surface }: { surface: RefObject<HTMLEleme
         <div
           key={position}
           className="absolute inset-y-0 w-px bg-fg/60"
-          style={{ left: `min(${position * 100}%, calc(100% - 1px))` }}
+          style={{ insetInlineStart: `min(${position * 100}%, calc(100% - 1px))` }}
         />
       ))}
     </div>
@@ -138,7 +138,7 @@ function PdfPreview({ pdf, page }: { pdf: PDFDocumentProxy; page: number }) {
 }
 
 /**
- * A draggable page thumb on the right edge of the reader. It appears while the
+ * A draggable page thumb on the trailing edge of the reader. It appears while the
  * position changes (scrolling, page turns), shows "page / total" in a bubble,
  * and jumps to the dragged-to page. Engines opt in by implementing `goToPage`.
  */
@@ -205,8 +205,10 @@ export function PageScrubber({ surface }: { surface: RefObject<HTMLElement | nul
     const onMove = (event: PointerEvent) => {
       if (!finePointer.matches || event.pointerType !== "mouse" || event.buttons !== 0) return;
       // This margin is outside the track and the EPUB frames, even at the smallest book margin.
-      const { right } = host.getBoundingClientRect();
-      if (event.clientX < right - REVEAL_EDGE_PX || event.clientX >= right) return;
+      const { left, right } = host.getBoundingClientRect();
+      const rtl = getComputedStyle(host).direction === "rtl";
+      const fromEdge = rtl ? event.clientX - left : right - event.clientX;
+      if (fromEdge <= 0 || fromEdge > REVEAL_EDGE_PX) return;
       const track = trackRef.current?.getBoundingClientRect();
       if (track && event.clientY >= track.top && event.clientY < track.bottom) reveal();
     };
@@ -271,7 +273,7 @@ export function PageScrubber({ surface }: { surface: RefObject<HTMLElement | nul
     <div
       className={cn(
         // --reader-chrome-top: the full-screen toolbar while it is revealed over the reader.
-        "absolute bottom-3 right-0 top-[calc(0.75rem+var(--reader-chrome-top,0px))] z-30 w-9 touch-none select-none transition-opacity duration-(--motion-normal) ease-(--motion-ease) md:right-2.5 [@media(pointer:fine)]:right-2.5",
+        "absolute bottom-3 end-0 top-[calc(0.75rem+var(--reader-chrome-top,0px))] z-30 w-9 touch-none select-none transition-opacity duration-(--motion-normal) ease-(--motion-ease) md:end-2.5 [@media(pointer:fine)]:end-2.5",
         shownTrack ? "opacity-100" : "pointer-events-none opacity-0",
       )}
       role="slider"
@@ -298,8 +300,8 @@ export function PageScrubber({ surface }: { surface: RefObject<HTMLElement | nul
       onMouseUp={(e) => e.stopPropagation()}
     >
       <div ref={trackRef} className="relative h-full cursor-pointer">
-        <div className="absolute inset-y-0 right-[15px] w-0.5 rounded-full bg-border/80" />
-        <div aria-hidden className="pointer-events-none absolute inset-y-5 right-3 w-2">
+        <div className="absolute inset-y-0 end-[15px] w-0.5 rounded-full bg-border/80" />
+        <div aria-hidden className="pointer-events-none absolute inset-y-5 end-3 w-2">
           {chapters.map((chapter) => (
             <div key={chapter.page} className="absolute h-px w-full bg-fg/60" style={{ top: `${chapter.scrubber * 100}%` }} />
           ))}
@@ -307,7 +309,7 @@ export function PageScrubber({ surface }: { surface: RefObject<HTMLElement | nul
         {preview && (
           <div
             aria-hidden
-            className="pointer-events-none absolute top-0 right-9 flex w-[102px] flex-col gap-1 rounded-lg border border-border bg-surface p-1.5 text-center text-[12px] font-medium tabular-nums shadow-md"
+            className="pointer-events-none absolute top-0 end-9 flex w-[102px] flex-col gap-1 rounded-lg border border-border bg-surface p-1.5 text-center text-[12px] font-medium tabular-nums shadow-md"
             style={{ transform: `translateY(${previewY}px)` }}
           >
             <div className="h-[108px] rounded-xs bg-bg-subtle">
@@ -324,19 +326,19 @@ export function PageScrubber({ surface }: { surface: RefObject<HTMLElement | nul
                 />
               )}
             </div>
-            <span>{shown} <span className="text-muted">/ {total}</span></span>
+            <span dir="ltr">{shown} <span className="text-muted">/ {total}</span></span>
           </div>
         )}
         {/* Only the thumb column takes input; the bubble must not block the page underneath. */}
-        <div className="pointer-events-none absolute right-0 top-0 flex items-center" style={{ height: THUMB_H, transform: `translateY(${y}px)` }}>
+        <div className="pointer-events-none absolute end-0 top-0 flex items-center" style={{ height: THUMB_H, transform: `translateY(${y}px)` }}>
           {!preview && (
             <div
               className={cn(
-                "mr-2 whitespace-nowrap rounded-md border border-border bg-surface px-2 py-1 text-[12px] font-medium tabular-nums shadow-md transition-transform duration-(--motion-fast) ease-(--motion-ease)",
+                "me-2 whitespace-nowrap rounded-md border border-border bg-surface px-2 py-1 text-[12px] font-medium tabular-nums shadow-md transition-transform duration-(--motion-fast) ease-(--motion-ease)",
                 dragging ? "scale-105" : "scale-100",
               )}
             >
-              {shown} <span className="text-muted">/ {total}</span>
+              <bdi dir="ltr">{shown} <span className="text-muted">/ {total}</span></bdi>
             </div>
           )}
           <div className="grid h-full w-[32px] place-items-center">

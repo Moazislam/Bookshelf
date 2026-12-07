@@ -25,7 +25,7 @@ function CollectionCard({ c }: { c: Collection }) {
         {docs.length ? (
           <div className="flex translate-y-3 items-end -space-x-5">
             {docs.map((d, i) => (
-              <div key={d.id} style={{ transform: `rotate(${(i - (docs.length - 1) / 2) * 6}deg)`, zIndex: 3 - Math.abs(i - 1) }}>
+              <div key={d.id} style={{ transform: `rotate(calc(${(i - (docs.length - 1) / 2) * 6}deg * var(--inline-sign, 1)))`, zIndex: 3 - Math.abs(i - 1) }}>
                 <DocumentCover doc={d} small className="h-24 w-16 rounded-[4px] shadow-md ring-2 ring-surface" />
               </div>
             ))}
@@ -36,11 +36,11 @@ function CollectionCard({ c }: { c: Collection }) {
       </div>
       <div className="flex items-center gap-2">
         <span className="size-2 rounded-full" style={{ background: swatch(c.color) }} />
-        <h3 className="truncate font-semibold">{c.name}</h3>
+        <h3 className="truncate font-semibold"><bdi dir="auto">{c.name}</bdi></h3>
       </div>
       <p className="mt-0.5 text-[12px] text-muted">
-        {c.documentCount} {c.documentCount === 1 ? "document" : "documents"}
-        {children > 0 && ` · ${children} sub-collection${children > 1 ? "s" : ""}`}
+        <bdi dir="ltr">{c.documentCount}</bdi> {c.documentCount === 1 ? "document" : "documents"}
+        {children > 0 && <> · <bdi dir="ltr">{children}</bdi> {children > 1 ? "sub-collections" : "sub-collection"}</>}
       </p>
     </Link>
   );
@@ -122,8 +122,8 @@ export function CollectionDetailPage() {
             <Folder className="size-5" style={{ color: swatch(c.color) }} />
           </div>
           <div className="min-w-0 flex-1">
-            <h1 className="font-serif text-[28px] font-medium leading-tight">{c.name}</h1>
-            {c.description && <p className="mt-1 max-w-2xl text-[13px] text-muted">{c.description}</p>}
+            <h1 className="font-serif text-[28px] font-medium leading-tight"><bdi dir="auto">{c.name}</bdi></h1>
+            {c.description && <p className="mt-1 max-w-2xl text-[13px] text-muted"><bdi dir="auto">{c.description}</bdi></p>}
           </div>
           <Button onClick={() => pickAndImportFiles(c.id)}>
             <Upload /> Import here
@@ -145,12 +145,12 @@ export function CollectionDetailPage() {
             {children.map((k) => (
               <Link key={k.id} to={`/collections/${k.id}`} className="inline-flex h-8 items-center gap-2 rounded-lg border border-border bg-surface px-3 text-[13px] shadow-sm hover:border-border-strong">
                 <Folder className="size-3.5" style={{ color: swatch(k.color) }} />
-                {k.name}
-                <span className="text-[11px] text-subtle">{k.documentCount}</span>
-                <ChevronRight className="size-3.5 text-subtle" />
+                <bdi dir="auto">{k.name}</bdi>
+                <span dir="ltr" className="text-[11px] text-subtle">{k.documentCount}</span>
+                <ChevronRight className="size-3.5 text-subtle rtl:-scale-x-100" />
               </Link>
             ))}
-            <label className="ml-auto flex items-center gap-2 text-[13px] text-muted">
+            <label className="ms-auto flex items-center gap-2 text-[13px] text-muted">
               <Switch checked={includeSub} onChange={setIncludeSub} label="Include sub-collections" /> Include sub-collections
             </label>
           </div>

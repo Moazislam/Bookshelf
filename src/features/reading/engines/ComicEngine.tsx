@@ -60,6 +60,7 @@ export function ComicEngine({ doc, initial }: { doc: Document; initial: string |
   return (
     <div
       ref={scrollRef}
+      dir="ltr"
       className={cn("reader-scroll relative h-full bg-[#111] text-white", fit === "width" ? "overflow-y-auto" : "overflow-auto")}
       onClick={(e) => {
         const b = e.currentTarget.getBoundingClientRect();

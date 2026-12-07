@@ -228,8 +228,8 @@ function PdfZoomControls({ state }: { state: PdfZoom }) {
   );
 }
 
-function ReaderMenuRow({ icon: Icon, children, onClick }: { icon: typeof PanelLeft; children: string; onClick: () => void }) {
-  return <Button variant="ghost" className="h-12 w-full justify-start gap-3 px-3 text-sm text-fg" onClick={onClick}><Icon />{children}</Button>;
+function ReaderMenuRow({ icon: Icon, children, onClick, directional }: { icon: typeof PanelLeft; children: string; onClick: () => void; directional?: boolean }) {
+  return <Button variant="ghost" className="h-12 w-full justify-start gap-3 px-3 text-sm text-fg" onClick={onClick}><Icon className={cn(directional && "rtl:-scale-x-100")} />{children}</Button>;
 }
 
 export function ReaderPage() {
@@ -292,7 +292,8 @@ function usePageTurnMotion(surface: RefObject<HTMLDivElement | null>, mode: "sli
       if (host.querySelector("[data-reader-presentation]")) return;
       frame = requestAnimationFrame(() => {
         const bookBody = epub ? host.querySelector("iframe")?.contentDocument?.body : undefined;
-        const content = bookBody ?? host;
+        // Non-EPUB engines pin their page area's dir to the book's direction, not the app's.
+        const content = bookBody ?? host.querySelector<HTMLElement>("[dir]") ?? host;
         const rtl = content.ownerDocument.defaultView?.getComputedStyle(content).direction === "rtl";
         const style = getComputedStyle(host);
         animation = host.animate(
@@ -857,21 +858,21 @@ function ReaderContent() {
 
   return (
     <div className={cn("flex h-full flex-col bg-bg", phoneChrome)} style={readingStyle} onMouseMove={(e) => fullscreen && setChromeHidden(e.clientY > 70 && !(e.target instanceof Element && e.target.closest("header, [role='search']")))}>
-      <header ref={headerRef} {...dragRegion(!fullscreen)} className={cn("z-20 flex min-h-12 shrink-0 items-center gap-1 border-b border-border bg-bg px-2 pt-safe-t transition-[transform,translate,opacity] duration-(--motion-fast) ease-(--motion-ease) max-md:min-h-10 max-md:[&_button]:size-10 max-md:[&_button_svg]:size-4", phoneChrome, (immersive || presenting) && "hidden", fullscreen && "absolute inset-x-0 top-0 shadow-md", ownTitleBar() && !fullscreen && "pr-0", fullscreen && chromeHidden && "pointer-events-none -translate-y-full opacity-0", idleChromeHidden && "pointer-events-none opacity-0 has-[:focus-visible]:pointer-events-auto has-[:focus-visible]:opacity-100")}>
-        <IconButton label="Back" onClick={back}><ArrowLeft /></IconButton>
+      <header ref={headerRef} {...dragRegion(!fullscreen)} className={cn("z-20 flex min-h-12 shrink-0 items-center gap-1 border-b border-border bg-bg px-2 pt-safe-t transition-[transform,translate,opacity] duration-(--motion-fast) ease-(--motion-ease) max-md:min-h-10 max-md:[&_button]:size-10 max-md:[&_button_svg]:size-4", phoneChrome, (immersive || presenting) && "hidden", fullscreen && "absolute inset-x-0 top-0 shadow-md", ownTitleBar() && !fullscreen && "pe-0", fullscreen && chromeHidden && "pointer-events-none -translate-y-full opacity-0", idleChromeHidden && "pointer-events-none opacity-0 has-[:focus-visible]:pointer-events-auto has-[:focus-visible]:opacity-100")}>
+        <IconButton label="Back" onClick={back}><ArrowLeft className="rtl:-scale-x-100" /></IconButton>
         {doc.format === "pdf" && <PdfHistoryControls history={engine?.history} />}
-        {!phone && <IconButton data-tour="reader-contents" label="Contents & bookmarks" shortcut="Ctrl+[" active={leftOpen} onClick={() => showLeft(!shownLeft)}><PanelLeft /></IconButton>}
+        {!phone && <IconButton data-tour="reader-contents" label="Contents & bookmarks" shortcut="Ctrl+[" active={leftOpen} onClick={() => showLeft(!shownLeft)}><PanelLeft className="rtl:-scale-x-100" /></IconButton>}
         <div className="mx-2 min-w-0 flex-1">
-          <div className="truncate text-[13px] font-semibold leading-tight">{doc.title}</div>
-          <div className="truncate text-[12px] text-muted max-md:text-[10px] max-md:text-(color:--reading-fg) max-md:opacity-70">{(phone ? [location?.label] : [doc.author, location?.label]).filter(Boolean).join(" · ")}</div>
+          <div className="truncate text-[13px] font-semibold leading-tight"><bdi dir="auto">{doc.title}</bdi></div>
+          <div className="truncate text-[12px] text-muted max-md:text-[10px] max-md:text-(color:--reading-fg) max-md:opacity-70"><bdi dir="auto">{(phone ? [location?.label] : [doc.author, location?.label]).filter(Boolean).join(" · ")}</bdi></div>
         </div>
         {!phone && (
           <>
             {doc.format === "pdf" && <PdfZoomControls state={pdfZoom} />}
             <span className="hidden md:contents">
               <div className="mx-1 h-5 w-px bg-border" />
-              <IconButton label="Previous" onClick={() => engine?.prev()}><ChevronLeft /></IconButton>
-              <IconButton label="Next" onClick={() => engine?.next()}><ChevronRight /></IconButton>
+              <IconButton label="Previous" onClick={() => engine?.prev()}><ChevronLeft className="rtl:-scale-x-100" /></IconButton>
+              <IconButton label="Next" onClick={() => engine?.next()}><ChevronRight className="rtl:-scale-x-100" /></IconButton>
               <IconButton label="Find in document" shortcut="Ctrl+F" onClick={openFind}><Search /></IconButton>
             </span>
             {showReadAloud && (
@@ -898,21 +899,21 @@ function ReaderContent() {
           >
             {menu === "display" ? (
               <>
-                <ReaderMenuRow icon={ArrowLeft} onClick={() => setMenu("actions")}>Reader controls</ReaderMenuRow>
+                <ReaderMenuRow icon={ArrowLeft} directional onClick={() => setMenu("actions")}>Reader controls</ReaderMenuRow>
                 <TypographyPopover format={doc.format} onPresent={startPresentation} book={bookTypography} defaults={defaults} effective={typography} />
               </>
             ) : (
               <>
-                <ReaderMenuRow icon={PanelLeft} onClick={() => selectMenuAction(() => { setLeftTab("contents"); showLeft(true); })}>Contents & bookmarks</ReaderMenuRow>
+                <ReaderMenuRow icon={PanelLeft} directional onClick={() => selectMenuAction(() => { setLeftTab("contents"); showLeft(true); })}>Contents & bookmarks</ReaderMenuRow>
                 <ReaderMenuRow icon={Search} onClick={() => selectMenuAction(openFind)}>Find in document</ReaderMenuRow>
                 {readAloudSource && <ReaderMenuRow icon={Headphones} onClick={() => selectMenuAction(startReadAloud)}>Read aloud</ReaderMenuRow>}
                 <ReaderMenuRow icon={Type} onClick={() => setMenu("display")}>Display settings</ReaderMenuRow>
                 {doc.format === "pdf" && <div className="flex min-h-12 flex-wrap items-center justify-between px-3"><span className="text-sm font-medium">Zoom</span><PdfZoomControls state={pdfZoom} /></div>}
-                <ReaderMenuRow icon={PanelRight} onClick={() => selectMenuAction(() => showRight(true))}>Highlights, notes & info</ReaderMenuRow>
+                <ReaderMenuRow icon={PanelRight} directional onClick={() => selectMenuAction(() => showRight(true))}>Highlights, notes & info</ReaderMenuRow>
                 <ReaderMenuRow icon={Maximize} onClick={() => selectMenuAction(toggleImmersive)}>Full screen</ReaderMenuRow>
                 <div className="grid grid-cols-2 border-t border-border">
-                  <ReaderMenuRow icon={ChevronLeft} onClick={() => selectMenuAction(() => engine?.prev())}>Previous</ReaderMenuRow>
-                  <ReaderMenuRow icon={ChevronRight} onClick={() => selectMenuAction(() => engine?.next())}>Next</ReaderMenuRow>
+                  <ReaderMenuRow icon={ChevronLeft} directional onClick={() => selectMenuAction(() => engine?.prev())}>Previous</ReaderMenuRow>
+                  <ReaderMenuRow icon={ChevronRight} directional onClick={() => selectMenuAction(() => engine?.next())}>Next</ReaderMenuRow>
                 </div>
               </>
             )}
@@ -924,10 +925,10 @@ function ReaderContent() {
               <ThemeToggle />
               <IconButton label={fullscreen ? "Exit full screen" : "Full screen"} shortcut="F11" onClick={toggleFullscreen}>{fullscreen ? <Minimize /> : <Maximize />}</IconButton>
             </span>
-            <IconButton label="Highlights, notes & info" shortcut="Ctrl+]" active={rightOpen} onClick={() => showRight(!shownRight)}><PanelRight /></IconButton>
+            <IconButton label="Highlights, notes & info" shortcut="Ctrl+]" active={rightOpen} onClick={() => showRight(!shownRight)}><PanelRight className="rtl:-scale-x-100" /></IconButton>
           </>
         )}
-        {!fullscreen && <WindowControls className="ml-1" />}
+        {!fullscreen && <WindowControls className="ms-1" />}
       </header>
 
       <div ref={panelWidths.rowRef} className="relative flex min-h-0 flex-1">
@@ -966,9 +967,9 @@ function ReaderContent() {
         <footer className={cn("flex min-h-7 items-center gap-3 border-t border-border bg-bg px-4 pb-safe-b text-[11px] tabular-nums text-subtle transition-opacity duration-(--motion-fast) ease-(--motion-ease)", phoneChrome, footerHidden && "hidden", idleChromeHidden && "pointer-events-none opacity-0")}>
           {doc.format === "pdf" && engine && location?.page && location.total ? (
             <PdfPageBox page={location.page} total={location.total} jump={(page) => engine.goTo(String(page))} />
-          ) : <span>{location?.page && location.total && doc.format !== "epub" ? `${location.page} / ${location.total}` : location?.label}</span>}
+          ) : <span>{location?.page && location.total && doc.format !== "epub" ? <bdi dir="ltr">{location.page} / {location.total}</bdi> : <bdi dir="auto">{location?.label}</bdi>}</span>}
           <div className="relative h-1 flex-1 overflow-hidden rounded-full bg-border/70">
-            <div className="h-full origin-left bg-accent" style={{ transform: `scaleX(${progress})` }} />
+            <div className="h-full origin-left bg-accent rtl:origin-right" style={{ transform: `scaleX(${progress})` }} />
             <ChapterProgressTicks surface={surface} />
           </div>
           <Tooltip content="Overall progress" side="top"><span>{Math.round(progress * 100)}%</span></Tooltip>

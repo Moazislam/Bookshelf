@@ -98,26 +98,26 @@ function EditDocumentDialog() {
             </Button>
             <dl className="mt-2 space-y-1.5 text-[12px] text-muted">
               <div><dt className="text-subtle">Format</dt><dd>{FORMAT_LABEL[doc.format]}</dd></div>
-              <div><dt className="text-subtle">Size</dt><dd>{formatBytes(doc.fileSize)}</dd></div>
-              {doc.pageCount != null && <div><dt className="text-subtle">{doc.format === "pptx" ? "Slides" : doc.format === "epub" || doc.format === "docx" ? "Sections" : "Pages"}</dt><dd>{doc.pageCount}</dd></div>}
+              <div><dt className="text-subtle">Size</dt><dd><bdi dir="ltr">{formatBytes(doc.fileSize)}</bdi></dd></div>
+              {doc.pageCount != null && <div><dt className="text-subtle">{doc.format === "pptx" ? "Slides" : doc.format === "epub" || doc.format === "docx" ? "Sections" : "Pages"}</dt><dd><bdi dir="ltr">{doc.pageCount}</bdi></dd></div>}
               <div><dt className="text-subtle">Added</dt><dd>{formatDate(doc.addedAt)}</dd></div>
-              <div><dt className="text-subtle">File</dt><dd className="break-all selectable">{doc.path}</dd></div>
+              <div><dt className="text-subtle">File</dt><dd className="break-all selectable"><bdi dir="ltr">{doc.path}</bdi></dd></div>
             </dl>
           </div>
           <div className="flex flex-col gap-3.5">
             <Field label="Title">
-              <Input value={form.title} onChange={set("title")} autoFocus />
+              <Input dir="auto" value={form.title} onChange={set("title")} autoFocus />
             </Field>
             <Field label="Author">
-              <Input value={form.author} onChange={set("author")} placeholder="Unknown" />
+              <Input dir="auto" value={form.author} onChange={set("author")} placeholder="Unknown" />
             </Field>
             <div className="grid grid-cols-3 gap-3">
-              <Field label="Publisher"><Input value={form.publisher} onChange={set("publisher")} /></Field>
-              <Field label="Published"><Input value={form.published} onChange={set("published")} placeholder="YYYY" /></Field>
-              <Field label="Language"><Input value={form.language} onChange={set("language")} placeholder="en" /></Field>
+              <Field label="Publisher"><Input dir="auto" value={form.publisher} onChange={set("publisher")} /></Field>
+              <Field label="Published"><Input dir="ltr" value={form.published} onChange={set("published")} placeholder="YYYY" /></Field>
+              <Field label="Language"><Input dir="ltr" value={form.language} onChange={set("language")} placeholder="en" /></Field>
             </div>
             <Field label="Description">
-              <Textarea value={form.description} onChange={set("description")} className="min-h-24" />
+              <Textarea dir="auto" value={form.description} onChange={set("description")} className="min-h-24" />
             </Field>
             <Field label="Reading status">
               <Select value={form.status} onChange={set("status")}>
@@ -145,7 +145,7 @@ function EditDocumentDialog() {
                         className={cn("inline-flex h-7 items-center gap-1.5 rounded-md border px-2.5 text-[13px] transition-colors", on ? "border-accent/40 bg-accent-soft text-fg" : "border-border text-muted hover:text-fg")}
                       >
                         <span className="size-2 rounded-full" style={{ background: swatch(col.color) }} />
-                        {c.label}
+                        <bdi dir="auto">{c.label}</bdi>
                       </button>
                     );
                   })}

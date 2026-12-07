@@ -34,7 +34,7 @@ import { cn, STATUSES, STATUS_LABEL, swatch } from "@/utils";
 import type { Document } from "@/types";
 
 const CloseSheet = createContext(() => {});
-const sheetRow = "flex min-h-12 w-full items-center gap-3 rounded-md px-3 text-left text-sm active:bg-bg-subtle [&>svg]:size-4 [&>svg]:shrink-0";
+const sheetRow = "flex min-h-12 w-full items-center gap-3 rounded-md px-3 text-start text-sm active:bg-bg-subtle [&>svg]:size-4 [&>svg]:shrink-0";
 
 function SheetItem({ children, onSelect, disabled, danger, checked }: { children: ReactNode; onSelect?: (event: Event) => void; disabled?: boolean; danger?: boolean; checked?: boolean }) {
   const close = useContext(CloseSheet);
@@ -50,7 +50,7 @@ function SheetItem({ children, onSelect, disabled, danger, checked }: { children
       }}
     >
       {children}
-      {checked && <Check className="ml-auto text-accent" />}
+      {checked && <Check className="ms-auto text-accent" />}
     </button>
   );
 }
@@ -58,10 +58,10 @@ function SheetItem({ children, onSelect, disabled, danger, checked }: { children
 const SheetSub = ({ children }: { children: ReactNode }) => <details className="group/doc-sub">{children}</details>;
 const SheetSubTrigger = ({ children }: { children: ReactNode }) => (
   <summary className={cn(sheetRow, "list-none [&::-webkit-details-marker]:hidden")}>
-    {children} <ChevronDown className="ml-auto group-open/doc-sub:rotate-180" />
+    {children} <ChevronDown className="ms-auto group-open/doc-sub:rotate-180" />
   </summary>
 );
-const SheetSubContent = ({ children }: { children: ReactNode }) => <div className="ml-4 border-l border-border pl-2">{children}</div>;
+const SheetSubContent = ({ children }: { children: ReactNode }) => <div className="ms-4 border-s border-border ps-2">{children}</div>;
 const SheetSeparator = () => <hr className="my-1 border-border" />;
 
 export function DocumentMenu({ doc, className, children }: { doc: Document; className: string; children: (trigger: ReactElement, sheetOpen: boolean) => ReactElement }) {
@@ -171,9 +171,9 @@ function DocumentMenuItems({ doc, kind }: { doc: Document; kind: "context" | "dr
           {collections.length === 0 && <C.Item disabled>No collections yet</C.Item>}
           {collectionOptions(collections).map((c) => (
             <C.Check key={c.id} checked={doc.collectionIds.includes(c.id)} onSelect={(e: Event) => { e.preventDefault(); void toggleCollection(doc, c.id); }}>
-              <span style={{ paddingLeft: c.depth * 12 }} className="flex items-center gap-2">
+              <span style={{ paddingInlineStart: c.depth * 12 }} className="flex items-center gap-2">
                 <span className="size-2 rounded-full" style={{ background: swatch(collections.find((x) => x.id === c.id)!.color) }} />
-                {c.label}
+                <bdi dir="auto">{c.label}</bdi>
               </span>
             </C.Check>
           ))}
@@ -189,7 +189,7 @@ function DocumentMenuItems({ doc, kind }: { doc: Document; kind: "context" | "dr
             <C.Check key={t.id} checked={doc.tagIds.includes(t.id)} onSelect={(e: Event) => { e.preventDefault(); void toggleTag(t.id); }}>
               <span className="flex items-center gap-2">
                 <span className="size-2 rounded-full" style={{ background: swatch(t.color) }} />
-                {t.name}
+                <bdi dir="auto">{t.name}</bdi>
               </span>
             </C.Check>
           ))}

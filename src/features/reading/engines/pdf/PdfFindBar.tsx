@@ -8,7 +8,7 @@ export function PdfFindBar({ find }: { find: ReturnType<typeof usePdfFind> }) {
   const count = total ? `${index} of ${total}` : searching ? "Searching…" : request.query.trim() ? "No matches" : "";
   // The layout follows the bar's own width, since side panels can leave a narrow reader in a wide
   // window: input and Close share the first row, the other controls and the count wrap below.
-  // z-40 keeps Close and the arrows above the page scrubber (z-30) along the right edge, and
+  // z-40 keeps Close and the arrows above the page scrubber (z-30) along the trailing edge, and
   // --reader-chrome-top moves the bar below the full-screen toolbar while that is revealed.
   return (
     <div
@@ -18,7 +18,7 @@ export function PdfFindBar({ find }: { find: ReturnType<typeof usePdfFind> }) {
     >
       <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 px-2 py-1 @md:grid-cols-[minmax(0,18rem)_auto_1fr_auto]">
         <div className="relative">
-          <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-subtle" aria-hidden="true" />
+          <Search className="pointer-events-none absolute start-2.5 top-1/2 size-3.5 -translate-y-1/2 text-subtle" aria-hidden="true" />
           <Input
             ref={inputRef}
             aria-label="Find in PDF"
@@ -34,7 +34,7 @@ export function PdfFindBar({ find }: { find: ReturnType<typeof usePdfFind> }) {
               event.stopPropagation();
               step(event.shiftKey ? -1 : 1);
             }}
-            className="pl-8 max-md:min-h-11"
+            className="ps-8 max-md:min-h-11"
           />
         </div>
         <div className="col-span-2 row-start-2 flex flex-wrap items-center @md:col-span-1 @md:col-start-2 @md:row-start-1">
@@ -42,7 +42,7 @@ export function PdfFindBar({ find }: { find: ReturnType<typeof usePdfFind> }) {
           <IconButton label="Next match" shortcut="Enter / F3" onClick={() => step(1)} disabled={!total}><ChevronDown /></IconButton>
           <IconButton label="Match case" active={request.matchCase} onClick={() => updateRequest({ matchCase: !request.matchCase })}>Aa</IconButton>
           <IconButton label="Match whole word" active={request.wholeWord} onClick={() => updateRequest({ wholeWord: !request.wholeWord })}><WholeWord /></IconButton>
-          <span role="status" className="ml-2 whitespace-nowrap text-[12px] tabular-nums text-muted">{count}</span>
+          <span role="status" className="ms-2 whitespace-nowrap text-[12px] tabular-nums text-muted">{count}</span>
         </div>
         <IconButton label="Close find" shortcut="Esc" className="col-start-2 row-start-1 @md:col-start-4" onClick={close}><X /></IconButton>
       </div>

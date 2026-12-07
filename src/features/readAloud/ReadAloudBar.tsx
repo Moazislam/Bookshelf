@@ -69,14 +69,17 @@ export function ReadAloudBar({
       }}
     >
       <div className="flex min-w-0 flex-wrap items-center gap-x-1 md:flex-nowrap">
-        <IconButton label="Previous sentence" side="top" className={playerButton} disabled={!canSkip} onClick={player.previous}><SkipBack /></IconButton>
-        <IconButton label={playing ? "Pause" : "Play"} side="top" variant="subtle" className={playerButton} disabled={!canPlay} onClick={toggle}>
-          {playing ? <Pause /> : <Play />}
-        </IconButton>
-        <IconButton label="Next sentence" side="top" className={playerButton} disabled={!canSkip || state.status === "finished"} onClick={player.next}><SkipForward /></IconButton>
+        {/* Media controls keep their usual left-to-right order in an RTL layout. */}
+        <div dir="ltr" className="flex shrink-0 items-center gap-x-1">
+          <IconButton label="Previous sentence" side="top" className={playerButton} disabled={!canSkip} onClick={player.previous}><SkipBack /></IconButton>
+          <IconButton label={playing ? "Pause" : "Play"} side="top" variant="subtle" className={playerButton} disabled={!canPlay} onClick={toggle}>
+            {playing ? <Pause /> : <Play />}
+          </IconButton>
+          <IconButton label="Next sentence" side="top" className={playerButton} disabled={!canSkip || state.status === "finished"} onClick={player.next}><SkipForward /></IconButton>
+        </div>
         <Select
           aria-label="Speed"
-          className="w-[4.5rem] shrink-0 pl-2 pr-6 max-md:h-10"
+          className="w-[4.5rem] shrink-0 ps-2 pe-6 max-md:h-10"
           value={player.rate}
           onChange={(e) => {
             const rate = rates.find((value) => value === Number(e.target.value));
@@ -87,7 +90,7 @@ export function ReadAloudBar({
         </Select>
         <Select
           aria-label="Voice"
-          className="min-w-0 flex-1 truncate pl-2 pr-6 max-md:h-10 md:max-w-64"
+          className="min-w-0 flex-1 truncate ps-2 pe-6 max-md:h-10 md:max-w-64"
           value={player.voice?.id ?? ""}
           disabled={!canPlay || !player.voice}
           onChange={(e) => player.setVoice(e.target.value)}
@@ -99,7 +102,7 @@ export function ReadAloudBar({
         <div role="status" title={message || undefined} className={cn("order-last min-w-0 basis-full truncate px-1 pb-0.5 text-[11px] text-subtle md:order-none md:basis-auto md:pb-0", !message && "sr-only")}>
           {message}
         </div>
-        <IconButton label="Close read aloud" side="top" className={cn(playerButton, "ml-auto")} onClick={close}><X /></IconButton>
+        <IconButton label="Close read aloud" side="top" className={cn(playerButton, "ms-auto")} onClick={close}><X /></IconButton>
       </div>
     </div>
   );

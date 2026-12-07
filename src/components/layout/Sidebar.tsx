@@ -51,7 +51,7 @@ function NavItem({ to, label, icon: Icon, end, collapsed, count, badge, tour }: 
       className={({ isActive }) =>
         cn(
           "group flex h-8 items-center gap-2.5 rounded-md px-2.5 text-[13px] font-medium transition-colors",
-          isActive ? "relative bg-surface text-fg shadow-sm ring-1 ring-border before:absolute before:inset-y-1.5 before:left-0 before:w-0.5 before:rounded-full before:bg-accent" : "text-muted hover:bg-bg-subtle hover:text-fg",
+          isActive ? "relative bg-surface text-fg shadow-sm ring-1 ring-border before:absolute before:inset-y-1.5 before:start-0 before:w-0.5 before:rounded-full before:bg-accent" : "text-muted hover:bg-bg-subtle hover:text-fg",
           collapsed && "justify-center px-0",
           badge && "relative",
         )
@@ -60,9 +60,9 @@ function NavItem({ to, label, icon: Icon, end, collapsed, count, badge, tour }: 
       {({ isActive }) => (
         <>
           <Icon className={cn("size-4 shrink-0", isActive ? "text-accent" : "text-subtle group-hover:text-muted")} />
-          {badge && <span aria-hidden="true" className="absolute left-1/2 top-1 ml-1.5 size-1.5 rounded-full bg-accent" />}
+          {badge && <span aria-hidden="true" className="absolute start-1/2 top-1 ms-1.5 size-1.5 rounded-full bg-accent" />}
           {!collapsed && <span className="truncate">{label}</span>}
-          {!collapsed && count !== undefined && count > 0 && <span className="ml-auto text-[11px] tabular-nums text-subtle">{count}</span>}
+          {!collapsed && count !== undefined && count > 0 && <span className="ms-auto text-[11px] tabular-nums text-subtle"><bdi dir="ltr">{count}</bdi></span>}
         </>
       )}
     </NavLink>
@@ -91,27 +91,27 @@ function CollectionTree({ collections, parentId, depth }: { collections: Collect
               to={`/collections/${c.id}`}
               className={({ isActive }) =>
                 cn(
-                  "group flex h-7 items-center gap-2 rounded-md pr-2 text-[13px] transition-colors",
-                  isActive ? "relative bg-surface text-fg shadow-sm ring-1 ring-border before:absolute before:inset-y-1.5 before:left-0 before:w-0.5 before:rounded-full before:bg-accent" : "text-muted hover:bg-bg-subtle hover:text-fg",
+                  "group flex h-7 items-center gap-2 rounded-md pe-2 text-[13px] transition-colors",
+                  isActive ? "relative bg-surface text-fg shadow-sm ring-1 ring-border before:absolute before:inset-y-1.5 before:start-0 before:w-0.5 before:rounded-full before:bg-accent" : "text-muted hover:bg-bg-subtle hover:text-fg",
                 )
               }
-              style={{ paddingLeft: 10 + depth * 14 }}
+              style={{ paddingInlineStart: 10 + depth * 14 }}
             >
               {hasKids ? (
                 <button
-                  className="-ml-1 grid size-4 place-items-center rounded hover:bg-border/60 max-md:size-11 max-md:shrink-0 max-md:active:bg-border/60"
+                  className="-ms-1 grid size-4 place-items-center rounded hover:bg-border/60 max-md:size-11 max-md:shrink-0 max-md:active:bg-border/60"
                   onClick={(e) => {
                     e.preventDefault();
                     setOpen({ ...open, [c.id]: !isOpen });
                   }}
                   aria-label={isOpen ? "Collapse" : "Expand"}
                 >
-                  <ChevronDown className={cn("size-3 transition-transform", !isOpen && "-rotate-90")} />
+                  <ChevronDown className={cn("size-3 transition-transform", !isOpen && "-rotate-90 rtl:rotate-90")} />
                 </button>
               ) : null}
               {isOpen ? <FolderOpen className="size-3.5 shrink-0" style={{ color: swatch(c.color) }} /> : <Folder className="size-3.5 shrink-0" style={{ color: swatch(c.color) }} />}
-              <span className="truncate">{c.name}</span>
-              <span className="ml-auto text-[11px] tabular-nums text-subtle opacity-0 group-hover:opacity-100">{c.documentCount}</span>
+              <span dir="auto" className="truncate">{c.name}</span>
+              <span className="ms-auto text-[11px] tabular-nums text-subtle opacity-0 group-hover:opacity-100"><bdi dir="ltr">{c.documentCount}</bdi></span>
             </NavLink>
             {hasKids && isOpen && <CollectionTree collections={collections} parentId={c.id} depth={depth + 1} />}
           </div>
@@ -145,7 +145,7 @@ export function Sidebar({ drawer = false }: { drawer?: boolean }) {
   return (
     <aside
       className={cn(
-        "flex h-full shrink-0 flex-col border-r border-border bg-sidebar",
+        "flex h-full shrink-0 flex-col border-e border-border bg-sidebar",
         collapsed ? "w-[60px]" : "w-[248px]",
         drawer
           ? "w-[284px] max-w-[85vw] pt-safe-t pb-safe-b [&_nav_a]:h-11 [&_nav_a]:text-[14px] [&_nav_a:active]:bg-bg-subtle"
@@ -207,7 +207,7 @@ export function Sidebar({ drawer = false }: { drawer?: boolean }) {
             {collections.length ? (
               <CollectionTree collections={collections} parentId={null} depth={0} />
             ) : (
-              <button onClick={() => setNewCollection(true)} className="w-full rounded-md px-2.5 py-1.5 text-left text-[12px] text-subtle hover:text-muted max-md:min-h-11 max-md:active:bg-bg-subtle">
+              <button onClick={() => setNewCollection(true)} className="w-full rounded-md px-2.5 py-1.5 text-start text-[12px] text-subtle hover:text-muted max-md:min-h-11 max-md:active:bg-bg-subtle">
                 Group documents into collections…
               </button>
             )}
@@ -222,16 +222,16 @@ export function Sidebar({ drawer = false }: { drawer?: boolean }) {
               {(profileName || "My").slice(0, 1).toUpperCase()}
             </div>
             <div className="min-w-0 flex-1">
-              <div className="truncate text-[13px] font-medium">{profileName ? `${profileName}'s Library` : "My Library"}</div>
+              <div className="truncate text-[13px] font-medium">{profileName ? <><bdi dir="auto">{profileName}</bdi>'s Library</> : "My Library"}</div>
               <div className="flex items-center gap-1 text-[11px] text-subtle">
                 <HardDrive className="size-3" />
-                {counts.total} docs · {formatBytes(counts.size)}
+                <bdi dir="ltr">{counts.total} docs · {formatBytes(counts.size)}</bdi>
               </div>
             </div>
             <Tooltip content={settingsLabel} side="top">
               <Button data-tour="settings" variant="ghost" size="icon-sm" className="relative" onClick={() => navigate("/settings")} aria-label={settingsLabel}>
                 <Settings />
-                {updateAvailable && <span aria-hidden="true" className="absolute right-1 top-1 size-1.5 rounded-full bg-accent" />}
+                {updateAvailable && <span aria-hidden="true" className="absolute end-1 top-1 size-1.5 rounded-full bg-accent" />}
               </Button>
             </Tooltip>
           </div>

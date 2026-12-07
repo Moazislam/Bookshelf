@@ -10,6 +10,8 @@
    Design tokens. Every colour in the UI resolves to one of these variables.
    --------------------------------------------------------------------------- */
 :root {
+  --safe-area-inset-start: env(safe-area-inset-left, 0px);
+  --safe-area-inset-end: env(safe-area-inset-right, 0px);
   --bg: #f7f5f0;
   --bg-subtle: #f1eee7;
   --surface: #ffffff;
@@ -50,6 +52,15 @@
   --motion-ease: cubic-bezier(0.2, 0.75, 0.25, 1);
   color-scheme: light;
 }
+
+:root[dir="rtl"] {
+  --safe-area-inset-start: env(safe-area-inset-right, 0px);
+  --safe-area-inset-end: env(safe-area-inset-left, 0px);
+}
+
+/* 1 in left-to-right layouts, -1 in right-to-left ones: keyframes multiply horizontal offsets by it. */
+:root, [dir="ltr"] { --inline-sign: 1; }
+[dir="rtl"] { --inline-sign: -1; }
 
 :root[data-accent="ink"] { --accent: #3b5ba9; }
 :root[data-accent="moss"] { --accent: #4a7656; }
@@ -169,7 +180,8 @@
   --animate-fade-in: fade-in var(--motion-fast) var(--motion-ease);
   --animate-scale-in: scale-in var(--motion-fast) var(--motion-ease);
   --animate-slide-up: slide-up var(--motion-normal) var(--motion-ease);
-  --animate-slide-in-left: slide-in-left var(--motion-normal) var(--motion-ease);
+  --animate-slide-in-start: slide-in-start var(--motion-normal) var(--motion-ease);
+  --animate-slide-out-start: slide-out-start var(--motion-fast) var(--motion-ease) forwards;
 }
 
 /* Existing UI labels also use pixel-based text utilities, which do not follow the root size. */
@@ -183,8 +195,8 @@
   .text-\[7\.5cqw\] { font-size: 7.5cqw; }
 }
 
-@keyframes slide-in-left { from { transform: translateX(-100%); } to { transform: translateX(0); } }
-@keyframes slide-out-left { from { transform: translateX(0); } to { transform: translateX(-100%); } }
+@keyframes slide-in-start { from { transform: translateX(calc(-100% * var(--inline-sign, 1))); } to { transform: translateX(0); } }
+@keyframes slide-out-start { from { transform: translateX(0); } to { transform: translateX(calc(-100% * var(--inline-sign, 1))); } }
 
 /* Phone notches, status bar and gesture bar (zero on desktop). */
 @utility pt-safe-t { padding-top: env(safe-area-inset-top, 0px); }
@@ -200,10 +212,11 @@
   from { opacity: 1; transform: translateY(var(--sheet-drag-offset, 0px)); }
   to { opacity: 0; transform: translateY(calc(var(--sheet-drag-offset, 0px) + 24px)); }
 }
-@keyframes reader-panel-in { from { opacity: 0; transform: translateX(var(--reader-panel-offset)); } to { opacity: 1; transform: none; } }
-@keyframes reader-panel-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateX(var(--reader-panel-offset)); } }
-@keyframes sidebar-expand { from { opacity: .75; transform: translateX(-5px); } to { opacity: 1; transform: none; } }
-@keyframes sidebar-collapse { from { opacity: .75; transform: translateX(5px); } to { opacity: 1; transform: none; } }
+/* --reader-panel-offset points away from the reader (negative for the start panel); --inline-sign mirrors it in RTL. */
+@keyframes reader-panel-in { from { opacity: 0; transform: translateX(calc(var(--reader-panel-offset) * var(--inline-sign, 1))); } to { opacity: 1; transform: none; } }
+@keyframes reader-panel-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateX(calc(var(--reader-panel-offset) * var(--inline-sign, 1))); } }
+@keyframes sidebar-expand { from { opacity: .75; transform: translateX(calc(-5px * var(--inline-sign, 1))); } to { opacity: 1; transform: none; } }
+@keyframes sidebar-collapse { from { opacity: .75; transform: translateX(calc(5px * var(--inline-sign, 1))); } to { opacity: 1; transform: none; } }
 
 .reader-route-fade { animation: fade-in var(--motion-fast) var(--motion-ease); }
 
@@ -279,7 +292,7 @@
   }
 }
 
-/* Paged readers show the page scrubber on the right edge, so their own vertical bar would sit
+/* Paged readers show the page scrubber on the trailing edge, so their own vertical bar would sit
    beside it as a second scroll bar. Hide just that bar; a zoomed page keeps its horizontal one.
    Chromium only honours ::-webkit-scrollbar when scrollbar-width and -color are auto. */
 @media (pointer: fine) {
@@ -307,10 +320,10 @@
 .prose-reader h2 { font-size: 1.5em; }
 .prose-reader h3 { font-size: 1.25em; }
 .prose-reader p { margin: 0 0 1em; }
-.prose-reader ul, .prose-reader ol { margin: 0 0 1em; padding-left: 1.4em; }
+.prose-reader ul, .prose-reader ol { margin: 0 0 1em; padding-inline-start: 1.4em; }
 .prose-reader ul { list-style: disc; }
 .prose-reader ol { list-style: decimal; }
-.prose-reader blockquote { border-left: 3px solid var(--border-strong); padding-left: 1em; color: var(--fg-muted); margin: 1em 0; font-style: italic; }
+.prose-reader blockquote { border-inline-start: 3px solid var(--border-strong); padding-inline-start: 1em; color: var(--fg-muted); margin: 1em 0; font-style: italic; }
 .prose-reader code { font-family: ui-monospace, "Cascadia Code", Consolas, monospace; font-size: 0.88em; background: var(--bg-subtle); padding: 0.1em 0.35em; border-radius: 4px; }
 .prose-reader pre { background: var(--bg-subtle); padding: 1em; border-radius: 8px; overflow-x: auto; margin: 0 0 1em; }
 .prose-reader pre code { background: none; padding: 0; }
@@ -334,18 +347,23 @@
 .note-editor .ProseMirror h2 { font-family: var(--font-serif); font-size: 1.4em; font-weight: 600; margin: 1em 0 0.4em; }
 .note-editor .ProseMirror h3 { font-size: 1.15em; font-weight: 600; margin: 1em 0 0.4em; }
 .note-editor .ProseMirror p { margin: 0 0 0.7em; }
-.note-editor .ProseMirror ul, .note-editor .ProseMirror ol { padding-left: 1.4em; margin: 0 0 0.7em; }
+.note-editor .ProseMirror ul, .note-editor .ProseMirror ol { padding-inline-start: 1.4em; margin: 0 0 0.7em; }
 .note-editor .ProseMirror ul { list-style: disc; }
 .note-editor .ProseMirror ol { list-style: decimal; }
-.note-editor .ProseMirror ul[data-type="taskList"] { list-style: none; padding-left: 0.2em; }
+.note-editor .ProseMirror ul[data-type="taskList"] { list-style: none; padding-inline-start: 0.2em; }
 .note-editor .ProseMirror ul[data-type="taskList"] li { display: flex; gap: 0.5em; align-items: flex-start; }
 .note-editor .ProseMirror ul[data-type="taskList"] li > label { margin-top: 0.3em; }
 .note-editor .ProseMirror ul[data-type="taskList"] li[data-checked="true"] > div { color: var(--fg-subtle); text-decoration: line-through; }
 .note-editor .ProseMirror input[type="checkbox"] { accent-color: var(--accent); }
-.note-editor .ProseMirror blockquote { border-left: 3px solid var(--accent); padding-left: 1em; color: var(--fg-muted); margin: 0.8em 0; }
+.note-editor .ProseMirror blockquote { border-inline-start: 3px solid var(--accent); padding-inline-start: 1em; color: var(--fg-muted); margin: 0.8em 0; }
 .note-editor .ProseMirror code { font-family: ui-monospace, "Cascadia Code", Consolas, monospace; font-size: 0.88em; background: var(--bg-subtle); padding: 0.1em 0.35em; border-radius: 4px; }
 .note-editor .ProseMirror pre { background: var(--bg-subtle); padding: 0.9em 1em; border-radius: 8px; margin: 0 0 0.8em; }
 .note-editor .ProseMirror pre code { background: none; padding: 0; }
 .note-editor .ProseMirror a { color: var(--accent); text-decoration: underline; }
 .note-editor .ProseMirror hr { border: 0; border-top: 1px solid var(--border); margin: 1.5em 0; }
 .note-editor .ProseMirror p.is-editor-empty:first-child::before { content: attr(data-placeholder); color: var(--fg-subtle); float: left; height: 0; pointer-events: none; }
+/* [dir] rather than :dir(): the CSS build lowers :dir() to :lang(), and the app keeps lang="en" in RTL. */
+[dir="rtl"] .note-editor .ProseMirror p.is-editor-empty:first-child::before { float: right; }
+
+:is(.prose-reader, .note-editor .ProseMirror) :is(pre, code) { direction: ltr; unicode-bidi: isolate; }
+:is(.prose-reader, .note-editor .ProseMirror) pre { text-align: start; }

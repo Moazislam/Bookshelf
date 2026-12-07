@@ -87,7 +87,9 @@ export function ColorWheel({ initial, inline = false, action = "Highlight", onPi
   });
   const bar = useDrag((event) => {
     const r = event.currentTarget.getBoundingClientRect();
-    setHsv((c) => ({ ...c, v: clamp(MIN_BRIGHTNESS + ((event.clientX - r.left) / r.width) * (1 - MIN_BRIGHTNESS), MIN_BRIGHTNESS, 1) }));
+    const rtl = getComputedStyle(event.currentTarget).direction === "rtl";
+    const fromStart = rtl ? r.right - event.clientX : event.clientX - r.left;
+    setHsv((c) => ({ ...c, v: clamp(MIN_BRIGHTNESS + (fromStart / r.width) * (1 - MIN_BRIGHTNESS), MIN_BRIGHTNESS, 1) }));
   });
 
   const onWheelKey = (event: KeyboardEvent) => {
@@ -97,7 +99,8 @@ export function ColorWheel({ initial, inline = false, action = "Highlight", onPi
     setHsv((c) => ({ ...c, h: (c.h + step[0] + 360) % 360, s: clamp(c.s + step[1], 0, 1) }));
   };
   const onBarKey = (event: KeyboardEvent) => {
-    const step = { ArrowLeft: -0.05, ArrowDown: -0.05, ArrowRight: 0.05, ArrowUp: 0.05 }[event.key];
+    const forward = getComputedStyle(event.currentTarget).direction === "rtl" ? -0.05 : 0.05;
+    const step = { ArrowLeft: -forward, ArrowDown: -0.05, ArrowRight: forward, ArrowUp: 0.05 }[event.key];
     if (!step) return;
     event.preventDefault();
     setHsv((c) => ({ ...c, v: clamp(c.v + step, MIN_BRIGHTNESS, 1) }));
@@ -148,18 +151,18 @@ export function ColorWheel({ initial, inline = false, action = "Highlight", onPi
         aria-valuemax={100}
         aria-valuenow={Math.round(hsv.v * 100)}
         onKeyDown={onBarKey}
-        className="relative mt-3 h-6 touch-none rounded-full outline-none focus-visible:ring-2 focus-visible:ring-accent"
-        style={{ background: `linear-gradient(to right, ${hsvToHex({ ...hsv, v: MIN_BRIGHTNESS })}, ${hsvToHex({ ...hsv, v: 1 })})` }}
+        className="relative mt-3 h-6 touch-none rounded-full outline-none focus-visible:ring-2 focus-visible:ring-accent rtl:[--brightness-angle:270deg]"
+        style={{ background: `linear-gradient(var(--brightness-angle,90deg), ${hsvToHex({ ...hsv, v: MIN_BRIGHTNESS })}, ${hsvToHex({ ...hsv, v: 1 })})` }}
       >
         <span
-          className="pointer-events-none absolute top-1/2 size-5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white shadow-[0_0_0_1px_rgb(0_0_0/0.35)]"
-          style={{ left: `${((hsv.v - MIN_BRIGHTNESS) / (1 - MIN_BRIGHTNESS)) * 100}%`, background: hex }}
+          className="pointer-events-none absolute top-1/2 size-5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white shadow-[0_0_0_1px_rgb(0_0_0/0.35)] rtl:translate-x-1/2"
+          style={{ insetInlineStart: `${((hsv.v - MIN_BRIGHTNESS) / (1 - MIN_BRIGHTNESS)) * 100}%`, background: hex }}
         />
       </div>
       <div className="mt-3 flex items-center gap-2">
         <span className="size-7 shrink-0 rounded-full border border-border" style={{ background: hex }} />
-        <span className="font-mono text-[12px] text-muted">{hex}</span>
-        <Button size="sm" className="ml-auto" onClick={() => onPick(hex)}>{action}</Button>
+        <span dir="ltr" className="font-mono text-[12px] text-muted">{hex}</span>
+        <Button size="sm" className="ms-auto" onClick={() => onPick(hex)}>{action}</Button>
       </div>
     </div>
   );

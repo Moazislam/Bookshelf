@@ -279,7 +279,7 @@ export function LibraryView({ preset = {}, emptyTitle, emptyDescription, showFir
                   <span className="max-sm:hidden">{SHELF_LABEL[s]}</span>
                 </>
               )}
-              <span className="text-[11px] tabular-nums text-subtle">{s === "all" ? inScope.length : shelfCounts[s]}</span>
+              <span dir="ltr" className="text-[11px] tabular-nums text-subtle">{s === "all" ? inScope.length : shelfCounts[s]}</span>
             </button>
           ))}
         </div>
@@ -287,13 +287,13 @@ export function LibraryView({ preset = {}, emptyTitle, emptyDescription, showFir
       {/* Toolbar */}
       <div className="flex flex-wrap items-center gap-2 border-b border-border/60 bg-bg/90 px-4 md:px-8 py-3 backdrop-blur max-md:sticky max-md:top-0 max-md:z-10">
         <div className="relative w-full md:w-64">
-          <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-subtle" />
-          <Input value={text} onChange={(e) => setText(e.target.value)} placeholder="Filter by title, author, tag…" className="h-11 pl-8 md:h-8" />
+          <Search className="pointer-events-none absolute start-2.5 top-1/2 size-3.5 -translate-y-1/2 text-subtle" />
+          <Input value={text} onChange={(e) => setText(e.target.value)} placeholder="Filter by title, author, tag…" className="h-11 ps-8 md:h-8" />
         </div>
         <ResponsivePopover title="Filters" align="start" className="w-[440px] p-4" trigger={(
             <Button size="md" className="h-11 md:h-8">
               <ListFilter /> Filters
-              {activeFilters > 0 && <span className="grid size-4.5 place-items-center rounded-full bg-accent text-[10px] font-semibold text-accent-fg">{activeFilters}</span>}
+              {activeFilters > 0 && <span dir="ltr" className="grid size-4.5 place-items-center rounded-full bg-accent text-[10px] font-semibold text-accent-fg">{activeFilters}</span>}
             </Button>
           )}>
             <div className="grid grid-cols-2 gap-x-6 gap-y-4 text-[13px]">
@@ -320,7 +320,7 @@ export function LibraryView({ preset = {}, emptyTitle, emptyDescription, showFir
                     {tags.map((t) => (
                       <Chip key={t.id} on={filters.tagIds.includes(t.id)} onClick={() => toggle("tagIds", t.id)}>
                         <span className="size-1.5 rounded-full" style={{ background: swatch(t.color) }} />
-                        {t.name}
+                        <bdi dir="auto">{t.name}</bdi>
                       </Chip>
                     ))}
                   </div>
@@ -332,7 +332,7 @@ export function LibraryView({ preset = {}, emptyTitle, emptyDescription, showFir
                 <span className="text-[12px] font-medium text-subtle">Author</span>
                 <Select value={filters.author} onChange={(e) => setFilters({ ...filters, author: e.target.value })} className="h-11 md:h-8">
                   <option value="">Any author</option>
-                  {authors.map((a) => <option key={a} value={a}>{a}</option>)}
+                  {authors.map((a) => <option dir="auto" key={a} value={a}>{a}</option>)}
                 </Select>
               </label>
               {!preset.collectionId && (
@@ -340,7 +340,7 @@ export function LibraryView({ preset = {}, emptyTitle, emptyDescription, showFir
                   <span className="text-[12px] font-medium text-subtle">Collection</span>
                   <Select value={filters.collectionId} onChange={(e) => setFilters({ ...filters, collectionId: e.target.value })} className="h-11 md:h-8">
                     <option value="">Any collection</option>
-                    {collectionOptions(collections).map((c) => <option key={c.id} value={c.id}>{"  ".repeat(c.depth * 2)}{c.label}</option>)}
+                    {collectionOptions(collections).map((c) => <option dir="auto" key={c.id} value={c.id}>{"  ".repeat(c.depth * 2)}{c.label}</option>)}
                   </Select>
                 </label>
               )}
@@ -391,7 +391,7 @@ export function LibraryView({ preset = {}, emptyTitle, emptyDescription, showFir
                 key={s.key}
                 type="button"
                 aria-pressed={sort === s.key}
-                className="flex min-h-12 w-full items-center justify-between rounded-md px-3 text-left text-[15px] active:bg-bg-subtle"
+                className="flex min-h-12 w-full items-center justify-between rounded-md px-3 text-start text-[15px] active:bg-bg-subtle"
                 onClick={() => { setSetting("library.sort", s.key); setSortOpen(false); }}
               >
                 {s.label}
@@ -401,9 +401,9 @@ export function LibraryView({ preset = {}, emptyTitle, emptyDescription, showFir
           </div>
         </ResponsivePopover>
         <span className="text-[12px] text-subtle max-[390px]:hidden">
-          {filtered.length} {filtered.length === 1 ? "document" : "documents"}
+          <bdi dir="ltr">{filtered.length}</bdi> {filtered.length === 1 ? "document" : "documents"}
         </span>
-        <div className="ml-auto">
+        <div className="ms-auto">
           <SegmentedControl
             size="sm"
             value={view}
@@ -419,7 +419,7 @@ export function LibraryView({ preset = {}, emptyTitle, emptyDescription, showFir
       {/* Bulk actions */}
       {selected.size > 0 && (
         <div className="mx-4 md:mx-8 mt-3 flex items-center gap-1.5 rounded-lg border border-accent/30 bg-accent-soft px-3 py-1.5 shadow-sm animate-slide-up max-md:flex-wrap max-md:[&_button]:min-h-11 max-md:motion-reduce:animate-none">
-          <span className="mr-2 text-[13px] font-medium">{selected.size} selected</span>
+          <span className="me-2 text-[13px] font-medium"><bdi dir="ltr">{selected.size}</bdi> selected</span>
           <DropdownMenu>
             <DropdownMenuTrigger asChild><Button variant="ghost" size="sm"><CircleDot /> Status</Button></DropdownMenuTrigger>
             <DropdownMenuContent align="start">
@@ -433,7 +433,7 @@ export function LibraryView({ preset = {}, emptyTitle, emptyDescription, showFir
               {collections.length === 0 && <DropdownMenuItem disabled>No collections yet</DropdownMenuItem>}
               {collectionOptions(collections).map((c) => (
                 <DropdownMenuItem key={c.id} onSelect={() => addToCollection(ids, c.id, c.label)}>
-                  <span style={{ paddingLeft: c.depth * 12 }}>{c.label}</span>
+                  <span style={{ paddingInlineStart: c.depth * 12 }}><bdi dir="auto">{c.label}</bdi></span>
                 </DropdownMenuItem>
               ))}
             </DropdownMenuContent>
@@ -442,7 +442,7 @@ export function LibraryView({ preset = {}, emptyTitle, emptyDescription, showFir
             <DropdownMenuTrigger asChild><Button variant="ghost" size="sm"><Tag /> Tag</Button></DropdownMenuTrigger>
             <DropdownMenuContent align="start" className="max-h-80 overflow-y-auto">
               {tags.length === 0 && <DropdownMenuItem disabled>No tags yet</DropdownMenuItem>}
-              {tags.map((t) => <DropdownMenuItem key={t.id} onSelect={() => addTag(ids, t.id)}>{t.name}</DropdownMenuItem>)}
+              {tags.map((t) => <DropdownMenuItem key={t.id} onSelect={() => addTag(ids, t.id)}><bdi dir="auto">{t.name}</bdi></DropdownMenuItem>)}
             </DropdownMenuContent>
           </DropdownMenu>
           <span className="mx-1 h-4 w-px bg-border-strong" />
@@ -455,7 +455,7 @@ export function LibraryView({ preset = {}, emptyTitle, emptyDescription, showFir
           {!isMobile() && selectedHasFiles && (
             <Button variant="ghost" size="sm" className="text-danger hover:text-danger max-md:min-h-11" onClick={() => openRemove(ids)}>Remove and delete files…</Button>
           )}
-          <Button variant="ghost" size="icon-sm" className="ml-auto" onClick={() => setSelected(new Set())} aria-label="Clear selection"><X /></Button>
+          <Button variant="ghost" size="icon-sm" className="ms-auto" onClick={() => setSelected(new Set())} aria-label="Clear selection"><X /></Button>
         </div>
       )}
       </div>
@@ -570,7 +570,7 @@ function VirtualList({ docs, selected, onSelect, tagName }: { docs: Document[]; 
         <span>Format</span>
         <span>Status</span>
         <span>Progress</span>
-        <span className="text-right">Size</span>
+        <span className="text-end">Size</span>
         <span />
       </div>
       <div ref={ref} className="relative" style={{ height: virtualizer.getTotalSize() }}>
@@ -585,7 +585,7 @@ function VirtualList({ docs, selected, onSelect, tagName }: { docs: Document[]; 
               onSelect={onSelect}
               tagNames={d.tagIds.map((t) => tagName[t]).filter(Boolean).join(" · ")}
               compact={compact}
-              style={{ position: "absolute", top: item.start - virtualizer.options.scrollMargin, left: 0, right: 0 }}
+              style={{ position: "absolute", top: item.start - virtualizer.options.scrollMargin, insetInline: 0 }}
             />
           );
         })}

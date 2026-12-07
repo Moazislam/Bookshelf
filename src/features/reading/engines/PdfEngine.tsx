@@ -840,8 +840,10 @@ export function PdfEngine({ doc, initial, presenting = false, findTarget }: {
     <div className="relative flex h-full flex-col">
       {/* The zoom HUD is anchored to the scroll viewport, so it stays below the Find row. */}
       <div className="relative flex min-h-0 flex-1 flex-col">
+        {/* dir="ltr": page geometry and the zoom maths use physical scrollLeft, whatever the app's direction. */}
         <div
           ref={scrollRef}
+          dir="ltr"
           data-pdf-dark-pages={invertSetting && dark ? "" : undefined}
           className={cn("pdf-scroll min-h-0 flex-1", presenting ? "select-none overflow-hidden bg-black [&_.textLayer]:pointer-events-none" : "reader-scroll overflow-auto bg-bg-subtle")}
           // --pdf-view-*: native PDF comment popups size themselves against this viewport.

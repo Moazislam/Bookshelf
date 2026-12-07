@@ -17,6 +17,8 @@ describe("Settings search", () => {
     expect(results("dashboard greeting")).toEqual([SETTINGS_SEARCH.name]);
     expect(results("dark")).toEqual(expect.arrayContaining([SETTINGS_SEARCH.theme, SETTINGS_SEARCH.darkPalette]));
     expect(results("update").map((setting) => setting.section)).toEqual(["updates", "updates", "updates"]);
+    expect(results("layout direction")).toEqual([SETTINGS_SEARCH.direction]);
+    expect(results("rtl")).toEqual(expect.arrayContaining([SETTINGS_SEARCH.direction, SETTINGS_SEARCH.pdfRtl]));
   });
 
   it("returns matches across sections and requires every search term", () => {

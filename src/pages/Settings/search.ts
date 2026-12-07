@@ -14,6 +14,7 @@ export function searchSetting(section: SettingsSection, id: string, label: strin
 
 export const SETTINGS_SEARCH = {
   theme: searchSetting("appearance", "theme", "Theme", "light dark system colour color mode", "Follow your system or pick one."),
+  direction: searchSetting("appearance", "layout-direction", "Layout direction", "interface ltr rtl auto left to right right to left mirror Arabic Hebrew Persian Urdu Pashto Sindhi Sorani Uyghur Dhivehi Yiddish", "Follow your system language or choose a direction."),
   lightPalette: searchSetting("appearance", "light-palette", "Light theme", "palette colour color daylight", "Used in Light mode, and in System mode during the day."),
   darkPalette: searchSetting("appearance", "dark-palette", "Dark theme", "palette colour color night", "Used in Dark mode, and in System mode at night."),
   accent: searchSetting("appearance", "accent", "Accent colour", "color swatch ember ink moss plum slate"),

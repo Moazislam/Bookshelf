@@ -233,7 +233,7 @@ export function TextEngine({ doc, initial }: { doc: Document; initial: string | 
   if (source === null) return <EngineLoading />;
 
   return (
-    <div ref={scrollRef} className="h-full overflow-y-auto motion-safe:transition-colors" style={{ background: pal.bg, color: pal.fg }} onMouseUp={onMouseUp}>
+    <div ref={scrollRef} dir="ltr" className="h-full overflow-y-auto motion-safe:transition-colors" style={{ background: pal.bg, color: pal.fg }} onMouseUp={onMouseUp}>
       <div className="px-4 py-14 md:px-8">
         <div
           ref={contentRef}

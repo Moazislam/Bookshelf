@@ -92,19 +92,19 @@ function NotesWorkspace() {
 
   return (
     <div className="grid min-h-0 flex-1 grid-cols-[320px_1fr] max-md:grid-cols-1">
-      <div className={cn("flex min-h-0 flex-col border-r border-border max-md:border-r-0", selected && "max-md:hidden")}>
+      <div className={cn("flex min-h-0 flex-col border-e border-border max-md:border-e-0", selected && "max-md:hidden")}>
         <div className="space-y-2 p-3">
           <div className="flex gap-2">
             <div className="relative flex-1">
-              <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-subtle" />
-              <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search notes…" className="h-8 pl-8" />
+              <Search className="pointer-events-none absolute start-2.5 top-1/2 size-3.5 -translate-y-1/2 text-subtle" />
+              <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search notes…" className="h-8 ps-8" />
             </div>
             <Tooltip content="New note"><Button variant="primary" size="icon" className="size-8" onClick={create} aria-label="New note"><Plus /></Button></Tooltip>
           </div>
           <div className="flex gap-2">
             <Select value={tagFilter} onChange={(e) => setTagFilter(e.target.value)} className="h-7 flex-1 text-[12px]">
               <option value="">All tags</option>
-              {tags.filter((t) => t.noteCount > 0).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+              {tags.filter((t) => t.noteCount > 0).map((t) => <option dir="auto" key={t.id} value={t.id}>{t.name}</option>)}
             </Select>
             <Tooltip content="Export notes to Markdown">
               <Button size="icon-sm" className="size-7" aria-label="Export notes" disabled={!filtered.length} onClick={() => exportMarkdown("notes.md", notesToMarkdown(filtered, tags))}><Download /></Button>
@@ -121,16 +121,16 @@ function NotesWorkspace() {
               <button
                 key={n.id}
                 onClick={() => setParams({ note: n.id })}
-                className={cn("mb-0.5 block w-full rounded-lg px-3 py-2.5 text-left transition-colors", selectedId === n.id ? "bg-surface shadow-sm ring-1 ring-border" : "hover:bg-bg-subtle")}
+                className={cn("mb-0.5 block w-full rounded-lg px-3 py-2.5 text-start transition-colors", selectedId === n.id ? "bg-surface shadow-sm ring-1 ring-border" : "hover:bg-bg-subtle")}
               >
                 <div className="flex items-center gap-1.5">
                   {n.pinned && <Pin className="size-3 shrink-0 text-accent" />}
-                  <span className="truncate text-[13px] font-semibold">{n.title || "Untitled note"}</span>
+                  <span className="truncate text-[13px] font-semibold"><bdi dir="auto">{n.title || "Untitled note"}</bdi></span>
                 </div>
-                <div className="mt-0.5 line-clamp-2 text-[12px] text-muted">{n.body.replace(/[#>*_`[\]]/g, "").slice(0, 140) || "Empty note"}</div>
+                <div className="mt-0.5 line-clamp-2 text-[12px] text-muted"><bdi dir="auto">{n.body.replace(/[#>*_`[\]]/g, "").slice(0, 140) || "Empty note"}</bdi></div>
                 <div className="mt-1 flex items-center gap-1.5 text-[11px] text-subtle">
                   <span>{relativeTime(n.updatedAt)}</span>
-                  {n.documentTitle && <span className="truncate">· {n.documentTitle}</span>}
+                  {n.documentTitle && <span className="truncate">· <bdi dir="auto">{n.documentTitle}</bdi></span>}
                 </div>
               </button>
             ))
@@ -141,7 +141,7 @@ function NotesWorkspace() {
         {selected ? (
           <div className="mx-auto flex max-w-3xl flex-col px-4 py-5 md:px-10 md:py-8">
             <button onClick={() => setParams({})} className="mb-3 flex items-center gap-1 self-start text-[13px] font-medium text-accent md:hidden">
-              <ChevronLeft className="size-4" /> Notes
+              <ChevronLeft className="size-4 rtl:-scale-x-100" /> Notes
             </button>
             <div className="mb-4 flex flex-wrap items-center gap-2 text-[12px] text-muted">
               <span>Created {formatDate(selected.createdAt)}</span>
@@ -153,14 +153,14 @@ function NotesWorkspace() {
                 aria-label="Linked document"
               >
                 <option value="">Not linked to a document</option>
-                {documents.map((d) => <option key={d.id} value={d.id}>{d.title}</option>)}
+                {documents.map((d) => <option dir="auto" key={d.id} value={d.id}>{d.title}</option>)}
               </Select>
               {selected.documentId && (
                 <Link to={`/read/${selected.documentId}${selected.highlightId ? `?hl=${selected.highlightId}` : ""}`} className="flex items-center gap-1 text-accent hover:underline">
                   <BookOpen className="size-3.5" /> Open
                 </Link>
               )}
-              <div className="ml-auto flex gap-1">
+              <div className="ms-auto flex gap-1">
                 <Tooltip content={selected.pinned ? "Unpin" : "Pin to top"}>
                   <Button variant="ghost" size="icon-sm" aria-label="Pin" onClick={async () => replace(await api.updateNote(selected.id, { pinned: !selected.pinned }))}>
                     {selected.pinned ? <PinOff /> : <Pin />}
@@ -183,7 +183,7 @@ function NotesWorkspace() {
               </div>
             </div>
             {selected.highlightText && (
-              <blockquote className="mb-5 border-l-[3px] border-accent pl-4 font-reading text-[14px] italic leading-relaxed text-muted">{selected.highlightText}</blockquote>
+              <blockquote className="mb-5 border-s-[3px] border-accent ps-4 font-reading text-[14px] italic leading-relaxed text-muted"><bdi dir="auto">{selected.highlightText}</bdi></blockquote>
             )}
             <div className="mb-4">
               <TagPicker
@@ -234,12 +234,12 @@ function HighlightsWorkspace() {
     <div className="min-h-0 flex-1 overflow-y-auto">
       <div className="sticky top-0 z-10 flex flex-wrap items-center gap-2 border-b border-border/60 bg-bg/90 px-4 md:px-8 py-3 backdrop-blur">
         <div className="relative w-full md:w-64">
-          <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-subtle" />
-          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search highlights…" className="h-8 pl-8" />
+          <Search className="pointer-events-none absolute start-2.5 top-1/2 size-3.5 -translate-y-1/2 text-subtle" />
+          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search highlights…" className="h-8 ps-8" />
         </div>
         <Select value={docId} onChange={(e) => setDocId(e.target.value)} className="h-8 w-full md:w-56">
           <option value="">All documents</option>
-          {docsWithHighlights.map((d) => <option key={d.id} value={d.id}>{d.title}</option>)}
+          {docsWithHighlights.map((d) => <option dir="auto" key={d.id} value={d.id}>{d.title}</option>)}
         </Select>
         <div className="flex items-center gap-1.5">
           <button onClick={() => setColor("")} className={cn("h-6 rounded-full px-2.5 text-[12px] font-medium", !color ? "bg-fg text-bg" : "text-muted hover:bg-bg-subtle")}>All</button>
@@ -247,7 +247,7 @@ function HighlightsWorkspace() {
             <button key={c} onClick={() => setColor(c)} aria-label={c} className={cn("size-5 rounded-full border-2 border-bg", color === c && "ring-2 ring-fg/40")} style={{ background: swatchOf(c) }} />
           ))}
         </div>
-        <Button className="h-8 md:ml-auto" disabled={!filtered.length} onClick={() => exportMarkdown("highlights.md", highlightsToMarkdown(filtered))}>
+        <Button className="h-8 md:ms-auto" disabled={!filtered.length} onClick={() => exportMarkdown("highlights.md", highlightsToMarkdown(filtered))}>
           <Download /> Export Markdown
         </Button>
       </div>
@@ -259,24 +259,24 @@ function HighlightsWorkspace() {
         ) : (
           grouped.map(([documentId, items]) => (
             <section key={documentId} className="mb-8">
-              <button onClick={() => navigate(`/read/${documentId}`)} className="mb-3 flex items-center gap-2 text-left hover:text-accent">
+              <button onClick={() => navigate(`/read/${documentId}`)} className="mb-3 flex items-center gap-2 text-start hover:text-accent">
                 <FileText className="size-4 text-subtle" />
-                <h3 className="font-serif text-[17px] font-medium">{items[0].documentTitle}</h3>
+                <h3 className="font-serif text-[17px] font-medium"><bdi dir="auto">{items[0].documentTitle}</bdi></h3>
                 <span className="text-[12px] text-subtle">{items.length}</span>
               </button>
               <div className="space-y-2">
                 {items.map((h) => (
                   <div key={h.id} className="flex items-start rounded-lg border border-border bg-surface shadow-sm transition-colors hover:border-border-strong">
-                    <button onClick={() => navigate(`/read/${h.documentId}?hl=${h.id}`)} className="flex min-w-0 flex-1 gap-3 rounded-lg p-3.5 text-left max-md:min-h-11">
+                    <button onClick={() => navigate(`/read/${h.documentId}?hl=${h.id}`)} className="flex min-w-0 flex-1 gap-3 rounded-lg p-3.5 text-start max-md:min-h-11">
                       <span className="w-1 shrink-0 rounded-full" style={{ background: swatchOf(h.color) }} />
                       <span className="min-w-0 flex-1">
-                        <span className="block font-reading text-[14px] leading-relaxed">{h.text}</span>
-                        {h.comment && <span className="mt-2 flex items-start gap-1.5 text-[13px] text-muted"><MessageSquare className="mt-0.5 size-3.5 shrink-0" />{h.comment}</span>}
+                        <span className="block font-reading text-[14px] leading-relaxed"><bdi dir="auto">{h.text}</bdi></span>
+                        {h.comment && <span className="mt-2 flex items-start gap-1.5 text-[13px] text-muted"><MessageSquare className="mt-0.5 size-3.5 shrink-0" /><bdi dir="auto">{h.comment}</bdi></span>}
                         <span className="mt-1.5 block text-[11px] text-subtle">{[h.label, formatDate(h.createdAt)].filter(Boolean).join(" · ")}</span>
                       </span>
                     </button>
                     <Tooltip content="Delete highlight">
-                      <Button variant="ghost" size="icon-sm" aria-label="Delete highlight" className="mr-2 mt-2 hover:text-danger max-md:min-h-11 max-md:min-w-11" onClick={() => removeItem(h.id)}><Trash /></Button>
+                      <Button variant="ghost" size="icon-sm" aria-label="Delete highlight" className="me-2 mt-2 hover:text-danger max-md:min-h-11 max-md:min-w-11" onClick={() => removeItem(h.id)}><Trash /></Button>
                     </Tooltip>
                   </div>
                 ))}

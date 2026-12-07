@@ -91,7 +91,7 @@ export function AppShell() {
           <Dialog.Content
             data-back-managed=""
             aria-describedby={undefined}
-            className="fixed inset-y-0 left-0 z-50 shadow-lg focus:outline-none data-[state=closed]:pointer-events-none data-[state=open]:animate-[slide-in-left_var(--motion-normal)_var(--motion-ease)] data-[state=closed]:animate-[slide-out-left_var(--motion-fast)_var(--motion-ease)_forwards] md:hidden"
+            className="fixed inset-y-0 start-0 z-50 shadow-lg focus:outline-none data-[state=closed]:pointer-events-none data-[state=open]:animate-slide-in-start data-[state=closed]:animate-slide-out-start md:hidden"
           >
             <Dialog.Title className="sr-only">Menu</Dialog.Title>
             <Sidebar drawer />

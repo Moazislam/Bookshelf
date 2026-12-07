@@ -56,6 +56,7 @@ const getPath = () => router.state.location.pathname;
 
 export default function App() {
   const pathname = useSyncExternalStore(subscribePath, getPath);
+  const direction = useSettings((s) => s.direction);
   const phone = usePhoneLayout();
   const toastAtTop = phone && (pathname === "/" || pathname === "/library");
   const toastOffset = toastAtTop
@@ -63,6 +64,14 @@ export default function App() {
     : phone && !pathname.startsWith("/read/")
       ? { bottom: "calc(4.75rem + env(safe-area-inset-bottom, 0px))" }
       : undefined;
+  const toastSide = direction === "rtl" ? "left" : "right";
+
+  useEffect(() => {
+    const { refreshDirection } = useSettings.getState();
+    window.addEventListener("languagechange", refreshDirection);
+    return () => window.removeEventListener("languagechange", refreshDirection);
+  }, []);
+
   useEffect(() => {
     if (!isTauri()) return;
     (async () => {
@@ -178,7 +187,8 @@ export default function App() {
       <EyeComfortOverlay />
       <Tour pathname={pathname} />
       <Toaster
-        position={toastAtTop ? "top-right" : "bottom-right"}
+        dir={direction}
+        position={`${toastAtTop ? "top" : "bottom"}-${toastSide}`}
         offset={toastOffset}
         mobileOffset={toastOffset}
         toastOptions={{

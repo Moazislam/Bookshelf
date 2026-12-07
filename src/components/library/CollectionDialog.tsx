@@ -68,16 +68,16 @@ export function CollectionDialog({ open, onOpenChange, collection, parentId, onC
       <DialogContent title={collection ? "Edit collection" : "New collection"} description="Collections group documents. A document can live in many collections.">
         <form onSubmit={submit} className="flex flex-col gap-4">
           <Field label="Name">
-            <Input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Philosophy, Thesis research" maxLength={80} />
+            <Input dir="auto" autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Philosophy, Thesis research" maxLength={80} />
           </Field>
           <Field label="Description">
-            <Textarea value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Optional" className="min-h-16" />
+            <Textarea dir="auto" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Optional" className="min-h-16" />
           </Field>
           <Field label="Inside">
             <Select value={parent} onChange={(e) => setParent(e.target.value)}>
               <option value="">— Top level —</option>
               {collectionOptions(collections, collection?.id).map((o) => (
-                <option key={o.id} value={o.id}>
+                <option dir="auto" key={o.id} value={o.id}>
                   {"  ".repeat(o.depth * 2)}
                   {o.label}
                 </option>
