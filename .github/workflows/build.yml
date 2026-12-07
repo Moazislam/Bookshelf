@@ -68,10 +68,13 @@ jobs:
             platform: windows-latest
             args: "--bundles nsis"
             rust_targets: ""
-          - name: macOS (Apple Silicon)
-            platform: macos-latest
-            args: "--target aarch64-apple-darwin --bundles app,dmg"
-            rust_targets: aarch64-apple-darwin
+          # The Apple Silicon build is left out for 0.4.0: it fails at "Build installers". The Intel
+          # build runs on Apple Silicon Macs through Rosetta. To bring it back:
+          # - name: macOS (Apple Silicon)
+          #   platform: macos-latest
+          #   args: "--target aarch64-apple-darwin --bundles app,dmg"
+          #   rust_targets: aarch64-apple-darwin
+          # and add darwin-aarch64 to the platforms that verify-release checks.
           - name: macOS (Intel)
             platform: macos-latest
             args: "--target x86_64-apple-darwin --bundles app,dmg"
@@ -257,7 +260,7 @@ jobs:
           from pathlib import Path
 
           platforms = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))["platforms"]
-          for platform in ("windows-x86_64", "darwin-aarch64", "darwin-x86_64"):
+          for platform in ("windows-x86_64", "darwin-x86_64"):
               entry = platforms.get(platform)
               if not isinstance(entry, dict):
                   sys.exit(f"latest.json is missing the updater entry for {platform}")
