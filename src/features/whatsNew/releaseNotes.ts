@@ -1,0 +1,65 @@
+import { compareVersions } from "@/services/updates";
+
+export interface ReleaseHighlight {
+  title: string;
+  body: string;
+}
+
+export interface ReleaseNotes {
+  version: string;
+  highlights: ReleaseHighlight[];
+}
+
+/** Shipped with the app, newest first. Add an entry for every release that users should hear about. */
+export const RELEASE_NOTES: ReleaseNotes[] = [
+  {
+    version: "0.5.0",
+    highlights: [
+      { title: "A new Home", body: "Your current book gets a large card with the time left. This week's pages, finished books and highlights are compared with last week." },
+      { title: "Settings for one book", body: "Change the font, size, spacing or theme for just this book, or for all books. Choose Narrow, Medium or Wide lines." },
+      { title: "True black theme", body: "A pure black reading theme for phones at night. Auto now follows your app colours." },
+      { title: "Undo instead of \"Are you sure?\"", body: "Deleted highlights, notes and bookmarks, and books removed from your library or a collection, come back with Undo." },
+      { title: "Search in Settings", body: "Find any setting by typing. You can also make the app's text larger." },
+      { title: "Right-to-left layout", body: "Arabic, Urdu and Persian readers can mirror the layout in Settings > Appearance." },
+    ],
+  },
+  {
+    version: "0.4.0",
+    highlights: [
+      { title: "Word and PowerPoint", body: "Open .docx and .pptx files alongside your books." },
+      { title: "Translate and define, offline", body: "Download English, German, French and Arabic in Settings > Languages, then select text to translate it or look up a word." },
+      { title: "Read aloud", body: "Listen to your books on Windows and Android, with the sentence kept in view." },
+      { title: "Better text recognition", body: "Scanned PDFs get faster, more accurate OCR. Their text can be selected, highlighted and found." },
+      { title: "PDF upgrades", body: "Smooth zoom, links, comments, two-page spreads, rotation, presentation mode and printing." },
+      { title: "Updates inside the app", body: "Install new versions from BookShelf itself on Windows, macOS and Android." },
+    ],
+  },
+];
+
+function isVersion(value: string) {
+  try {
+    compareVersions(value, value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Which release notes to show at startup.
+ * - Same version, a downgrade or a fresh install (no library yet): nothing.
+ * - Upgrading from a version before this window existed (nothing recorded, but a library exists): this version's notes.
+ * - Otherwise: every release after the last one seen, up to this one, newest first.
+ */
+export function notesToShow(lastSeen: string, current: string, documentCount: number, notes = RELEASE_NOTES): ReleaseNotes[] {
+  if (!isVersion(current)) return [];
+  const upTo = notes.filter((n) => compareVersions(n.version, current) <= 0);
+  if (!lastSeen || !isVersion(lastSeen)) return documentCount > 0 ? upTo.filter((n) => n.version === current) : [];
+  return upTo.filter((n) => compareVersions(n.version, lastSeen) > 0);
+}
+
+/** Notes for the Settings button: everything up to the running version. */
+export function notesUpTo(current: string | null, notes = RELEASE_NOTES): ReleaseNotes[] {
+  if (!current || !isVersion(current)) return notes;
+  return notes.filter((n) => compareVersions(n.version, current) <= 0);
+}

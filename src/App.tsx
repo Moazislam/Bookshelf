@@ -26,6 +26,7 @@ import { isOcrRunning, resumeInterruptedOcr } from "@/services/ocr";
 import { startUpdateChecker } from "@/services/updates";
 import { OcrDialog } from "@/features/ocr/OcrDialog";
 import { Tour } from "@/features/tour/Tour";
+import { WhatsNew } from "@/features/whatsNew/WhatsNew";
 import { api, isMobile, isTauri } from "@/services/api";
 import { flushUndoRemovals, hasUndoRemovals } from "@/features/undoRemoval";
 
@@ -186,6 +187,7 @@ export default function App() {
       <OcrDialog />
       <EyeComfortOverlay />
       <Tour pathname={pathname} />
+      <WhatsNew pathname={pathname} />
       <Toaster
         dir={direction}
         position={`${toastAtTop ? "top" : "bottom"}-${toastSide}`}

@@ -21,6 +21,7 @@ import { highlightsToMarkdown, notesToMarkdown } from "@/features/annotations/ex
 import { cn, formatBytes } from "@/utils";
 import { normalizeLayoutDirection } from "@/lib/layoutDirection";
 import { rearmReaderTour, replayLibraryTour } from "@/features/tour/useTour";
+import { openWhatsNew } from "@/features/whatsNew/WhatsNew";
 import { SETTINGS_SEARCH as S, matchesSetting, searchSetting, settingsSearchTerms, type SearchSetting } from "./search";
 
 const SECTIONS = [
@@ -713,7 +714,10 @@ function Updates() {
         <Switch checked={checkUpdates} onChange={(value) => set("app.checkUpdates", value)} label="Automatically check for updates" />
       </Row>
       <Row setting={S.version}>
-        <span className="text-[13px] text-muted">{currentVersion ?? "Unavailable"}</span>
+        <div className="flex items-center gap-2">
+          <span className="text-[13px] text-muted">{currentVersion ?? "Unavailable"}</span>
+          <Button size="sm" variant="ghost" className="max-md:min-h-11" onClick={() => void openWhatsNew()}>See what's new</Button>
+        </div>
       </Row>
       <Row setting={S.checkUpdates} label={status} description={description}>
         {installation?.phase === "restart" ? (

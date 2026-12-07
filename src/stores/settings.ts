@@ -86,6 +86,8 @@ export interface Settings {
   /** Optional guided tour: "new" until the user takes or skips it. */
   "app.tourState": "new" | "skipped" | "done";
   "app.readerTourSeen": boolean;
+  /** The version whose What's new window was last handled; "" before the first one. */
+  "app.lastSeenVersion": string;
 }
 
 export const DEFAULT_SHORTCUTS: Record<string, string> = {
@@ -158,6 +160,7 @@ export const DEFAULT_SETTINGS: Settings = {
   "app.checkUpdates": true,
   "app.tourState": "new",
   "app.readerTourSeen": false,
+  "app.lastSeenVersion": "",
 };
 
 interface SettingsState {

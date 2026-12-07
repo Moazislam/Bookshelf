@@ -58,7 +58,7 @@ export const SETTINGS_SEARCH = {
   dataFolder: searchSetting("data", "data-folder", "Data folder", "storage database covers schema directory path"),
   resetShortcuts: searchSetting("shortcuts", "reset-shortcuts", "Reset to defaults", "keyboard shortcuts keys bindings reset", "In the reader, ← → / Page Up / Page Down turn pages and Esc closes popups."),
   autoUpdate: searchSetting("updates", "auto-update", "Automatically check for updates", "release upgrade check background"),
-  version: searchSetting("updates", "version", "Current version", "update release build installed"),
+  version: searchSetting("updates", "version", "Current version", "update release build installed whats new changelog release notes"),
   checkUpdates: searchSetting("updates", "check-updates", "Check for updates", "new release install update restart what's new upgrade"),
   libraryTour: searchSetting("help", "library-tour", "Show the tour again", "tutorial onboarding replay help", "A short walkthrough of the library."),
   readerTour: searchSetting("help", "reader-tour", "Show the reader tour again", "tutorial onboarding replay help", "Plays the next time you open a book."),
