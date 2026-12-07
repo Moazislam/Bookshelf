@@ -2,7 +2,7 @@
 
 A local-first desktop library for your PDFs, EPUBs, comics (CBZ), Word documents, PowerPoint presentations, text and Markdown files. You can import, organise, read, highlight, bookmark and take notes, with no account and no cloud.
 
-**[Download the latest release](https://github.com/Moazislam/Bookshelf/releases/latest)** for Windows, macOS, Linux or Android.
+**[Download the latest release](https://github.com/Moazislam/Bookshelf/releases/latest)** for Windows, macOS or Android. Linux builds are paused from 0.4.0: the OCR engine needs a newer Linux than the build machine. You can still build BookShelf for Linux from source.
 
 ## Screenshots
 
@@ -79,7 +79,7 @@ Linux needs the WebKitGTK build dependencies first. On Debian/Ubuntu:
 `.github/workflows/build.yml` runs on every push to `main` and on pull requests:
 
 1. Type-checks the frontend and runs the Rust tests.
-2. Builds installers on Windows, macOS (Apple Silicon and Intel) and Linux.
+2. Builds installers on Windows and macOS (Apple Silicon and Intel). The Linux build is switched off for now.
 3. Uploads them as downloadable artifacts on the workflow run (Actions tab → run → *Artifacts*).
 
 To publish a release, bump `version` in `src-tauri/tauri.conf.json` and `package.json`, then push a tag:
@@ -122,7 +122,7 @@ Copy the contents of `bookshelf-updater.key.pub` into `plugins.updater.pubkey` i
 - `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` contains the password if you set one.
 
 `pnpm tauri build` makes a local installer without an updater signing key. For signed local updater artifacts, set `bundle.createUpdaterArtifacts` to `true` in a `--config` override and supply the signing key.
-Tagged CI builds require the key and verify that the draft release's `latest.json` contains signed entries for Windows NSIS, macOS Apple Silicon and Intel, and Linux AppImage.
+Tagged CI builds require the key and verify that the draft release's `latest.json` contains signed entries for Windows NSIS and macOS Apple Silicon and Intel.
 
 ### Test an update locally
 

@@ -17,7 +17,8 @@ concurrency:
 jobs:
   check:
     name: Type-check & tests
-    runs-on: ubuntu-22.04
+    # The OCR engine's prebuilt ONNX Runtime needs glibc 2.38 and GCC 13's libstdc++.
+    runs-on: ubuntu-24.04
     steps:
       - name: Require an updater signing key for version tags
         if: startsWith(github.ref, 'refs/tags/v')
@@ -39,7 +40,7 @@ jobs:
       - name: Install Linux build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
@@ -75,10 +76,13 @@ jobs:
             platform: macos-latest
             args: "--target x86_64-apple-darwin --bundles app,dmg"
             rust_targets: x86_64-apple-darwin
-          - name: Linux
-            platform: ubuntu-22.04
-            args: "--bundles deb,appimage,rpm"
-            rust_targets: ""
+          # Linux is left out for now: the OCR engine's prebuilt ONNX Runtime needs glibc 2.38, so
+          # a build on Ubuntu 24.04 would not run on Ubuntu 22.04. To bring it back:
+          # - name: Linux
+          #   platform: ubuntu-22.04
+          #   args: "--bundles deb,appimage,rpm"
+          #   rust_targets: ""
+          # and add linux-x86_64 to the platforms that verify-release checks.
     runs-on: ${{ matrix.platform }}
     steps:
       - uses: actions/checkout@v4
@@ -253,7 +257,7 @@ jobs:
           from pathlib import Path
 
           platforms = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))["platforms"]
-          for platform in ("windows-x86_64", "darwin-aarch64", "darwin-x86_64", "linux-x86_64"):
+          for platform in ("windows-x86_64", "darwin-aarch64", "darwin-x86_64"):
               entry = platforms.get(platform)
               if not isinstance(entry, dict):
                   sys.exit(f"latest.json is missing the updater entry for {platform}")
