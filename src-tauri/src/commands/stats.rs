@@ -1,9 +1,11 @@
 //! Statistics are derived only from stored activity — nothing is estimated.
 
-use crate::error::AppResult;
+use crate::document_processing::epub;
+use crate::error::{AppError, AppResult};
 use crate::state::AppState;
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
+use std::path::Path;
 use tauri::State;
 
 #[derive(Serialize, Default)]
@@ -31,6 +33,8 @@ pub struct DayActivity {
     pub seconds: i64,
     pub pages: i64,
     pub sessions: i64,
+    pub completed: i64,
+    pub highlights: i64,
 }
 
 #[derive(Serialize)]
@@ -76,7 +80,7 @@ pub fn totals(conn: &Connection) -> Totals {
 }
 
 pub fn activity(conn: &Connection, days: i64) -> AppResult<Vec<DayActivity>> {
-    // Generate every day in range (so charts have zero-days), then left-join sessions.
+    // Generate every day in range so dates without activity still appear.
     let v = conn
         .prepare(
             "WITH RECURSIVE days(d) AS (
@@ -87,12 +91,32 @@ pub fn activity(conn: &Connection, days: i64) -> AppResult<Vec<DayActivity>> {
                 SELECT date(started_at / 1000, 'unixepoch', 'localtime') AS d,
                        sum(active_seconds) AS secs, sum(pages_read) AS pages, count(*) AS n
                 FROM reading_sessions GROUP BY 1
+             ),
+             c AS (
+                SELECT date(completed_at / 1000, 'unixepoch', 'localtime') AS d, count(*) AS n
+                FROM document_completions
+                WHERE completed_at >= unixepoch((SELECT min(d) FROM days), 'utc') * 1000
+                GROUP BY 1
+             ),
+             h AS (
+                SELECT date(created_at / 1000, 'unixepoch', 'localtime') AS d, count(*) AS n
+                FROM highlights
+                WHERE created_at >= unixepoch((SELECT min(d) FROM days), 'utc') * 1000
+                GROUP BY 1
              )
-             SELECT days.d, coalesce(s.secs, 0), coalesce(s.pages, 0), coalesce(s.n, 0)
-             FROM days LEFT JOIN s ON s.d = days.d ORDER BY days.d",
+             SELECT days.d, coalesce(s.secs, 0), coalesce(s.pages, 0), coalesce(s.n, 0), coalesce(c.n, 0), coalesce(h.n, 0)
+             FROM days LEFT JOIN s ON s.d = days.d
+             LEFT JOIN c ON c.d = days.d LEFT JOIN h ON h.d = days.d ORDER BY days.d",
         )?
         .query_map([format!("-{} days", days.max(1) - 1)], |r| {
-            Ok(DayActivity { date: r.get(0)?, seconds: r.get(1)?, pages: r.get(2)?, sessions: r.get(3)? })
+            Ok(DayActivity {
+                date: r.get(0)?,
+                seconds: r.get(1)?,
+                pages: r.get(2)?,
+                sessions: r.get(3)?,
+                completed: r.get(4)?,
+                highlights: r.get(5)?,
+            })
         })?
         .collect::<Result<Vec<_>, _>>()?;
     Ok(v)
@@ -195,4 +219,47 @@ pub fn reading_history(state: State<AppState>, limit: Option<i64>, before: Optio
         })?
         .collect::<Result<Vec<_>, _>>()?;
     Ok(v)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResumeDetails {
+    pub section: Option<String>,
+    pub active_seconds: i64,
+    pub pages_read: i64,
+}
+
+#[tauri::command]
+pub async fn get_resume_details(state: State<'_, AppState>, document_id: String) -> AppResult<ResumeDetails> {
+    let (active_seconds, pages_read, epub_position) = {
+        let conn = state.db.conn();
+        let (active_seconds, pages_read) = conn.query_row(
+            "SELECT coalesce(sum(active_seconds), 0), coalesce(sum(pages_read), 0)
+             FROM reading_sessions WHERE document_id = ?1",
+            [&document_id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        let epub_position = conn.query_row(
+            "SELECT d.path, p.locator FROM documents d JOIN reading_positions p ON d.id = p.document_id
+             WHERE d.id = ?1 AND d.format = 'epub' AND d.missing = 0",
+            [&document_id],
+            |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
+        ).optional()?;
+        (active_seconds, pages_read, epub_position)
+    };
+    // Reading the EPUB archive can be slow on external drives. Release the
+    // database lock and do that work off the command thread.
+    let section = if let Some((path, locator)) = epub_position {
+        let heading = tauri::async_runtime::spawn_blocking(move || epub::section_heading(Path::new(&path), &locator))
+            .await
+            .map_err(|e| AppError::Other(e.to_string()))
+            .and_then(|heading| heading);
+        heading.unwrap_or_else(|error| {
+            log::warn!("Could not read the EPUB section heading: {error}");
+            None
+        })
+    } else {
+        None
+    };
+    Ok(ResumeDetails { section, active_seconds, pages_read })
 }

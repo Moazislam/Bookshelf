@@ -23,7 +23,7 @@ import {
 } from "@/components/ui";
 import { Sheet, usePhoneLayout } from "@/components/ui/Sheet";
 import { useLibrary } from "@/stores/library";
-import { useDocDialogs } from "./DocumentDialogs";
+import { requestLibraryRemoval, useDocDialogs } from "./DocumentDialogs";
 import { changeCover, relinkDocument, revealDocument, setStatus, toggleCollection, toggleFavorite } from "@/features/documents/actions";
 import { api, isMobile } from "@/services/api";
 import { androidHaptic } from "@/services/androidSystem";
@@ -217,9 +217,14 @@ function DocumentMenuItems({ doc, kind }: { doc: Document; kind: "context" | "dr
         </C.Item>
       )}
       <C.Sep />
-      <C.Item danger onSelect={() => openRemove([doc.id])}>
-        <Trash /> Remove…
+      <C.Item danger onSelect={() => requestLibraryRemoval([doc.id])}>
+        <Trash /> {isMobile() ? "Remove from library…" : "Remove from library"}
       </C.Item>
+      {!isMobile() && !doc.missing && (
+        <C.Item danger onSelect={() => openRemove([doc.id])}>
+          <Trash /> Remove and delete file…
+        </C.Item>
+      )}
     </>
   );
 }

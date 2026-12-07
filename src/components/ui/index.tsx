@@ -402,10 +402,10 @@ export function Tooltip({ content, children, side = "bottom", shortcut }: { cont
   );
 }
 
-export function IconButton({ label, shortcut, side, children, className, active, ...props }: ButtonProps & { label: string; shortcut?: string; side?: "top" | "bottom" | "left" | "right"; active?: boolean }) {
+export function IconButton({ label, shortcut, side, children, className, active, ref, ...props }: ButtonProps & { label: string; shortcut?: string; side?: "top" | "bottom" | "left" | "right"; active?: boolean; ref?: React.Ref<HTMLButtonElement> }) {
   return (
     <Tooltip content={label} shortcut={shortcut} side={side}>
-      <Button variant="ghost" size="icon" aria-label={label} aria-pressed={active} className={cn(active && "bg-bg-subtle text-fg", className)} {...props}>
+      <Button ref={ref} variant="ghost" size="icon" aria-label={label} aria-pressed={active} className={cn(active && "bg-bg-subtle text-fg", className)} {...props}>
         {children}
       </Button>
     </Tooltip>

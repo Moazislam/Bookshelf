@@ -193,7 +193,7 @@ export interface Stats {
     collections: number;
     totalSize: number;
   };
-  activity: { date: string; seconds: number; pages: number; sessions: number }[];
+  activity: { date: string; seconds: number; pages: number; sessions: number; completed: number; highlights: number }[];
   addedPerMonth: Bucket[];
   byFormat: Bucket[];
   byStatus: Bucket[];

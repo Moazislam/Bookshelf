@@ -12,6 +12,7 @@ const MIGRATIONS: &[Migration] = &[
     Migration { sql: include_str!("../../migrations/002_text_source.sql"), rebuild: false },
     Migration { sql: include_str!("../../migrations/003_office_formats.sql"), rebuild: true },
     Migration { sql: include_str!("../../migrations/004_ocr_lines.sql"), rebuild: false },
+    Migration { sql: include_str!("../../migrations/005_document_completions.sql"), rebuild: false },
 ];
 
 pub fn run(conn: &mut Connection) -> AppResult<()> {

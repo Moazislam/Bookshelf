@@ -140,6 +140,7 @@ pub fn run() {
             search::search_in_document,
             stats::get_stats,
             stats::reading_history,
+            stats::get_resume_details,
             settings::get_settings,
             settings::set_setting,
             settings::library_info,

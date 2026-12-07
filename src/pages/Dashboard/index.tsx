@@ -4,23 +4,24 @@ import { ArrowRight, BookOpen, Flame, Folder, Library, Settings2, Upload } from 
 import { Bar, BarChart, ResponsiveContainer, Tooltip as ChartTooltip, XAxis } from "recharts";
 import { Button, DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuLabel, DropdownMenuTrigger, EmptyState, Progress, Skeleton } from "@/components/ui";
 import { BookTransitionCover, useOpenBook } from "@/components/library/DocumentCover";
-import { FirstBookCard } from "@/components/library/LibraryView";
 import { useAsync, useBreadcrumbs } from "@/hooks";
+import { useReducedMotion } from "@/hooks/useReducedMotion";
 import { useLibrary } from "@/stores/library";
 import { useSettings } from "@/stores/settings";
 import { api, isMobile } from "@/services/api";
-import { pickAndImportFiles } from "@/features/documents/importer";
-import { formatDuration, relativeTime, swatch, FORMAT_LABEL } from "@/utils";
+import { pickAndImportFiles, SUPPORTED_FORMATS_TEXT } from "@/features/documents/importer";
+import { formatDuration, relativeTime, swatch } from "@/utils";
 import type { Document } from "@/types";
+import { dashboardGreeting, estimateReadingTimeLeft, summarizeWeeks } from "./dashboardStats";
 
 function Section({ title, to, children, action }: { title: string; to?: string; children: React.ReactNode; action?: React.ReactNode }) {
   return (
-    <section className="animate-slide-up max-md:motion-reduce:animate-none">
-      <div className="mb-3 flex items-baseline justify-between">
+    <section className="animate-slide-up motion-reduce:animate-none">
+      <div className="mb-3 flex items-center justify-between gap-2">
         <h2 className="font-serif text-[19px] font-medium">{title}</h2>
         {action ?? (to && (
-          <Link to={to} className="flex items-center gap-1 text-[13px] text-muted hover:text-fg">
-            View all <ArrowRight className="size-3.5" />
+          <Link to={to} aria-label={to === "/reading" ? "See all books in your reading list" : `See all ${title.toLowerCase()}`} className="flex shrink-0 items-center gap-1 text-[13px] text-muted hover:text-fg max-md:min-h-11">
+            See all <ArrowRight className="size-3.5" aria-hidden="true" />
           </Link>
         ))}
       </div>
@@ -29,34 +30,69 @@ function Section({ title, to, children, action }: { title: string; to?: string; 
   );
 }
 
-function ContinueCard({ doc }: { doc: Document }) {
+function ContinueHero({ doc }: { doc: Document }) {
   const openBook = useOpenBook();
+  const { data: details } = useAsync(() => api.getResumeDetails(doc.id).catch((error) => {
+    console.warn("Could not load resume details", error);
+    return null;
+  }), [doc.id, doc.progress, doc.openedAt, doc.contentHash]);
+  const timeLeft = estimateReadingTimeLeft(doc, details);
+
   return (
-    <div className="group flex gap-4 rounded-xl border border-border bg-surface p-4 shadow-sm transition-colors hover:border-border-strong">
-      <BookTransitionCover source="dashboard-continue" doc={doc} className="aspect-[2/3] w-[76px] shrink-0 rounded-[4px] shadow-md" />
-      <div className="flex min-w-0 flex-1 flex-col">
-        <h3 className="line-clamp-2 font-semibold leading-snug">{doc.title}</h3>
-        <p className="mt-0.5 truncate text-[13px] text-muted">{doc.author || "Unknown author"}</p>
-        <div className="mt-auto">
-          <div className="mb-1.5 flex items-center justify-between text-[12px] text-subtle">
-            <span>{Math.round(doc.progress * 100)}% · {FORMAT_LABEL[doc.format]}</span>
-            <span>{relativeTime(doc.openedAt)}</span>
+    <article className="flex flex-col items-start gap-5 rounded-xl border border-border bg-surface p-5 shadow-sm md:flex-row md:items-center md:gap-7 md:p-6">
+      <BookTransitionCover source="dashboard-continue" doc={doc} className="aspect-[2/3] w-[112px] shrink-0 rounded-[4px] shadow-md md:w-[136px]" />
+      <div className="w-full min-w-0 flex-1">
+        <h3 className="break-words font-serif text-[26px] font-medium leading-tight">{doc.title}</h3>
+        {doc.author && <p className="mt-1 break-words text-[14px] text-muted">{doc.author}</p>}
+        {details?.section && <p className="mt-2 break-words text-[13px] text-fg">{details.section}</p>}
+        <div className="mt-4 max-w-md">
+          <p className="mb-2 flex flex-wrap justify-between gap-x-3 text-[12px] text-muted">
+            <span>{Math.round(doc.progress * 100)}% read</span>
+            {timeLeft !== null && <span>About {formatDuration(timeLeft)} left</span>}
+          </p>
+          <div aria-hidden="true">
+            <Progress value={doc.progress} />
           </div>
-          <Progress value={doc.progress} />
-          <Button size="sm" variant="primary" className="mt-3 w-full max-md:min-h-11" onClick={() => openBook(`/read/${doc.id}`, "dashboard-continue")} disabled={doc.missing}>
-            <BookOpen /> Continue reading
-          </Button>
         </div>
+        <Button variant="primary" size="lg" className="mt-5 w-full max-md:min-h-11 md:w-auto" aria-label={`Continue reading ${doc.title}`} onClick={() => openBook(`/read/${doc.id}`, "dashboard-continue")}>
+          <BookOpen /> Continue
+        </Button>
       </div>
-    </div>
+    </article>
   );
 }
 
-function StatTile({ label, value }: { label: string; value: React.ReactNode }) {
+function ContinueRow({ doc, unread = false }: { doc: Document; unread?: boolean }) {
+  const openBook = useOpenBook();
+  const label = unread ? "Start" : "Continue";
   return (
-    <div className="rounded-xl border border-border bg-surface p-4 shadow-sm">
+    <li className="flex min-w-0 items-center gap-3 px-3 py-2.5 md:px-4">
+      <BookTransitionCover source="dashboard-continue" doc={doc} className="aspect-[2/3] w-9 shrink-0 rounded-[4px] shadow-sm" small />
+      <div className="min-w-0 flex-1">
+        <h3 className="line-clamp-2 text-[13px] font-medium leading-snug">{doc.title}</h3>
+        {!unread && (
+          <>
+            <p className="mt-1 text-[12px] tabular-nums text-muted">{Math.round(doc.progress * 100)}% read</p>
+            <div className="mt-1.5 max-w-40" aria-hidden="true">
+              <Progress value={doc.progress} />
+            </div>
+          </>
+        )}
+      </div>
+      <Button size="sm" className="shrink-0 max-md:min-h-11" aria-label={`${label} reading ${doc.title}`} onClick={() => openBook(`/read/${doc.id}`, "dashboard-continue")}>
+        {label}
+      </Button>
+    </li>
+  );
+}
+
+function StatTile({ label, value, change }: { label: string; value: number; change: number }) {
+  const delta = new Intl.NumberFormat(undefined, { signDisplay: "exceptZero" }).format(change);
+  return (
+    <div className="rounded-xl border border-border bg-surface p-3 shadow-sm sm:p-4">
       <div className="text-[12px] text-muted">{label}</div>
-      <div className="mt-2 font-serif text-[26px] font-medium tabular-nums leading-none">{value}</div>
+      <div className="mt-2 font-serif text-[26px] font-medium tabular-nums leading-none">{value.toLocaleString()}</div>
+      <div className="mt-2 text-[12px] tabular-nums text-muted">{delta} vs last week</div>
     </div>
   );
 }
@@ -65,49 +101,60 @@ export function DashboardPage() {
   useBreadcrumbs([{ label: "Dashboard" }]);
   const openBook = useOpenBook();
   const loaded = useLibrary((s) => s.loaded);
+  const loadFailed = useLibrary((s) => s.loadFailed);
   const documents = useLibrary((s) => s.documents);
   const collections = useLibrary((s) => s.collections);
   const sections = useSettings((s) => s.values["dashboard.sections"]);
+  const name = useSettings((s) => s.values["profile.name"]);
   const setSetting = useSettings((s) => s.set);
-  const stats = useAsync(() => api.getStats(14), [documents.length]);
+  const reducedMotion = useReducedMotion();
+  const stats = useAsync(() => api.getStats(14).catch((error) => {
+    console.warn("Could not load Dashboard statistics", error);
+    throw error;
+  }), [documents]);
 
-  const continueReading = useMemo(() => documents.filter((d) => d.status === "reading" && !d.missing).sort((a, b) => (b.openedAt ?? 0) - (a.openedAt ?? 0)).slice(0, 4), [documents]);
+  const [hero, ...continuations] = useMemo(() => documents
+    .filter((d) => d.status === "reading" && d.openedAt !== null && !d.missing)
+    .sort((a, b) => (b.openedAt ?? 0) - (a.openedAt ?? 0)).slice(0, 4), [documents]);
+  const unread = useMemo(() => documents
+    .filter((d) => d.status === "unread" && d.openedAt === null && !d.missing)
+    .sort((a, b) => b.addedAt - a.addedAt).slice(0, 3), [documents]);
+  const continueRows = hero ? continuations : unread;
   const recent = useMemo(() => [...documents].sort((a, b) => b.addedAt - a.addedAt).slice(0, 8), [documents]);
-  const week = stats.data?.activity.slice(-7) ?? [];
-  const weekSeconds = week.reduce((n, d) => n + d.seconds, 0);
+  const now = new Date();
+  const greeting = dashboardGreeting(name, now);
+  const date = now.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
+  const week = stats.data && summarizeWeeks(stats.data.activity, now);
+  const weekSeconds = week?.thisWeek.seconds ?? 0;
 
-  if (loaded && documents.length === 0) {
+  if (loaded && !loadFailed && documents.length === 0) {
     return (
-      <div className="mx-auto max-w-3xl px-4 py-8 md:px-8 md:py-16">
-        <h1 className="font-serif text-[34px] font-medium">{new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" })}</h1>
-        <p className="mt-2 text-[15px] text-muted">A quiet place for everything you read</p>
-        <div className="mt-7 md:hidden"><FirstBookCard /></div>
-        <div className="mt-10 hidden rounded-2xl border border-dashed border-border-strong bg-surface p-10 text-center md:block">
+      <div className="mx-auto max-w-3xl px-4 py-8 md:px-8 md:py-12">
+        <h1 className="font-serif text-[32px] font-medium leading-tight">{greeting}</h1>
+        <p className="mt-1.5 text-[14px] text-muted">{date}</p>
+        <div className="mt-7 rounded-2xl border border-dashed border-border-strong bg-surface px-5 py-8 text-center md:mt-10 md:p-10">
           <div className="mx-auto grid size-14 place-items-center rounded-2xl bg-accent-soft text-accent">
-            <Library className="size-6" />
+            <Library className="size-6" aria-hidden="true" />
           </div>
-          <h2 className="mt-5 font-serif text-xl font-medium">Start your library</h2>
-          <p className="mx-auto mt-2 max-w-md text-[14px] text-muted">
-            {isMobile()
-              ? "Import PDFs, EPUBs, comics (CBZ), text or Markdown files from your phone. BookShelf keeps its own copy, so your originals are never changed."
-              : "Drop PDFs, EPUBs, comics (CBZ), text or Markdown files anywhere in this window, or import a whole folder. Your files stay exactly where they are."}
-          </p>
-          <Button variant="primary" size="lg" className="mt-6" onClick={() => pickAndImportFiles()}>
-            <Upload /> Import documents
+          <p className="mt-5 font-serif text-xl font-medium">BookShelf keeps your books, reading progress and highlights in one place.</p>
+          <p className="mx-auto mt-2 max-w-md text-[14px] text-muted">{SUPPORTED_FORMATS_TEXT}</p>
+          <Button data-tour="add" variant="primary" size="lg" className="mt-6 max-md:min-h-11" onClick={() => pickAndImportFiles()}>
+            <Upload /> Add books
           </Button>
+          {!isMobile() && <p className="mt-3 hidden text-[13px] text-muted md:block">You can also drop files or folders here.</p>}
         </div>
       </div>
     );
   }
 
-  const t = stats.data?.totals;
   return (
     <div className="mx-auto flex max-w-[1240px] flex-col gap-9 px-4 md:px-8 py-8">
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="font-serif text-[32px] font-medium leading-tight">{new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" })}</h1>
-          <p className="mt-1.5 text-[14px] text-muted">
-            {documents.length} documents in your library
+          <h1 className="font-serif text-[32px] font-medium leading-tight">{greeting}</h1>
+          <p className="mt-1.5 text-[14px] text-muted">{date}</p>
+          <p className="mt-2 text-[13px] text-muted">
+            {documents.length} {documents.length === 1 ? "document" : "documents"} in your library
             {weekSeconds > 0 ? ` · ${formatDuration(weekSeconds)} read this week` : " · no reading logged this week yet"}
             {stats.data && stats.data.streakDays > 1 ? ` · ${stats.data.streakDays}-day streak` : ""}
           </p>
@@ -135,38 +182,42 @@ export function DashboardPage() {
             </DropdownMenuContent>
           </DropdownMenu>
           <Button variant="primary" className="hidden md:inline-flex" onClick={() => pickAndImportFiles()}>
-            <Upload /> Import
+            <Upload /> Add books
           </Button>
         </div>
       </header>
 
       {sections.continue && (
         <Section title="Continue reading" to="/reading">
-          {continueReading.length ? (
-            <div className="grid grid-cols-[repeat(auto-fill,minmax(290px,1fr))] gap-4">
-              {continueReading.map((d) => <ContinueCard key={d.id} doc={d} />)}
-            </div>
-          ) : (
+          {hero ? (
+            <ContinueHero key={hero.id} doc={hero} />
+          ) : !loaded ? (
+            <Skeleton className="h-52 rounded-xl" />
+          ) : null}
+          {continueRows.length > 0 ? (
+            <ul className="mt-3 divide-y divide-border rounded-xl border border-border bg-surface shadow-sm">
+              {continueRows.map((d) => <ContinueRow key={d.id} doc={d} unread={!hero} />)}
+            </ul>
+          ) : loaded && !hero ? (
             <div className="rounded-xl border border-dashed border-border-strong px-6 py-8 text-center text-[13px] text-muted">
-              Nothing in progress. Open a document from your library to start reading.
+              No books to continue.
             </div>
-          )}
+          ) : null}
         </Section>
       )}
 
       {sections.stats && (
-        <Section title="At a glance" to="/stats">
-          {t ? (
-            <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-              <StatTile label="Documents" value={t.documents} />
-              <StatTile label="Pages read" value={t.pagesRead.toLocaleString()} />
-              <StatTile label="Reading now" value={t.reading} />
-              <StatTile label="Completed" value={t.completed} />
-              <StatTile label="Highlights" value={t.highlights} />
-              <StatTile label="Notes" value={t.notes} />
+        <Section title="This week" to="/stats">
+          {week ? (
+            <div className="grid grid-cols-3 gap-2 sm:gap-3">
+              <StatTile label="Pages read" value={week.thisWeek.pages} change={week.change.pages} />
+              <StatTile label="Completed" value={week.thisWeek.completed} change={week.change.completed} />
+              <StatTile label="Highlights" value={week.thisWeek.highlights} change={week.change.highlights} />
             </div>
+          ) : stats.error ? (
+            <p className="text-[13px] text-muted">Reading statistics are unavailable.</p>
           ) : (
-            <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">{Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} className="h-[86px] rounded-xl" />)}</div>
+            <div className="grid grid-cols-3 gap-2 sm:gap-3">{Array.from({ length: 3 }).map((_, i) => <Skeleton key={i} className="h-[104px] rounded-xl" />)}</div>
           )}
         </Section>
       )}
@@ -225,7 +276,7 @@ export function DashboardPage() {
                     <BarChart data={stats.data.activity.map((d) => ({ ...d, minutes: Math.round(d.seconds / 60), label: new Date(d.date + "T00:00").toLocaleDateString(undefined, { day: "numeric", month: "short" }) }))}>
                       <XAxis dataKey="label" tick={{ fontSize: 11, fill: "var(--fg-subtle)" }} axisLine={false} tickLine={false} interval={1} />
                       <ChartTooltip cursor={{ fill: "var(--bg-subtle)" }} contentStyle={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 8, fontSize: 12 }} formatter={(v) => [`${v} min`, "Reading"]} />
-                      <Bar dataKey="minutes" fill="var(--accent)" radius={[4, 4, 0, 0]} maxBarSize={28} />
+                      <Bar dataKey="minutes" fill="var(--accent)" radius={[4, 4, 0, 0]} maxBarSize={28} isAnimationActive={!reducedMotion} />
                     </BarChart>
                   </ResponsiveContainer>
                 ) : (
@@ -236,6 +287,8 @@ export function DashboardPage() {
                     </div>
                   </div>
                 )
+              ) : stats.error ? (
+                <div className="grid h-full place-items-center text-center text-[13px] text-muted">Reading activity is unavailable.</div>
               ) : (
                 <Skeleton className="h-full w-full" />
               )}

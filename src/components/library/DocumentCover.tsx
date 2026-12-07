@@ -4,6 +4,7 @@ import { useReducedMotion } from "@/hooks/useReducedMotion";
 import { fileUrl } from "@/services/api";
 import { coverPalette, cn, FORMAT_LABEL } from "@/utils";
 import type { Document } from "@/types";
+import { cacheCoverColor, readCoverColor } from "./coverColor";
 
 type CoverProps = {
   doc: Pick<Document, "id" | "title" | "author" | "format" | "hasCover" | "updatedAt">;
@@ -62,25 +63,43 @@ export function BookTransitionCover({ source, ...props }: CoverProps & { source:
  * generated from the title so every document still looks intentional.
  */
 export const DocumentCover = memo(function DocumentCover({ doc, className, small, transitionName }: CoverProps) {
-  const src = doc.hasCover ? fileUrl.cover(doc.id, doc.updatedAt) : null;
+  const { id, updatedAt } = doc;
+  const src = doc.hasCover ? fileUrl.cover(id, updatedAt) : null;
   const [loaded, setLoaded] = useState<string | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
+  const [failedCors, setFailedCors] = useState<string | null>(null);
   const showCachedCover = useCallback((img: HTMLImageElement | null) => {
-    if (img?.complete && img.naturalWidth) setLoaded(src);
-  }, [src]);
+    if (!img?.complete || !img.naturalWidth) return;
+    cacheCoverColor(id, updatedAt, img);
+    setLoaded(src);
+  }, [id, src, updatedAt]);
   if (src && failed !== src) {
+    const color = readCoverColor(id, updatedAt);
+    const useCors = failedCors !== src;
     return (
-      <div className={cn("relative overflow-hidden bg-bg-subtle", className)} style={{ viewTransitionName: transitionName }}>
+      <div
+        className={cn("relative overflow-hidden bg-bg-subtle", className)}
+        style={{
+          backgroundColor: color ? `color-mix(in srgb, ${color} 35%, var(--bg-subtle))` : undefined,
+          viewTransitionName: transitionName,
+        }}
+      >
         <img
+          key={`${src}:${useCors}`}
           ref={showCachedCover}
+          crossOrigin={useCors ? "anonymous" : undefined}
           src={src}
           alt=""
           loading="lazy"
           decoding="async"
           draggable={false}
-          onLoad={() => setLoaded(src)}
-          onError={() => setFailed(src)}
-          className={cn("absolute inset-0 size-full object-cover transition-opacity duration-(--motion-normal) ease-(--motion-ease)", loaded === src ? "opacity-100" : "opacity-0")}
+          onLoad={(event) => showCachedCover(event.currentTarget)}
+          onError={() => {
+            // Some webviews can display a custom-protocol image without allowing canvas reads.
+            if (useCors) setFailedCors(src);
+            else setFailed(src);
+          }}
+          className={cn("absolute inset-0 size-full object-cover transition-opacity duration-(--motion-normal) ease-(--motion-ease) motion-reduce:transition-none", loaded === src ? "opacity-100" : "opacity-0")}
         />
         <div className="pointer-events-none absolute inset-0 rounded-[inherit] ring-1 ring-inset ring-black/5" />
       </div>

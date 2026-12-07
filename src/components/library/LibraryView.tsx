@@ -19,12 +19,13 @@ import {
 import { usePhoneLayout } from "@/components/ui/Sheet";
 import { DocumentCard, DocumentRow, documentListColumns } from "./DocumentCard";
 import { useBookReturn } from "./DocumentCover";
-import { useDocDialogs } from "./DocumentDialogs";
+import { requestLibraryRemoval, useDocDialogs } from "./DocumentDialogs";
 import { collectionOptions } from "./CollectionDialog";
 import { useLibrary } from "@/stores/library";
 import { useSettings } from "@/stores/settings";
 import { pickAndImportFiles } from "@/features/documents/importer";
-import { addTag, addToCollection, setFavorite, setStatus } from "@/features/documents/actions";
+import { addTag, addToCollection, removeFromCollection, setFavorite, setStatus } from "@/features/documents/actions";
+import { isMobile } from "@/services/api";
 import { cn, FORMAT_LABEL, SHELF_LABEL, SHELF_OF, SHELF_SHORT_LABEL, SHELVES, STATUSES, STATUS_LABEL, swatch, type Shelf } from "@/utils";
 import type { DocFormat, Document, ReadingStatus } from "@/types";
 
@@ -193,11 +194,14 @@ export function LibraryView({ preset = {}, emptyTitle, emptyDescription, showFir
         e.preventDefault();
         setSelected(new Set(filtered.map((d) => d.id)));
       }
-      if (e.key === "Delete" && selected.size && !(e.target as HTMLElement).closest("input,textarea,[contenteditable]")) openRemove([...selected]);
+      if (e.key === "Delete" && selected.size && !(e.target as HTMLElement).closest("input,textarea,[contenteditable]")) {
+        e.preventDefault();
+        requestLibraryRemoval([...selected]);
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [filtered, selected, openRemove]);
+  }, [filtered, selected]);
 
   const activeFilters =
     filters.formats.length + filters.statuses.length + filters.tagIds.length + (filters.collectionId ? 1 : 0) + (filters.author ? 1 : 0) + (filters.added !== "any" ? 1 : 0) + (filters.favorites ? 1 : 0);
@@ -205,6 +209,9 @@ export function LibraryView({ preset = {}, emptyTitle, emptyDescription, showFir
     setFilters((f) => ({ ...f, [k]: (f[k] as string[]).includes(v as string) ? (f[k] as string[]).filter((x) => x !== v) : [...(f[k] as string[]), v] }));
 
   const ids = [...selected];
+  const collectionId = preset.collectionId;
+  const selectedInCollection = collectionId && selected.size > 0 && documents.some((d) => selected.has(d.id) && d.collectionIds.includes(collectionId));
+  const selectedHasFiles = selected.size > 0 && documents.some((d) => selected.has(d.id) && !d.missing);
 
   if (!loaded) {
     if (view === "list") {
@@ -439,7 +446,15 @@ export function LibraryView({ preset = {}, emptyTitle, emptyDescription, showFir
             </DropdownMenuContent>
           </DropdownMenu>
           <span className="mx-1 h-4 w-px bg-border-strong" />
-          <Button variant="ghost" size="sm" className="text-danger hover:text-danger" onClick={() => openRemove(ids)}><Trash /> Remove</Button>
+          {collectionId && selectedInCollection && (
+            <Button variant="ghost" size="sm" className="max-md:min-h-11" onClick={() => removeFromCollection(ids, collectionId)}>Remove from collection</Button>
+          )}
+          <Button variant="ghost" size="sm" className="text-danger hover:text-danger max-md:min-h-11" onClick={() => requestLibraryRemoval(ids)}>
+            <Trash /> {isMobile() ? "Remove from library…" : "Remove from library"}
+          </Button>
+          {!isMobile() && selectedHasFiles && (
+            <Button variant="ghost" size="sm" className="text-danger hover:text-danger max-md:min-h-11" onClick={() => openRemove(ids)}>Remove and delete files…</Button>
+          )}
           <Button variant="ghost" size="icon-sm" className="ml-auto" onClick={() => setSelected(new Set())} aria-label="Clear selection"><X /></Button>
         </div>
       )}

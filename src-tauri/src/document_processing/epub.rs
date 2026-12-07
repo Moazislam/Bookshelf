@@ -29,9 +29,8 @@ struct Opf {
     spine: Vec<String>,
 }
 
-pub fn extract(path: &Path) -> AppResult<Extracted> {
-    let mut zip = ZipArchive::new(std::io::BufReader::new(File::open(path)?))?;
-    let container = read_entry_string(&mut zip, "META-INF/container.xml")
+fn load_package(zip: &mut Zip) -> AppResult<(String, Opf)> {
+    let container = read_entry_string(zip, "META-INF/container.xml")
         .map_err(|_| AppError::Invalid("Not a valid EPUB: missing container.xml".into()))?;
     let opf_path = rootfile_path(&container)
         .ok_or_else(|| AppError::Invalid("Not a valid EPUB: no rootfile".into()))?;
@@ -39,7 +38,13 @@ pub fn extract(path: &Path) -> AppResult<Extracted> {
         Some(i) => opf_path[..=i].to_string(),
         None => String::new(),
     };
-    let opf = parse_opf(&read_entry_string(&mut zip, &opf_path)?);
+    let opf = parse_opf(&read_entry_string(zip, &opf_path)?);
+    Ok((opf_dir, opf))
+}
+
+pub fn extract(path: &Path) -> AppResult<Extracted> {
+    let mut zip = ZipArchive::new(std::io::BufReader::new(File::open(path)?))?;
+    let (opf_dir, opf) = load_package(&mut zip)?;
 
     let cover = find_cover(&opf).and_then(|href| read_entry_bytes(&mut zip, &resolve(&opf_dir, &href)).ok());
 
@@ -71,6 +76,25 @@ pub fn extract(path: &Path) -> AppResult<Extracted> {
         cover,
         chunks,
     })
+}
+
+/// Read just the spine document pointed to by a saved epub.js location.
+pub(crate) fn section_heading(path: &Path, locator: &str) -> AppResult<Option<String>> {
+    let spine_step = locator.strip_prefix("epubcfi(/")
+        .and_then(|cfi| cfi.split_once('!'))
+        .and_then(|(base, _)| base.split_once('/'))
+        .and_then(|(_, step)| step.split('[').next())
+        .and_then(|step| step.parse::<usize>().ok());
+    let Some(step) = spine_step.filter(|step| *step >= 2 && *step % 2 == 0) else { return Ok(None) };
+    // A CFI encodes zero-based element positions as 2, 4, 6, …
+    let mut zip = ZipArchive::new(std::io::BufReader::new(File::open(path)?))?;
+    let (directory, opf) = load_package(&mut zip)?;
+    let Some(item) = opf.spine.get(step / 2 - 1).and_then(|id| opf.manifest.get(id)) else { return Ok(None) };
+    if !item.media_type.contains("html") {
+        return Ok(None);
+    }
+    let markup = read_entry_string(&mut zip, &resolve(&directory, &item.href))?;
+    Ok(clean_meta(html::first_heading(&markup)))
 }
 
 fn read_entry_string(zip: &mut Zip, name: &str) -> AppResult<String> {
