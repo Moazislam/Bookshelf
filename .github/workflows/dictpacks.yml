@@ -1,8 +1,11 @@
 name: Dictionary packs
 
 # Builds the offline dictionary packs (English, German, French and Arabic headwords; English
-# glosses) from Kaikki's raw English Wiktionary extract. Manual only, and never creates a release:
-# the packs and manifest.json are uploaded as a workflow artifact for review.
+# glosses) from Kaikki's raw English Wiktionary extract.
+# - Run by hand: the packs and manifest.json are uploaded as a workflow artifact for review.
+# - Pushing a tag like dict-v1: the same build, then a public release under that tag with the packs
+#   attached. The app downloads the packs from there. The release is never marked "latest", because
+#   the app's updater reads releases/latest.
 #
 # Kaikki's URL always serves the latest snapshot. The download is streamed into the builder and
 # hashed on the way, and manifest.json records that hash. To build from exact bytes, pass their
@@ -15,6 +18,8 @@ on:
         required: false
         default: ""
         type: string
+  push:
+    tags: ["dict-v*"]
 
 concurrency:
   group: dictpacks
@@ -94,3 +99,31 @@ jobs:
           path: |
             out/*.sqlite.gz
             out/manifest.json
+
+  publish:
+    name: Publish the release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/dict-v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: dictpacks-${{ github.run_number }}
+          path: out
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          source=$(jq -r .source.sha256 out/manifest.json)
+          cat > "$RUNNER_TEMP/notes.md" <<NOTES
+          Offline dictionary packs for BookShelf: English, German, French and Arabic headwords, with English definitions. BookShelf downloads them from Settings → Languages; you don't need to download them by hand.
+
+          The definitions come from [Wiktionary](https://en.wiktionary.org/), by its contributors, under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). They were extracted by [wiktextract](https://github.com/tatuylonen/wiktextract) and published by [Kaikki](https://kaikki.org/). BookShelf shortened them (up to three senses a word) and stored them as SQLite; these packs are under the same licence.
+
+          Source: raw-wiktextract-data.jsonl.gz, SHA-256 \`$source\`. manifest.json lists each pack's size and hash.
+          NOTES
+          gh release create "$GITHUB_REF_NAME" out/*.sqlite.gz out/manifest.json --repo "$GITHUB_REPOSITORY" --title "Dictionary packs ($GITHUB_REF_NAME)" --notes-file "$RUNNER_TEMP/notes.md" --latest=false
