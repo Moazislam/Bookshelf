@@ -27,6 +27,7 @@ import { startUpdateChecker } from "@/services/updates";
 import { OcrDialog } from "@/features/ocr/OcrDialog";
 import { Tour } from "@/features/tour/Tour";
 import { WhatsNew } from "@/features/whatsNew/WhatsNew";
+import { FeedbackDialog } from "@/features/feedback/FeedbackDialog";
 import { api, isMobile, isTauri } from "@/services/api";
 import { flushUndoRemovals, hasUndoRemovals } from "@/features/undoRemoval";
 
@@ -188,6 +189,7 @@ export default function App() {
       <EyeComfortOverlay />
       <Tour pathname={pathname} />
       <WhatsNew pathname={pathname} />
+      <FeedbackDialog />
       <Toaster
         dir={direction}
         position={`${toastAtTop ? "top" : "bottom"}-${toastSide}`}

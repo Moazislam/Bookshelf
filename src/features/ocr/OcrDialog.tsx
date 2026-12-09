@@ -3,6 +3,7 @@ import { useExitValue } from "@/components/library/useExitValue";
 import { Check, Download, Languages, Loader2, ScanText, Trash } from "lucide-react";
 import { toast } from "sonner";
 import { Button, Dialog, DialogContent, DialogFooter, Progress } from "@/components/ui";
+import { reportAction } from "@/features/feedback/report";
 import { useReader } from "@/features/reading/store";
 import { api, errorMessage, fileUrl, isMobile } from "@/services/api";
 import { cancelOcr, defaultOcrLanguages, downloadOcrModels, ocrEngineFor, refreshOcrModelStatus, savedOcrProgress, startOcr, useOcr, type OcrJob } from "@/services/ocr";
@@ -155,7 +156,7 @@ function OcrSetup({ docId, pages }: { docId: string; pages: number }) {
       if (!resume) void useSettings.getState().set("ocr.languages", ready);
       await startOcr(doc, ready, resume, preference);
     } catch (e) {
-      toast.error("Could not start text recognition", { description: errorMessage(e) });
+      toast.error("Could not start text recognition", { description: errorMessage(e), action: reportAction("Could not start text recognition", e) });
     } finally {
       setBusy(false);
     }

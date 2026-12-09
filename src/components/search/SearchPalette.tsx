@@ -2,10 +2,11 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { useLocation, useNavigate } from "react-router-dom";
 import { Command } from "cmdk";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
-import { BookOpen, ChartColumn, FileText, Highlighter, LayoutDashboard, Layers, Library, Search, Settings, StickyNote, Upload } from "lucide-react";
+import { BookOpen, ChartColumn, FileText, Highlighter, LayoutDashboard, Layers, Library, MessageSquareHeart, Search, Settings, StickyNote, Upload } from "lucide-react";
 import { api } from "@/services/api";
 import { useUI } from "@/stores/ui";
 import { useLibrary } from "@/stores/library";
+import { openFeedback } from "@/features/feedback/store";
 import { swatchOf } from "@/features/reading/store";
 import { useDebouncedValue } from "@/hooks";
 import { BackPriority, useBackHandler } from "@/hooks/useBackHandler";
@@ -47,6 +48,9 @@ interface SearchOrigin {
 }
 
 const searchOrigins = new Map<string, SearchOrigin>();
+
+/** Typing one of these words while searching also offers the feedback window. */
+const FEEDBACK_QUERY = /\b(feedback|bug|report|contact|support|suggest)/i;
 
 export function SearchPalette() {
   const searchOpen = useUI((s) => s.searchOpen);
@@ -159,8 +163,18 @@ export function SearchPalette() {
                     <Command.Item value="New note" onSelect={() => go("/notes?new=1")} className={cn(itemCls, "items-center")}>
                       <StickyNote className="size-4 text-subtle" /> New note
                     </Command.Item>
+                    <Command.Item value="Send feedback" keywords={["bug", "report", "contact", "email", "idea", "problem"]} onSelect={() => { setOpen(false); openFeedback(); }} className={cn(itemCls, "items-center")}>
+                      <MessageSquareHeart className="size-4 text-subtle" /> Send feedback…
+                    </Command.Item>
                   </Command.Group>
                 </>
+              )}
+              {q && FEEDBACK_QUERY.test(q) && (
+                <Command.Group heading="Actions" className={groupCls}>
+                  <Command.Item value="Send feedback" onSelect={() => { setOpen(false); openFeedback(); }} className={cn(itemCls, "items-center")}>
+                    <MessageSquareHeart className="size-4 text-subtle" /> Send feedback…
+                  </Command.Item>
+                </Command.Group>
               )}
               {q && empty && !loading && (
                 <div className="px-4 py-10 text-center text-[13px] text-muted">

@@ -1,6 +1,7 @@
 import { listen } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
 import { toast } from "sonner";
+import { reportAction } from "@/features/feedback/report";
 import { api, errorMessage } from "@/services/api";
 import { isAndroidApp, listenAndroidIntents, takePendingAndroidIntents } from "@/services/androidSystem";
 import { enqueuePdfProcessing } from "@/services/pdfProcessing";
@@ -65,6 +66,7 @@ async function registerImportListeners() {
       toast.error(`${payload.errors.length} file${payload.errors.length > 1 ? "s" : ""} could not be imported`, {
         description: payload.errors.slice(0, 4).map((e) => `${e.fileName}: ${e.message}`).join("\n"),
         duration: 10000,
+        action: reportAction("Some files could not be imported", payload.errors[0]?.message),
       });
     }
     if (payload.warnings.length) {
@@ -105,7 +107,7 @@ export async function importPaths(paths: string[], collectionId?: string | null,
     jobLabels.set(job.jobId, job.total);
     useUI.getState().upsertTask({ id: job.jobId, label: `Importing ${job.total} file${job.total > 1 ? "s" : ""}`, progress: 0, status: "running" });
   } catch (e) {
-    toast.error("Import failed", { description: errorMessage(e) });
+    toast.error("Import failed", { description: errorMessage(e), action: reportAction("Import failed", e) });
   } finally {
     if (openDocument && --startingIncomingJobs === 0) completedWhileStarting.clear();
   }

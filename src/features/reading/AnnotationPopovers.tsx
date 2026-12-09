@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "re
 import { BookOpenText, Copy, Headphones, Languages, MessageSquare, StickyNote, Trash } from "lucide-react";
 import { openTranslate } from "@/features/translate/TranslateCard";
 import { toast } from "sonner";
+import { reportAction } from "@/features/feedback/report";
 import { api, errorMessage } from "@/services/api";
 import { androidHaptic } from "@/services/androidSystem";
 import { BackPriority, useBackHandler } from "@/hooks/useBackHandler";
@@ -236,7 +237,7 @@ export function SelectionPopover({ onReadAloud }: { onReadAloud?: (selection: Pe
       engine?.clearSelection?.();
       void androidHaptic();
     } catch (e) {
-      toast.error("Could not save highlight", { description: errorMessage(e) });
+      toast.error("Could not save highlight", { description: errorMessage(e), action: reportAction("Could not save highlight", e) });
     }
   };
 

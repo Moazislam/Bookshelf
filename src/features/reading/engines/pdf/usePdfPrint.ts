@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef } from "react";
 import { toast } from "sonner";
+import { reportAction } from "@/features/feedback/report";
 import type { PDFDocumentProxy } from "@/services/pdf";
 import { bitmapDimension, cappedOutputScale } from "./pageRendering";
 
@@ -112,7 +113,7 @@ export function usePdfPrint(pdf: PDFDocumentProxy | null, title: string, rotatio
     })().catch((error: unknown) => {
       if (!signal.aborted) {
         console.warn("Could not print PDF", error);
-        toast.error("Could not print PDF");
+        toast.error("Could not print PDF", { action: reportAction("Could not print PDF", error) });
       }
       job.dispose();
     });

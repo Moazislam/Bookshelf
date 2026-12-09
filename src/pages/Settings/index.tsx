@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { open, save, ask } from "@tauri-apps/plugin-dialog";
 import { Archive, BookOpen, Check, Database, FolderOpen, Keyboard, Library, Palette, RefreshCw, RotateCcw, Upload, Download, Wrench, CircleQuestionMark, Search } from "lucide-react";
 import { toast } from "sonner";
+import { reportAction } from "@/features/feedback/report";
 import { api, errorMessage, isMobile, type LanguagePack } from "@/services/api";
 import { isAndroidApp } from "@/services/androidSystem";
 import { canSelfUpdateOnAndroid, checkForUpdates, getCurrentVersion, installUpdate, openReleasePage, restartToFinishUpdate, usesMobileUpdates } from "@/services/updates";
@@ -22,6 +23,7 @@ import { cn, formatBytes } from "@/utils";
 import { normalizeLayoutDirection } from "@/lib/layoutDirection";
 import { rearmReaderTour, replayLibraryTour } from "@/features/tour/useTour";
 import { openWhatsNew } from "@/features/whatsNew/WhatsNew";
+import { openFeedback } from "@/features/feedback/store";
 import { SETTINGS_SEARCH as S, matchesSetting, searchSetting, settingsSearchTerms, type SearchSetting } from "./search";
 
 const SECTIONS = [
@@ -491,7 +493,17 @@ function Data() {
     try {
       await fn();
     } catch (e) {
-      toast.error("Something went wrong", { description: errorMessage(e) });
+      toast.error("Something went wrong", {
+        description: errorMessage(e),
+        action: reportAction(({
+          backup: "Could not create backup",
+          restore: "Could not restore backup",
+          notes: "Could not export notes",
+          hl: "Could not export highlights as Markdown",
+          hljson: "Could not export highlights as JSON",
+          maint: "Could not run database maintenance",
+        } as Partial<Record<string, string>>)[key] ?? "Something went wrong in Data & backup", e),
+      });
     } finally {
       setBusy(null);
     }
@@ -746,6 +758,9 @@ function Help() {
       </Row>
       <Row setting={S.readerTour}>
         <Button size="sm" onClick={() => { rearmReaderTour(); toast("The reader tour will play the next time you open a book."); }}>Show the reader tour again</Button>
+      </Row>
+      <Row setting={S.feedback}>
+        <Button size="sm" onClick={() => openFeedback()}>Send feedback</Button>
       </Row>
     </Group>
   );

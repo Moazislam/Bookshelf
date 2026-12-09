@@ -8,10 +8,19 @@ export interface ReleaseHighlight {
 export interface ReleaseNotes {
   version: string;
   highlights: ReleaseHighlight[];
+  /** A short line shown under this release's notes, only while it is the newest one in the window. */
+  dedication?: string;
 }
 
 /** Shipped with the app, newest first. Add an entry for every release that users should hear about. */
 export const RELEASE_NOTES: ReleaseNotes[] = [
+  {
+    version: "0.6.0",
+    highlights: [
+      { title: "Send feedback", body: "Settings > Help > Send feedback writes an email to the developer for you. Nothing is sent until you press Send in your email app." },
+    ],
+    dedication: "For Nada — in a world full of stories, yours will always be my favorite.\nMay you ever find comfort here.",
+  },
   {
     version: "0.5.0",
     highlights: [
