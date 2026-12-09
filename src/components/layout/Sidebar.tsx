@@ -9,6 +9,7 @@ import {
   Highlighter,
   LayoutDashboard,
   Library,
+  MessageSquareHeart,
   Plus,
   RotateCcwClock,
   Settings,
@@ -22,6 +23,7 @@ import { useLibrary } from "@/stores/library";
 import { useUI } from "@/stores/ui";
 import { useSetting } from "@/stores/settings";
 import { useUpdates } from "@/stores/updates";
+import { openFeedback } from "@/features/feedback/store";
 import { cn, formatBytes, swatch } from "@/utils";
 import { isMobile } from "@/services/api";
 import { Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, Tooltip } from "@/components/ui";
@@ -131,6 +133,11 @@ export function Sidebar({ drawer = false }: { drawer?: boolean }) {
   const settingsLabel = updateAvailable ? "Settings (update available)" : "Settings";
   const navigate = useNavigate();
   const [newCollection, setNewCollection] = useState(false);
+  // The phone drawer stays open while feedback opens, so close it first.
+  const sendFeedback = () => {
+    useUI.getState().setMobileNavOpen(false);
+    openFeedback();
+  };
 
   const counts = useMemo(() => {
     let reading = 0, favorites = 0, size = 0;
@@ -228,6 +235,11 @@ export function Sidebar({ drawer = false }: { drawer?: boolean }) {
                 <bdi dir="ltr">{counts.total} docs · {formatBytes(counts.size)}</bdi>
               </div>
             </div>
+            <Tooltip content="Send feedback" side="top">
+              <Button variant="ghost" size="icon-sm" onClick={sendFeedback} aria-label="Send feedback">
+                <MessageSquareHeart />
+              </Button>
+            </Tooltip>
             <Tooltip content={settingsLabel} side="top">
               <Button data-tour="settings" variant="ghost" size="icon-sm" className="relative" onClick={() => navigate("/settings")} aria-label={settingsLabel}>
                 <Settings />
@@ -236,7 +248,14 @@ export function Sidebar({ drawer = false }: { drawer?: boolean }) {
             </Tooltip>
           </div>
         ) : (
-          <NavItem to="/settings" label={settingsLabel} icon={Settings} collapsed badge={updateAvailable} tour="settings" />
+          <div className="flex flex-col gap-0.5">
+            <Tooltip content="Send feedback" side="right">
+              <button type="button" onClick={sendFeedback} aria-label="Send feedback" className="group flex h-8 items-center justify-center gap-2.5 rounded-md px-0 text-[13px] font-medium text-muted transition-colors hover:bg-bg-subtle hover:text-fg">
+                <MessageSquareHeart className="size-4 shrink-0 text-subtle group-hover:text-muted" />
+              </button>
+            </Tooltip>
+            <NavItem to="/settings" label={settingsLabel} icon={Settings} collapsed badge={updateAvailable} tour="settings" />
+          </div>
         )}
       </div>
       <CollectionDialog open={newCollection} onOpenChange={setNewCollection} />

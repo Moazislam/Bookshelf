@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { reportAction } from "@/features/feedback/report";
 import { api, errorMessage } from "@/services/api";
 import type { Collection, Document, Tag } from "@/types";
 import { toast } from "sonner";
@@ -56,7 +57,7 @@ export const useLibrary = create<LibraryState>((set, get) => ({
       set({ ...visibleDocuments(), collections, tags, loaded: true, loadFailed: false });
     } catch (e) {
       set({ loaded: true, loadFailed: true });
-      toast.error("Could not load your library", { description: errorMessage(e) });
+      toast.error("Could not load your library", { description: errorMessage(e), action: reportAction("Could not load your library", e) });
     }
   },
   refreshDocuments: async () => {

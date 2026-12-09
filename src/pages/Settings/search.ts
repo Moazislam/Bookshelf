@@ -62,6 +62,7 @@ export const SETTINGS_SEARCH = {
   checkUpdates: searchSetting("updates", "check-updates", "Check for updates", "new release install update restart what's new upgrade"),
   libraryTour: searchSetting("help", "library-tour", "Show the tour again", "tutorial onboarding replay help", "A short walkthrough of the library."),
   readerTour: searchSetting("help", "reader-tour", "Show the reader tour again", "tutorial onboarding replay help", "Plays the next time you open a book."),
+  feedback: searchSetting("help", "feedback", "Send feedback", "contact email bug report idea suggestion problem support developer", "Opens your email app with a message to the developer. Nothing is sent automatically."),
 };
 
 function normalize(text: string) {

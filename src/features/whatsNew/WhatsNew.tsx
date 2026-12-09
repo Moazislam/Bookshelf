@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { Heart } from "lucide-react";
 import { create } from "zustand";
 import { Button, Dialog, DialogContent, DialogFooter } from "@/components/ui";
 import { getCurrentVersion, openReleasePage } from "@/services/updates";
@@ -75,6 +76,12 @@ export function WhatsNew({ pathname }: { pathname: string }) {
               </section>
             ))}
           </div>
+          {latest.dedication && (
+            <p className="mt-6 flex flex-col items-center gap-2 border-t border-border px-4 pt-5 text-center font-serif text-[14px] italic leading-relaxed text-fg" dir="auto">
+              <Heart aria-hidden="true" className="size-4 shrink-0 fill-[#e11d48] text-[#e11d48]" />
+              <span className="text-balance whitespace-pre-line">{latest.dedication}</span>
+            </p>
+          )}
           <DialogFooter className="items-center">
             <Button variant="ghost" size="sm" className="me-auto max-md:min-h-11" onClick={() => void openReleasePage(RELEASE_URL + latest.version)}>
               Full release notes
