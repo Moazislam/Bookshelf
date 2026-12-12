@@ -1,3 +1,4 @@
+import { Picker } from "@/components/ui/Picker";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { useLocation, useNavigate, useParams, useSearchParams, useViewTransitionState } from "react-router-dom";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -47,7 +48,7 @@ import { EpubEngine } from "@/features/reading/engines/EpubEngine";
 import { TextEngine } from "@/features/reading/engines/TextEngine";
 import { ComicEngine } from "@/features/reading/engines/ComicEngine";
 import { EngineError, EngineLoading, ReaderRetry, ReadingTypographyContext, readingPalette, useGlobalTypography, useReadingPalette } from "@/features/reading/engines/common";
-import { Button, EmptyState, IconButton, ResponsivePopover, SegmentedControl, Slider, Select, Switch, Tooltip } from "@/components/ui";
+import { Button, EmptyState, IconButton, ResponsivePopover, SegmentedControl, Slider, Switch, Tooltip } from "@/components/ui";
 import { usePhoneLayout } from "@/components/ui/Sheet";
 import { ThemeToggle } from "@/components/layout/TopBar";
 import { EyeComfortToggle } from "@/components/layout/EyeComfort";
@@ -102,14 +103,9 @@ function TypographyPopover({ format, onPresent, book, defaults, effective }: {
         {v["reading.pdfDarkInvert"] && (
           <label className="flex items-center justify-between gap-3">
             <span>Dark page style</span>
-            <Select
-              className="h-8 w-28"
-              value={v["reading.pdfDarkMode"]}
-              onChange={(e) => set("reading.pdfDarkMode", e.target.value === "smart" ? "smart" : "invert")}
-            >
-              <option value="invert">Invert</option>
-              <option value="smart">Smart</option>
-            </Select>
+            <Picker title="Dark page style" className="w-28 gap-1 md:h-8"
+              value={v["reading.pdfDarkMode"]} onChange={(mode) => set("reading.pdfDarkMode", mode)}
+              options={[{ id: "invert", label: "Invert" }, { id: "smart", label: "Smart" }]} />
           </label>
         )}
       </div>
@@ -167,12 +163,12 @@ function TypographyPopover({ format, onPresent, book, defaults, effective }: {
       </div>
       <label className="flex flex-col gap-1.5">
         <span className="text-[12px] font-medium text-subtle">Font</span>
-        <Select value={typography.font === "publisher" && format !== "epub" ? "literata" : typography.font} onChange={(e) => edit("font", e.target.value as ReadingTypography["font"])} className="h-11 md:h-8">
-          <option value="literata">Literata</option>
-          <option value="serif">Source Serif</option>
-          <option value="sans">Inter (sans-serif)</option>
-          {format === "epub" && <option value="publisher">Publisher default</option>}
-        </Select>
+        <Picker title="Font" className="w-full md:h-8" value={typography.font === "publisher" && format !== "epub" ? "literata" : typography.font}
+          onChange={(font) => edit("font", font)}
+          options={[
+            { id: "literata", label: "Literata" }, { id: "serif", label: "Source Serif" }, { id: "sans", label: "Inter (sans-serif)" },
+            ...(format === "epub" ? [{ id: "publisher" as const, label: "Publisher default" }] : []),
+          ]} />
       </label>
       <div>
         <div className="mb-1.5 flex justify-between text-[12px] font-medium text-subtle"><span>Size</span><span className="tabular-nums">{typography.fontSize}%</span></div>
@@ -209,27 +205,19 @@ function PdfZoomControls({ state }: { state: PdfZoom }) {
   return (
     <div data-tour="reader-zoom" className="flex items-center gap-0.5">
       <IconButton label="Zoom out" shortcut="Ctrl+-" onClick={() => engine?.zoom?.(-1)}><ZoomOut /></IconButton>
-      <Select
-        value={custom ? "custom" : state.zoom}
-        onChange={(e) => {
-          const v = e.target.value;
-          setZoom(v === "fit-width" || v === "fit-page" ? v : Number(v));
-        }}
-        className="h-11 w-[104px] px-2 text-[12px] md:h-7"
-        aria-label="Zoom"
-      >
-        <option value="fit-width">Fit width</option>
-        <option value="fit-page">Fit page</option>
-        {custom && <option value="custom">{state.percent}%</option>}
-        {presets.map((z) => <option key={z} value={z}>{z * 100}%</option>)}
-      </Select>
+      <Picker title="Zoom" value={state.zoom} onChange={setZoom} className="w-[104px] gap-1 px-2 text-[12px] md:h-7"
+        options={[
+          { id: "fit-width", label: "Fit width" }, { id: "fit-page", label: "Fit page" },
+          ...(custom ? [{ id: state.zoom, label: String(state.percent) + "%" }] : []),
+          ...presets.map((id) => ({ id, label: String(id * 100) + "%" })),
+        ]} />
       <IconButton label="Zoom in" shortcut="Ctrl+=" onClick={() => engine?.zoom?.(1)}><ZoomIn /></IconButton>
     </div>
   );
 }
 
 function ReaderMenuRow({ icon: Icon, children, onClick, directional }: { icon: typeof PanelLeft; children: string; onClick: () => void; directional?: boolean }) {
-  return <Button variant="ghost" className="h-12 w-full justify-start gap-3 px-3 text-sm text-fg" onClick={onClick}><Icon className={cn(directional && "rtl:-scale-x-100")} />{children}</Button>;
+  return <Button variant="ghost" className="h-auto min-h-[52px] w-full justify-start gap-3 whitespace-normal rounded-xl px-3 py-3 text-start text-base text-fg [&_svg]:size-5" onClick={onClick}><Icon className={cn(directional && "rtl:-scale-x-100")} />{children}</Button>;
 }
 
 export function ReaderPage() {

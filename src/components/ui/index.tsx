@@ -61,16 +61,6 @@ export const Textarea = React.forwardRef<HTMLTextAreaElement, React.TextareaHTML
 );
 Textarea.displayName = "Textarea";
 
-export function Select({ className, children, ...props }: React.SelectHTMLAttributes<HTMLSelectElement>) {
-  return (
-    <select className={cn(fieldBase, "h-8.5 pe-8 appearance-none bg-[length:14px] bg-[right_10px_center] bg-no-repeat rtl:bg-[left_10px_center]", className)}
-      style={{ backgroundImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23888' stroke-width='2'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E")` }}
-      {...props}>
-      {children}
-    </select>
-  );
-}
-
 export function Label({ className, ...props }: React.LabelHTMLAttributes<HTMLLabelElement>) {
   return <label className={cn("text-[12px] font-medium text-muted", className)} {...props} />;
 }
@@ -284,15 +274,26 @@ export function DialogFooter({ children, className }: { children: React.ReactNod
 
 // Menus -------------------------------------------------------------------------
 
+export const sheetChoiceRow =
+  "flex min-h-[52px] w-full items-center gap-3 rounded-xl px-3 py-3 text-start text-base [overflow-wrap:anywhere] focus-visible:outline-offset-[-2px] active:bg-bg-subtle aria-pressed:bg-accent-soft aria-pressed:font-semibold";
+
+export function ChoiceMark() {
+  return (
+    <span aria-hidden className="ms-auto grid size-5 shrink-0 place-items-center rounded-full bg-accent text-accent-fg">
+      <Check className="size-3.5! text-accent-fg!" strokeWidth={3} />
+    </span>
+  );
+}
+
 const menuContent = cn(
-  "z-50 min-w-[180px] overflow-y-auto overscroll-contain rounded-lg border border-border bg-surface p-1 text-[13px] shadow-lg",
+  "z-50 min-w-[180px] overflow-y-auto overscroll-contain rounded-xl border border-border bg-surface p-1.5 text-[13px] shadow-lg",
   // Short windows (landscape phones, split screen, open keyboard): never taller than the room Radix found.
   "max-h-[min(var(--radix-dropdown-menu-content-available-height,100dvh),var(--radix-context-menu-content-available-height,100dvh))]",
   "origin-[var(--radix-dropdown-menu-content-transform-origin,var(--radix-context-menu-content-transform-origin,center))]",
   surfaceMotion,
 );
 const menuItem =
-  "relative flex h-8 cursor-default select-none items-center gap-2.5 rounded-md px-2 text-fg outline-none data-[highlighted]:bg-bg-subtle data-[disabled]:opacity-40 [&_svg]:size-4 [&_svg]:text-muted max-md:min-h-11 max-md:active:bg-bg-subtle";
+  "relative flex min-h-9 cursor-default select-none items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-fg [overflow-wrap:anywhere] outline-none data-[highlighted]:bg-bg-subtle data-[state=checked]:bg-accent-soft data-[state=checked]:font-semibold data-[state=checked]:data-[highlighted]:ring-1 data-[state=checked]:data-[highlighted]:ring-inset data-[state=checked]:data-[highlighted]:ring-accent/60 data-[disabled]:opacity-40 [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-muted max-md:min-h-12 max-md:active:bg-bg-subtle";
 
 export function DropdownMenu(props: React.ComponentProps<typeof DropdownPrimitive.Root>) {
   const direction = useSettings((s) => s.direction);
@@ -313,10 +314,10 @@ export function DropdownMenuItem({ className, danger, ...props }: React.Componen
 }
 export function DropdownMenuCheckboxItem({ className, children, ...props }: React.ComponentPropsWithoutRef<typeof DropdownPrimitive.CheckboxItem>) {
   return (
-    <DropdownPrimitive.CheckboxItem className={cn(menuItem, "pe-7", className)} {...props}>
+    <DropdownPrimitive.CheckboxItem className={cn(menuItem, "pe-9", className)} {...props}>
       {children}
       <DropdownPrimitive.ItemIndicator className="absolute end-2">
-        <Check className="size-3.5! text-accent!" />
+        <ChoiceMark />
       </DropdownPrimitive.ItemIndicator>
     </DropdownPrimitive.CheckboxItem>
   );
@@ -380,10 +381,10 @@ export function ContextMenuSubContent({ className, ...props }: React.ComponentPr
 }
 export function ContextMenuCheckboxItem({ className, children, ...props }: React.ComponentPropsWithoutRef<typeof ContextPrimitive.CheckboxItem>) {
   return (
-    <ContextPrimitive.CheckboxItem className={cn(menuItem, "pe-7", className)} {...props}>
+    <ContextPrimitive.CheckboxItem className={cn(menuItem, "pe-9", className)} {...props}>
       {children}
       <ContextPrimitive.ItemIndicator className="absolute end-2">
-        <Check className="size-3.5! text-accent!" />
+        <ChoiceMark />
       </ContextPrimitive.ItemIndicator>
     </ContextPrimitive.CheckboxItem>
   );

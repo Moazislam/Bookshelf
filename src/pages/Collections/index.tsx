@@ -1,9 +1,10 @@
+import { Picker } from "@/components/ui/Picker";
 import { useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ChevronRight, Ellipsis, Folder, FolderPlus, Layers, Pencil, Plus, Trash, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { ask } from "@tauri-apps/plugin-dialog";
-import { Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, EmptyState, Switch } from "@/components/ui";
+import { Button, EmptyState, Switch } from "@/components/ui";
 import { CollectionDialog } from "@/components/library/CollectionDialog";
 import { DocumentCover } from "@/components/library/DocumentCover";
 import { LibraryView } from "@/components/library/LibraryView";
@@ -130,17 +131,18 @@ export function CollectionDetailPage() {
           {c.documentCount > 0 && <Button onClick={() => pickAndImportFiles(c.id)}>
             <Upload /> Import here
           </Button>}
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button size="icon" aria-label="Collection actions"><Ellipsis /></Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent className="w-52">
-              <DropdownMenuItem onSelect={() => setEdit(true)}><Pencil /> Edit collection…</DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => setSub(true)}><FolderPlus /> New sub-collection…</DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem danger onSelect={remove}><Trash /> Delete collection</DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <Picker title="Collection actions"
+            trigger={<Button size="icon" aria-label="Collection actions"><Ellipsis /></Button>}
+            options={[
+              { id: "edit", label: "Edit collection…", icon: Pencil },
+              { id: "sub", label: "New sub-collection…", icon: FolderPlus },
+              { id: "delete", label: "Delete collection", icon: Trash, danger: true },
+            ]}
+            onChange={(action) => {
+              if (action === "edit") setEdit(true);
+              if (action === "sub") setSub(true);
+              if (action === "delete") void remove();
+            }} />
         </div>
         {children.length > 0 && (
           <div className="mt-5 flex flex-wrap items-center gap-2">

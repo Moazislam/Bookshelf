@@ -1,3 +1,4 @@
+import { Picker } from "@/components/ui/Picker";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { save } from "@tauri-apps/plugin-dialog";
@@ -6,7 +7,7 @@ import { toast } from "sonner";
 import { api, errorMessage } from "@/services/api";
 import { useBreadcrumbs, useAsync } from "@/hooks";
 import { useLibrary } from "@/stores/library";
-import { Button, EmptyState, Input, SegmentedControl, Select, Skeleton, Tooltip } from "@/components/ui";
+import { Button, EmptyState, Input, SegmentedControl, Skeleton, Tooltip } from "@/components/ui";
 import { NoteEditor } from "@/components/notes/NoteEditor";
 import { TagPicker } from "@/components/library/TagPicker";
 import { HIGHLIGHT_COLORS, isCustomColor, swatchOf } from "@/features/reading/store";
@@ -102,10 +103,8 @@ function NotesWorkspace() {
             <Tooltip content="New note"><Button variant="primary" size="icon" className="size-8" onClick={create} aria-label="New note"><Plus /></Button></Tooltip>
           </div>
           <div className="flex gap-2">
-            <Select value={tagFilter} onChange={(e) => setTagFilter(e.target.value)} className="h-7 flex-1 text-[12px]">
-              <option value="">All tags</option>
-              {tags.filter((t) => t.noteCount > 0).map((t) => <option dir="auto" key={t.id} value={t.id}>{t.name}</option>)}
-            </Select>
+            <Picker title="Filter by tag" value={tagFilter} onChange={setTagFilter} className="flex-1 md:h-7 md:text-[12px]"
+              options={[{ id: "", label: "All tags" }, ...tags.filter((t) => t.noteCount > 0).map((t) => ({ id: t.id, label: t.name }))]} />
             <Tooltip content="Export notes to Markdown">
               <Button size="icon-sm" className="size-7" aria-label="Export notes" disabled={!filtered.length} onClick={() => exportMarkdown("notes.md", notesToMarkdown(filtered, tags))}><Download /></Button>
             </Tooltip>
@@ -146,15 +145,10 @@ function NotesWorkspace() {
             <div className="mb-4 flex flex-wrap items-center gap-2 text-[12px] text-muted">
               <span>Created {formatDate(selected.createdAt)}</span>
               <span>·</span>
-              <Select
-                value={selected.documentId ?? ""}
-                onChange={async (e) => replace(await api.updateNote(selected.id, { documentId: e.target.value || null }))}
-                className="h-7 w-auto max-w-72 text-[12px] max-md:max-w-full"
-                aria-label="Linked document"
-              >
-                <option value="">Not linked to a document</option>
-                {documents.map((d) => <option dir="auto" key={d.id} value={d.id}>{d.title}</option>)}
-              </Select>
+              <Picker title="Linked document" value={selected.documentId ?? ""}
+                onChange={async (id) => replace(await api.updateNote(selected.id, { documentId: id || null }))}
+                className="w-auto md:h-7 md:max-w-72 md:text-[12px]"
+                options={[{ id: "", label: "Not linked to a document" }, ...documents.map((d) => ({ id: d.id, label: d.title }))]} />
               {selected.documentId && (
                 <Link to={`/read/${selected.documentId}${selected.highlightId ? `?hl=${selected.highlightId}` : ""}`} className="flex items-center gap-1 text-accent hover:underline">
                   <BookOpen className="size-3.5" /> Open
@@ -237,10 +231,8 @@ function HighlightsWorkspace() {
           <Search className="pointer-events-none absolute start-2.5 top-1/2 size-3.5 -translate-y-1/2 text-subtle" />
           <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search highlights…" className="h-8 ps-8" />
         </div>
-        <Select value={docId} onChange={(e) => setDocId(e.target.value)} className="h-8 w-full md:w-56">
-          <option value="">All documents</option>
-          {docsWithHighlights.map((d) => <option dir="auto" key={d.id} value={d.id}>{d.title}</option>)}
-        </Select>
+        <Picker title="Filter by document" value={docId} onChange={setDocId} className="w-full md:h-8 md:w-56"
+          options={[{ id: "", label: "All documents" }, ...docsWithHighlights.map((d) => ({ id: d.id, label: d.title }))]} />
         <div className="flex items-center gap-1.5">
           <button onClick={() => setColor("")} className={cn("h-6 rounded-full px-2.5 text-[12px] font-medium", !color ? "bg-fg text-bg" : "text-muted hover:bg-bg-subtle")}>All</button>
           {[...HIGHLIGHT_COLORS, ...new Set((data ?? []).map((h) => h.color).filter(isCustomColor))].map((c) => (

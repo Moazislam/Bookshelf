@@ -20,7 +20,7 @@ import { READING_LINE_LENGTHS, READING_THEME_OPTIONS, READING_WIDTH_OPTIONS } fr
 import { Button, Input, Kbd, SegmentedControl, Progress, Slider, Spinner, Switch } from "@/components/ui";
 import { highlightsToMarkdown, notesToMarkdown } from "@/features/annotations/export";
 import { cn, formatBytes } from "@/utils";
-import { SettingPicker } from "./SettingPicker";
+import { Picker } from "@/components/ui/Picker";
 import { rearmReaderTour, replayLibraryTour } from "@/features/tour/useTour";
 import { openWhatsNew } from "@/features/whatsNew/WhatsNew";
 import { openFeedback } from "@/features/feedback/store";
@@ -128,7 +128,7 @@ function Appearance() {
         <SegmentedControl value={v["appearance.theme"]} onChange={(x) => set("appearance.theme", x)} options={[{ value: "light", label: "Light" }, { value: "dark", label: "Dark" }, { value: "system", label: "System" }]} />
       </Row>
       <Row setting={S.direction}>
-        <SettingPicker title={S.direction.label} className="w-40" value={v["appearance.direction"]}
+        <Picker title={S.direction.label} className="w-40" value={v["appearance.direction"]}
           onChange={(direction) => set("appearance.direction", direction)}
           options={[{ id: "auto", label: "Auto" }, { id: "ltr", label: "Left to right" }, { id: "rtl", label: "Right to left" }]} />
       </Row>
@@ -172,7 +172,7 @@ function Appearance() {
         <SegmentedControl value={v["appearance.uiFont"]} onChange={(x) => set("appearance.uiFont", x)} options={[{ value: "inter", label: "Inter" }, { value: "system", label: "System" }]} />
       </Row>
       <Row setting={S.textSize}>
-        <SettingPicker title={S.textSize.label} className="w-40" value={v["appearance.textSize"]}
+        <Picker title={S.textSize.label} className="w-40" value={v["appearance.textSize"]}
           onChange={(size) => set("appearance.textSize", size)}
           options={[{ id: "small", label: "Small" }, { id: "default", label: "Default" }, { id: "large", label: "Large" }, { id: "larger", label: "Larger" }]} />
       </Row>
@@ -211,7 +211,7 @@ function Reading() {
       )}
       <Group title="PDF">
         <Row setting={S.pdfZoom}>
-          <SettingPicker title={S.pdfZoom.label} className="w-40" value={v["reading.pdfZoom"]}
+          <Picker title={S.pdfZoom.label} className="w-40" value={v["reading.pdfZoom"]}
             onChange={(zoom) => set("reading.pdfZoom", zoom)}
             options={[
               { id: "fit-width", label: "Fit width" }, { id: "fit-page", label: "Fit page" },
@@ -239,7 +239,7 @@ function Reading() {
           <SegmentedControl value={v["reading.theme"]} onChange={(x) => set("reading.theme", x)} options={READING_THEME_OPTIONS} className="flex-wrap" />
         </Row>
         <Row setting={S.readingFont}>
-          <SettingPicker title={S.readingFont.label} className="w-48" value={v["reading.font"]}
+          <Picker title={S.readingFont.label} className="w-48" value={v["reading.font"]}
             onChange={(font) => set("reading.font", font)}
             options={[
               { id: "literata", label: "Literata" }, { id: "serif", label: "Source Serif" },
@@ -301,7 +301,7 @@ function OcrModelSettings() {
   return (
     <>
       <Row setting={S.ocrEngine}>
-        <SettingPicker title="Text recognition engine" className="w-40" value={engine}
+        <Picker title="Text recognition engine" className="w-40" value={engine}
           onChange={(choice) => set("ocr.engine", choice)}
           options={[{ id: "auto", label: "Auto" }, { id: "paddle", label: "Enhanced" }, { id: "tesseract", label: "Standard" }]} />
       </Row>
@@ -832,7 +832,7 @@ export function SettingsPage() {
       <div className="flex flex-col gap-4 md:flex-row md:gap-10">
         {!searching && (
           <nav aria-label="Settings sections" className="h-fit shrink-0 md:sticky md:top-7 md:w-48">
-            <SettingPicker sectionNav title="Settings section" value={section} options={SECTIONS} onChange={setSection} />
+            <Picker sectionNav title="Settings section" value={section} options={SECTIONS} onChange={setSection} />
             <ul className="-m-1 hidden p-1 md:block md:space-y-0.5">
               {SECTIONS.map((s) => (
                 <li key={s.id}>

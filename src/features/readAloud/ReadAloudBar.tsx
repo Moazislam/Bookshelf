@@ -1,6 +1,7 @@
+import { Picker } from "@/components/ui/Picker";
 import { useLayoutEffect, useRef } from "react";
 import { Pause, Play, SkipBack, SkipForward, X } from "lucide-react";
-import { IconButton, Select } from "@/components/ui";
+import { IconButton } from "@/components/ui";
 import { cn } from "@/utils";
 import { speechLanguageKey } from "./language";
 import type { useReadAloud } from "./useReadAloud";
@@ -53,7 +54,7 @@ export function ReadAloudBar({
       tabIndex={phone ? undefined : 0}
       className={cn("border-t border-border bg-bg px-2 py-1 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent md:px-4", className)}
       onKeyDown={(e) => {
-        if (phone || e.defaultPrevented) return;
+        if (phone || e.defaultPrevented || !e.currentTarget.contains(e.target as Node)) return;
         if (e.key === "Escape") {
           e.preventDefault();
           e.stopPropagation();
@@ -77,28 +78,13 @@ export function ReadAloudBar({
           </IconButton>
           <IconButton label="Next sentence" side="top" className={playerButton} disabled={!canSkip || state.status === "finished"} onClick={player.next}><SkipForward /></IconButton>
         </div>
-        <Select
-          aria-label="Speed"
-          className="w-[4.5rem] shrink-0 ps-2 pe-6 max-md:h-10"
-          value={player.rate}
-          onChange={(e) => {
-            const rate = rates.find((value) => value === Number(e.target.value));
-            if (rate) player.setRate(rate);
-          }}
-        >
-          {rates.map((rate) => <option key={rate} value={rate}>{rate}×</option>)}
-        </Select>
-        <Select
-          aria-label="Voice"
-          className="min-w-0 flex-1 truncate ps-2 pe-6 max-md:h-10 md:max-w-64"
-          value={player.voice?.id ?? ""}
-          disabled={!canPlay || !player.voice}
-          onChange={(e) => player.setVoice(e.target.value)}
-        >
-          {player.voices.length ? player.voices.map((voice) => (
-            <option key={voice.id} value={voice.id}>{player.missingVoice ? `${voice.name} (${voice.lang})` : voice.name}</option>
-          )) : <option value="">Voice</option>}
-        </Select>
+        <Picker title="Speed" className="w-[5rem] shrink-0 gap-1 px-1.5 text-[13px]" value={player.rate}
+          onChange={(id) => player.setRate(id)} options={rates.map((id) => ({ id, label: String(id) + "×" }))} />
+        <Picker title="Voice" className="min-w-20 flex-1 gap-1 px-2 text-[13px] md:max-w-64"
+          value={player.voice?.id ?? ""} disabled={!canPlay || !player.voice} onChange={(id) => player.setVoice(id)}
+          options={player.voices.map((voice) => ({
+            id: voice.id, label: player.missingVoice ? voice.name + " (" + voice.lang + ")" : voice.name,
+          }))} />
         <div role="status" title={message || undefined} className={cn("order-last min-w-0 basis-full truncate px-1 pb-0.5 text-[11px] text-subtle md:order-none md:basis-auto md:pb-0", !message && "sr-only")}>
           {message}
         </div>

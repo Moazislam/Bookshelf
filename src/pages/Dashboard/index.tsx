@@ -1,7 +1,8 @@
+import { Picker } from "@/components/ui/Picker";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowRight, BookOpen, Flame, Folder, Settings2, Upload } from "lucide-react";
-import { Button, DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuLabel, DropdownMenuTrigger, EmptyState, Progress, Skeleton } from "@/components/ui";
+import { Button, EmptyState, Progress, Skeleton } from "@/components/ui";
 import { BookTransitionCover, useOpenBook } from "@/components/library/DocumentCover";
 import { useAsync, useBreadcrumbs } from "@/hooks";
 import { useLibrary } from "@/stores/library";
@@ -184,27 +185,16 @@ export function DashboardPage() {
           </p>
         </div>
         <div className="flex gap-2">
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button size="icon" aria-label="Customize dashboard"><Settings2 /></Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent className="w-52">
-              <DropdownMenuLabel>Show sections</DropdownMenuLabel>
-              {(
-                [
-                  ["continue", "Continue reading"],
-                  ["stats", "Quick statistics"],
-                  ["recent", "Recently added"],
-                  ["collections", "Collections"],
-                  ["activity", "Reading activity"],
-                ] as const
-              ).map(([k, label]) => (
-                <DropdownMenuCheckboxItem key={k} checked={sections[k]} onSelect={(e) => { e.preventDefault(); setSetting("dashboard.sections", { ...sections, [k]: !sections[k] }); }}>
-                  {label}
-                </DropdownMenuCheckboxItem>
-              ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <Picker title="Show sections"
+            trigger={<Button size="icon" aria-label="Customize dashboard"><Settings2 /></Button>}
+            options={[
+              { id: "continue", label: "Continue reading", checked: sections.continue },
+              { id: "stats", label: "Quick statistics", checked: sections.stats },
+              { id: "recent", label: "Recently added", checked: sections.recent },
+              { id: "collections", label: "Collections", checked: sections.collections },
+              { id: "activity", label: "Reading activity", checked: sections.activity },
+            ]}
+            onChange={(key) => setSetting("dashboard.sections", { ...sections, [key]: !sections[key] })} />
           {!isMobile() && <Button variant="primary" className="hidden md:inline-flex" onClick={() => pickAndImportFiles()}>
             <Upload /> Add books
           </Button>}

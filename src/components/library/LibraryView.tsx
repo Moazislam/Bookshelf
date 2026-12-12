@@ -1,19 +1,13 @@
+import { Picker } from "@/components/ui/Picker";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { ArrowUpDown, BookOpen, Check, CircleDot, FolderPlus, LayoutGrid, List, ListFilter, Search, Star, Tag, Trash, Upload, X } from "lucide-react";
+import { ArrowUpDown, BookOpen, CircleDot, FolderPlus, LayoutGrid, List, ListFilter, Search, Star, Tag, Trash, Upload, X } from "lucide-react";
 import {
   Button,
-  DropdownMenu,
-  DropdownMenuCheckboxItem,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuTrigger,
   EmptyState,
   Input,
   ResponsivePopover,
   SegmentedControl,
-  Select,
   Skeleton,
 } from "@/components/ui";
 import { FirstBookCard } from "./FirstBookCard";
@@ -93,7 +87,6 @@ export function LibraryView({ preset = {}, emptyTitle, emptyDescription, showFir
 
   const [text, setText] = useState("");
   const [filters, setFilters] = useState<Filters>(EMPTY);
-  const [sortOpen, setSortOpen] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const lastClicked = useRef<string | null>(null);
   const sort = (SORTS.some((s) => s.key === sortSetting) ? sortSetting : "added") as SortKey;
@@ -177,6 +170,7 @@ export function LibraryView({ preset = {}, emptyTitle, emptyDescription, showFir
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || (e.target instanceof Element && e.target.closest('[role="dialog"], [role="menu"]'))) return;
       if (e.key === "Escape") setSelected(new Set());
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a" && !(e.target as HTMLElement).closest("input,textarea,[contenteditable]")) {
         e.preventDefault();
@@ -331,28 +325,23 @@ export function LibraryView({ preset = {}, emptyTitle, emptyDescription, showFir
               </div>
               <label className="flex flex-col gap-1.5">
                 <span className="text-[12px] font-medium text-subtle">Author</span>
-                <Select value={filters.author} onChange={(e) => setFilters({ ...filters, author: e.target.value })} className="h-11 md:h-8">
-                  <option value="">Any author</option>
-                  {authors.map((a) => <option dir="auto" key={a} value={a}>{a}</option>)}
-                </Select>
+                <Picker title="Author" value={filters.author} onChange={(author) => setFilters({ ...filters, author })} className="md:h-8"
+                  options={[{ id: "", label: "Any author" }, ...authors.map((id) => ({ id, label: id }))]} />
               </label>
               {!preset.collectionId && (
                 <label className="flex flex-col gap-1.5">
                   <span className="text-[12px] font-medium text-subtle">Collection</span>
-                  <Select value={filters.collectionId} onChange={(e) => setFilters({ ...filters, collectionId: e.target.value })} className="h-11 md:h-8">
-                    <option value="">Any collection</option>
-                    {collectionOptions(collections).map((c) => <option dir="auto" key={c.id} value={c.id}>{"  ".repeat(c.depth * 2)}{c.label}</option>)}
-                  </Select>
+                  <Picker title="Collection" value={filters.collectionId} onChange={(collectionId) => setFilters({ ...filters, collectionId })} className="md:h-8"
+                    options={[{ id: "", label: "Any collection" }, ...collectionOptions(collections)]} />
                 </label>
               )}
               <label className="flex flex-col gap-1.5">
                 <span className="text-[12px] font-medium text-subtle">Date added</span>
-                <Select value={filters.added} onChange={(e) => setFilters({ ...filters, added: e.target.value as Filters["added"] })} className="h-11 md:h-8">
-                  <option value="any">Any time</option>
-                  <option value="7">Last 7 days</option>
-                  <option value="30">Last 30 days</option>
-                  <option value="365">Last year</option>
-                </Select>
+                <Picker title="Date added" value={filters.added} onChange={(added) => setFilters({ ...filters, added })} className="md:h-8"
+                  options={[
+                    { id: "any", label: "Any time" }, { id: "7", label: "Last 7 days" },
+                    { id: "30", label: "Last 30 days" }, { id: "365", label: "Last year" },
+                  ]} />
               </label>
               {!preset.favorites && (
                 <label className="flex items-end gap-2 pb-1.5 max-md:min-h-11 max-md:items-center">
@@ -367,40 +356,9 @@ export function LibraryView({ preset = {}, emptyTitle, emptyDescription, showFir
               </div>
             )}
         </ResponsivePopover>
-        <ResponsivePopover
-          title="Sort by"
-          trigger={sortTrigger}
-          open={sortOpen}
-          onOpenChange={setSortOpen}
-          desktop={(
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>{sortTrigger}</DropdownMenuTrigger>
-              <DropdownMenuContent align="start" className="w-48">
-                <DropdownMenuLabel>Sort by</DropdownMenuLabel>
-                {SORTS.map((s) => (
-                  <DropdownMenuCheckboxItem key={s.key} checked={sort === s.key} onSelect={() => setSetting("library.sort", s.key)}>
-                    {s.label}
-                  </DropdownMenuCheckboxItem>
-                ))}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          )}
-        >
-          <div role="group" aria-label="Sort by">
-            {SORTS.map((s) => (
-              <button
-                key={s.key}
-                type="button"
-                aria-pressed={sort === s.key}
-                className="flex min-h-12 w-full items-center justify-between rounded-md px-3 text-start text-[15px] active:bg-bg-subtle"
-                onClick={() => { setSetting("library.sort", s.key); setSortOpen(false); }}
-              >
-                {s.label}
-                {sort === s.key && <Check className="size-4 text-accent" />}
-              </button>
-            ))}
-          </div>
-        </ResponsivePopover>
+        <Picker title="Sort by" trigger={sortTrigger} value={sort}
+          options={SORTS.map(({ key, label }) => ({ id: key, label }))}
+          onChange={(key) => setSetting("library.sort", key)} />
         <span className="text-[12px] text-subtle max-[390px]:hidden">
           <bdi dir="ltr">{filtered.length} {filtered.length === 1 ? "document" : "documents"}</bdi>
         </span>
@@ -421,31 +379,18 @@ export function LibraryView({ preset = {}, emptyTitle, emptyDescription, showFir
       {selected.size > 0 && (
         <div className="mx-4 md:mx-8 mt-3 flex items-center gap-1.5 rounded-lg border border-accent/30 bg-accent-soft px-3 py-1.5 shadow-sm animate-slide-up max-md:flex-wrap max-md:[&_button]:min-h-11 max-md:motion-reduce:animate-none">
           <span className="me-2 text-[13px] font-medium"><bdi dir="ltr">{selected.size}</bdi> selected</span>
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild><Button variant="ghost" size="sm"><CircleDot /> Status</Button></DropdownMenuTrigger>
-            <DropdownMenuContent align="start">
-              {STATUSES.map((s) => <DropdownMenuItem key={s} onSelect={() => setStatus(ids, s)}>{STATUS_LABEL[s]}</DropdownMenuItem>)}
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <Picker title="Reading status" trigger={<Button variant="ghost" size="sm"><CircleDot /> Status</Button>}
+            options={STATUSES.map((id) => ({ id, label: STATUS_LABEL[id] }))} onChange={(status) => setStatus(ids, status)} />
           <Button variant="ghost" size="sm" onClick={() => setFavorite(ids, !ids.every((i) => documents.find((d) => d.id === i)?.favorite))}><Star /> Favorite</Button>
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild><Button variant="ghost" size="sm"><FolderPlus /> Add to collection</Button></DropdownMenuTrigger>
-            <DropdownMenuContent align="start" className="max-h-80 overflow-y-auto">
-              {collections.length === 0 && <DropdownMenuItem disabled>No collections yet</DropdownMenuItem>}
-              {collectionOptions(collections).map((c) => (
-                <DropdownMenuItem key={c.id} onSelect={() => addToCollection(ids, c.id, c.label)}>
-                  <span style={{ paddingInlineStart: c.depth * 12 }}><bdi dir="auto">{c.label}</bdi></span>
-                </DropdownMenuItem>
-              ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild><Button variant="ghost" size="sm"><Tag /> Tag</Button></DropdownMenuTrigger>
-            <DropdownMenuContent align="start" className="max-h-80 overflow-y-auto">
-              {tags.length === 0 && <DropdownMenuItem disabled>No tags yet</DropdownMenuItem>}
-              {tags.map((t) => <DropdownMenuItem key={t.id} onSelect={() => addTag(ids, t.id)}><bdi dir="auto">{t.name}</bdi></DropdownMenuItem>)}
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <Picker title="Add to collection" trigger={<Button variant="ghost" size="sm"><FolderPlus /> Add to collection</Button>}
+            options={collectionOptions(collections)} emptyLabel="No collections yet"
+            onChange={(id) => {
+              const collection = collections.find((c) => c.id === id);
+              if (collection) void addToCollection(ids, id, collection.name);
+            }} />
+          <Picker title="Add tag" trigger={<Button variant="ghost" size="sm"><Tag /> Tag</Button>}
+            options={tags.map((tag) => ({ id: tag.id, label: tag.name }))} emptyLabel="No tags yet"
+            onChange={(id) => addTag(ids, id)} />
           <span className="mx-1 h-4 w-px bg-border-strong" />
           {collectionId && selectedInCollection && (
             <Button variant="ghost" size="sm" className="max-md:min-h-11" onClick={() => removeFromCollection(ids, collectionId)}>Remove from collection</Button>

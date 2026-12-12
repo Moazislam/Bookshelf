@@ -1,8 +1,9 @@
+import { Picker } from "@/components/ui/Picker";
 import { useId, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { Check } from "lucide-react";
-import { Button, Dialog, DialogContent, DialogFooter, Field, Input, Select, Textarea } from "@/components/ui";
+import { Button, Dialog, DialogContent, DialogFooter, Field, Input, Textarea } from "@/components/ui";
 import { api, errorMessage } from "@/services/api";
 import { useLibrary } from "@/stores/library";
 import { cn, SWATCHES } from "@/utils";
@@ -82,15 +83,8 @@ export function CollectionDialog({ open, onOpenChange, collection, parentId, onC
             <Textarea dir="auto" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Optional" className="min-h-16" />
           </Field>
           <Field label="Inside">
-            <Select value={parent} onChange={(e) => setParent(e.target.value)}>
-              <option value="">— Top level —</option>
-              {collectionOptions(collections, collection?.id).map((o) => (
-                <option dir="auto" key={o.id} value={o.id}>
-                  {"  ".repeat(o.depth * 2)}
-                  {o.label}
-                </option>
-              ))}
-            </Select>
+            <Picker title="Inside" className="w-full" value={parent} onChange={setParent}
+              options={[{ id: "", label: "Top level" }, ...collectionOptions(collections, collection?.id)]} />
           </Field>
           <Field label="Colour">
             <div className="flex flex-wrap gap-2">

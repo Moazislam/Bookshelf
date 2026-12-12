@@ -98,7 +98,7 @@ export function TagPicker({ value, onChange }: { value: string[]; onChange: (ids
                 onChange([...value, t.id]);
                 setInput("");
               }}
-              className="flex h-8 w-full items-center gap-2 rounded-md px-2 text-start text-[13px] hover:bg-bg-subtle"
+              className="flex min-h-9 w-full items-center gap-2 rounded-lg px-2 py-1.5 text-start text-[13px] max-md:min-h-[52px] max-md:rounded-xl max-md:text-base [overflow-wrap:anywhere] hover:bg-bg-subtle"
             >
               <span className="size-2 rounded-full" style={{ background: swatch(t.color) }} />
               <bdi dir="auto">{t.name}</bdi>
@@ -106,7 +106,7 @@ export function TagPicker({ value, onChange }: { value: string[]; onChange: (ids
             </button>
           ))}
           {input.trim() && !exact && (
-            <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => void add()} className="flex h-8 w-full items-center gap-2 rounded-md px-2 text-start text-[13px] text-accent hover:bg-bg-subtle">
+            <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => void add()} className="flex min-h-9 w-full items-center gap-2 rounded-lg px-2 py-1.5 text-start text-[13px] max-md:min-h-[52px] max-md:rounded-xl max-md:text-base [overflow-wrap:anywhere] text-accent hover:bg-bg-subtle">
               <Plus className="size-3.5" /> <span>Create “<bdi dir="auto">{input.trim()}</bdi>”</span>
             </button>
           )}

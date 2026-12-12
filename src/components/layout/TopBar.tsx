@@ -1,3 +1,4 @@
+import { Picker } from "@/components/ui/Picker";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Activity, ChevronRight, CircleCheck, CircleExclamationPoint, FolderPlus, LoaderCircle, Monitor, Moon, PanelLeft, Plus, Search, Sun, Upload } from "lucide-react";
@@ -116,23 +117,13 @@ export function ThemeToggle() {
   const set = useSettings((s) => s.set);
   const Icon = THEME_ICON[theme];
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon" aria-label="Theme">
-          <Icon />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent className="w-40">
-        {(["light", "dark", "system"] as ThemeMode[]).map((m) => {
-          const I = THEME_ICON[m];
-          return (
-            <DropdownMenuItem key={m} onSelect={() => set("appearance.theme", m)} className={cn(theme === m && "text-accent [&_svg]:text-accent")}>
-              <I /> {m[0].toUpperCase() + m.slice(1)}
-            </DropdownMenuItem>
-          );
-        })}
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <Picker title="Theme" value={theme} onChange={(mode) => set("appearance.theme", mode)}
+      trigger={<Button variant="ghost" size="icon" aria-label="Theme"><Icon /></Button>}
+      options={[
+        { id: "light", label: "Light", icon: Sun },
+        { id: "dark", label: "Dark", icon: Moon },
+        { id: "system", label: "System", icon: Monitor },
+      ]} />
   );
 }
 
