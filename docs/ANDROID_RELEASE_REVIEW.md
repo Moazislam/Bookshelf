@@ -52,6 +52,13 @@ Target 0.6.0 working tree based on 1cf4728. The design review covers the shared 
 
 - Rechecked after the database and document dependency updates. Enhanced English OCR on a new scan made “woodpecker” searchable on page 1 after process restart. An EPUB displayed its mixed Arabic and English title, ampersand, author and chapter. At 320 dp the format badge overlapped the generated cover author, so the badge moved to the status row and the narrow resume card uses a compact horizontal layout.
 
+## Android startup and Home layout follow-up
+
+- Tested five force-stopped launches per build on the same API 37 x86_64 debug emulator with seven disposable documents. Timed from the Android activity launch request to the animation frame after the Home Continue button appeared in the DOM. Median time fell from 6.59 s on 79c4087 to 4.84 s after moving initial reads ahead of React mount, batching library data and removing hidden desktop UI on phones. The ranges were 6.17–11.77 s and 4.19–6.23 s. This measures interface readiness with WebView debugging attached. It excludes cover completion and is not a physical phone benchmark.
+- Checked that the activity chart bundle stayed unloaded on launch and rendered after scrolling. Home and Library float Add books over the scrolling content, 16 dp above the tabs. Both lists have 88 dp of end padding so the last item can scroll clear of the button. Test both directions, large text and the expanded and compact states when changing the Home layout.
+
+- Changing the system font size previously recreated the activity and could cause Back from a PDF to exit BookShelf. Verified on API 37 that switching between 100% and 140% text and changing display density kept the same WebView active. The Home heading resized from 35 to 49 CSS pixels, the open PDF resized to the new width and Back returned to Home.
+
 ## Security review on 12 December 2026
 
 - Reviewed the merged release manifest, mobile capabilities, update path and document rendering. The manifest disables backup and cleartext traffic. The launcher is exported. The update provider is private and limited to its cache directory. Mobile web content has no direct filesystem capability. EPUB scripting is disabled and Markdown output is sanitized.

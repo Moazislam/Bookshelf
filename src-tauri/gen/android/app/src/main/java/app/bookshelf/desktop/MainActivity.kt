@@ -12,6 +12,7 @@ import android.os.Bundle
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.webkit.WebSettings
 import android.webkit.WebView
 import android.widget.FrameLayout
 import androidx.activity.enableEdgeToEdge
@@ -22,6 +23,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import app.tauri.plugin.Channel
 import app.tauri.plugin.JSObject
+import kotlin.math.roundToInt
 
 private const val PENDING_FILES = "bookshelf.pendingFiles"
 
@@ -32,12 +34,13 @@ class MainActivity : TauriActivity() {
   private var events: Channel? = null
   private var barBackgrounds: SystemBarBackgrounds? = null
   private var systemBarAppearance: SystemBarAppearance? = null
+  private var webSettings: WebSettings? = null
   var volumeKeysEnabled = false
 
   override fun onWebViewCreate(webView: WebView) {
     super.onWebViewCreate(webView)
     // The PDF reader handles its own gestures. Never magnify the surrounding UI.
-    webView.settings.apply {
+    webSettings = webView.settings.apply {
       setSupportZoom(false)
       builtInZoomControls = false
       displayZoomControls = false
@@ -75,6 +78,8 @@ class MainActivity : TauriActivity() {
 
   override fun onConfigurationChanged(newConfig: Configuration) {
     super.onConfigurationChanged(newConfig)
+    // Handling fontScale in place keeps the reader open. Apply the new text size without page zoom.
+    webSettings?.textZoom = (newConfig.fontScale * 100).roundToInt()
     // enableEdgeToEdge may reapply the OS theme on configuration changes.
     window.decorView.post { systemBarAppearance?.let(::applyBarAppearance) }
   }

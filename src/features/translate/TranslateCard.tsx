@@ -1,3 +1,4 @@
+import { Picker } from "@/components/ui/Picker";
 import { useEffect, useMemo, useState } from "react";
 import { ArrowRight, Copy, Download, RotateCw } from "lucide-react";
 import { toast } from "sonner";
@@ -8,7 +9,7 @@ import { downloadLanguagePack, refreshLanguages, useLanguages } from "@/stores/l
 import { useSetting, useSettings } from "@/stores/settings";
 import { useReader } from "@/features/reading/store";
 import { currentReaderFocus, restoreReaderFocus } from "@/features/reading/cardFocus";
-import { Button, Popover, PopoverAnchor, PopoverContent, Progress, Select, Skeleton } from "@/components/ui";
+import { Button, Popover, PopoverAnchor, PopoverContent, Progress, Skeleton } from "@/components/ui";
 import { Sheet, usePhoneLayout } from "@/components/ui/Sheet";
 import { formatBytes } from "@/utils";
 import { pickFrom, pickTo } from "./detectLanguage";
@@ -190,9 +191,8 @@ function TranslatePanel({ request }: { request: TranslateRequest }) {
 
 function LanguageSelect({ label, value, onChange }: { label: string; value: Lang; onChange: (value: Lang) => void }) {
   return (
-    <Select aria-label={label} value={value} onChange={(event) => onChange(event.target.value as Lang)} className="min-w-0 flex-1 text-[13px]">
-      {LANGUAGES.map((language) => <option key={language.code} value={language.code}>{language.name}</option>)}
-    </Select>
+    <Picker title={label} value={value} onChange={onChange} className="flex-1 gap-1 px-2 text-[13px]"
+      options={LANGUAGES.map((language) => ({ id: language.code, label: language.name }))} />
   );
 }
 

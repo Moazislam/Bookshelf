@@ -1,5 +1,6 @@
+import { ask } from "@/components/ui/ConfirmDialog";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
-import { open, save, ask } from "@tauri-apps/plugin-dialog";
+import { open, save } from "@tauri-apps/plugin-dialog";
 import { Archive, BookOpen, Check, Database, FolderOpen, Keyboard, Library, Palette, RefreshCw, RotateCcw, Upload, Download, Wrench, CircleQuestionMark, Search } from "lucide-react";
 import { toast } from "sonner";
 import { reportAction } from "@/features/feedback/report";
@@ -7,7 +8,7 @@ import { api, errorMessage, isMobile, type LanguagePack } from "@/services/api";
 import { isAndroidApp } from "@/services/androidSystem";
 import { canSelfUpdateOnAndroid, checkForUpdates, getCurrentVersion, installUpdate, openReleasePage, restartToFinishUpdate, usesMobileUpdates } from "@/services/updates";
 import { useBreadcrumbs, useAsync, formatShortcut, matchesShortcut } from "@/hooks";
-import { useSettings, DEFAULT_SHORTCUTS, DARK_PALETTES, LIGHT_PALETTES, type Accent, type Settings } from "@/stores/settings";
+import { useSettings, DEFAULT_SHORTCUTS, DARK_PALETTES, LIGHT_PALETTES, type Accent } from "@/stores/settings";
 import { useUpdates } from "@/stores/updates";
 import { EyeComfortControls } from "@/components/layout/EyeComfort";
 import { refreshLibrary, useLibrary } from "@/stores/library";
@@ -17,10 +18,10 @@ import { downloadLanguagePack, refreshLanguages, useLanguages } from "@/stores/l
 import { LanguagePicker } from "@/features/ocr/OcrDialog";
 import { readingTextStyle, useGlobalTypography, useReadingPalette } from "@/features/reading/engines/common";
 import { READING_LINE_LENGTHS, READING_THEME_OPTIONS, READING_WIDTH_OPTIONS } from "@/features/reading/typography";
-import { Button, Input, Kbd, SegmentedControl, Select, Progress, Slider, Spinner, Switch } from "@/components/ui";
+import { Button, Input, Kbd, SegmentedControl, Progress, Slider, Spinner, Switch } from "@/components/ui";
 import { highlightsToMarkdown, notesToMarkdown } from "@/features/annotations/export";
 import { cn, formatBytes } from "@/utils";
-import { normalizeLayoutDirection } from "@/lib/layoutDirection";
+import { Picker } from "@/components/ui/Picker";
 import { rearmReaderTour, replayLibraryTour } from "@/features/tour/useTour";
 import { openWhatsNew } from "@/features/whatsNew/WhatsNew";
 import { openFeedback } from "@/features/feedback/store";
@@ -128,16 +129,9 @@ function Appearance() {
         <SegmentedControl value={v["appearance.theme"]} onChange={(x) => set("appearance.theme", x)} options={[{ value: "light", label: "Light" }, { value: "dark", label: "Dark" }, { value: "system", label: "System" }]} />
       </Row>
       <Row setting={S.direction}>
-        <Select
-          aria-label={S.direction.label}
-          value={v["appearance.direction"]}
-          onChange={(e) => set("appearance.direction", normalizeLayoutDirection(e.target.value))}
-          className="w-40 max-md:min-h-11"
-        >
-          <option value="auto">Auto</option>
-          <option value="ltr">Left to right</option>
-          <option value="rtl">Right to left</option>
-        </Select>
+        <Picker title={S.direction.label} className="w-40" value={v["appearance.direction"]}
+          onChange={(direction) => set("appearance.direction", direction)}
+          options={[{ id: "auto", label: "Auto" }, { id: "ltr", label: "Left to right" }, { id: "rtl", label: "Right to left" }]} />
       </Row>
       <SettingBlock setting={S.lightPalette}>
         <div className="mt-3 flex flex-wrap gap-4 max-md:gap-x-1.5">
@@ -179,17 +173,9 @@ function Appearance() {
         <SegmentedControl value={v["appearance.uiFont"]} onChange={(x) => set("appearance.uiFont", x)} options={[{ value: "inter", label: "Inter" }, { value: "system", label: "System" }]} />
       </Row>
       <Row setting={S.textSize}>
-        <Select
-          aria-label="Text size"
-          value={v["appearance.textSize"]}
-          onChange={(e) => set("appearance.textSize", e.target.value as Settings["appearance.textSize"])}
-          className="w-40 max-md:h-11 max-md:min-h-[44px]"
-        >
-          <option value="small">Small</option>
-          <option value="default">Default</option>
-          <option value="large">Large</option>
-          <option value="larger">Larger</option>
-        </Select>
+        <Picker title={S.textSize.label} className="w-40" value={v["appearance.textSize"]}
+          onChange={(size) => set("appearance.textSize", size)}
+          options={[{ id: "small", label: "Small" }, { id: "default", label: "Default" }, { id: "large", label: "Large" }, { id: "larger", label: "Larger" }]} />
       </Row>
       <Row setting={S.name}>
         <Input dir="auto" value={name} onChange={(e) => setName(e.target.value)} onBlur={() => set("profile.name", name.trim())} placeholder="Optional" className="w-52" />
@@ -226,11 +212,12 @@ function Reading() {
       )}
       <Group title="PDF">
         <Row setting={S.pdfZoom}>
-          <Select value={String(v["reading.pdfZoom"])} onChange={(e) => set("reading.pdfZoom", e.target.value === "fit-width" || e.target.value === "fit-page" ? e.target.value : Number(e.target.value))} className="w-40">
-            <option value="fit-width">Fit width</option>
-            <option value="fit-page">Fit page</option>
-            {[0.75, 1, 1.25, 1.5, 2].map((z) => <option key={z} value={z}>{z * 100}%</option>)}
-          </Select>
+          <Picker title={S.pdfZoom.label} className="w-40" value={v["reading.pdfZoom"]}
+            onChange={(zoom) => set("reading.pdfZoom", zoom)}
+            options={[
+              { id: "fit-width", label: "Fit width" }, { id: "fit-page", label: "Fit page" },
+              ...[0.75, 1, 1.25, 1.5, 2].map((z) => ({ id: z, label: `${z * 100}%` })),
+            ]} />
         </Row>
         <Row setting={S.pdfLayout}>
           <SegmentedControl value={v["reading.pdfLayout"]} onChange={(x) => set("reading.pdfLayout", x)} options={[{ value: "continuous", label: "Continuous" }, { value: "single", label: "Single page" }]} />
@@ -253,12 +240,12 @@ function Reading() {
           <SegmentedControl value={v["reading.theme"]} onChange={(x) => set("reading.theme", x)} options={READING_THEME_OPTIONS} className="flex-wrap" />
         </Row>
         <Row setting={S.readingFont}>
-          <Select value={v["reading.font"]} onChange={(e) => set("reading.font", e.target.value as Settings["reading.font"])} className="w-48">
-            <option value="literata">Literata</option>
-            <option value="serif">Source Serif</option>
-            <option value="sans">Inter</option>
-            <option value="publisher">Publisher default (EPUB)</option>
-          </Select>
+          <Picker title={S.readingFont.label} className="w-48" value={v["reading.font"]}
+            onChange={(font) => set("reading.font", font)}
+            options={[
+              { id: "literata", label: "Literata" }, { id: "serif", label: "Source Serif" },
+              { id: "sans", label: "Inter" }, { id: "publisher", label: "Publisher default (EPUB)" },
+            ]} />
         </Row>
         <Row setting={S.readingSize} description={`${v["reading.fontSize"]}%`}>
           <Slider value={v["reading.fontSize"]} min={70} max={200} step={5} onChange={(x) => set("reading.fontSize", x)} className="w-48" label="Font size" />
@@ -315,11 +302,9 @@ function OcrModelSettings() {
   return (
     <>
       <Row setting={S.ocrEngine}>
-        <Select aria-label="Text recognition engine" value={engine} onChange={(e) => set("ocr.engine", e.target.value as Settings["ocr.engine"])} className="w-40">
-          <option value="auto">Auto</option>
-          <option value="paddle">Enhanced</option>
-          <option value="tesseract">Standard</option>
-        </Select>
+        <Picker title="Text recognition engine" className="w-40" value={engine}
+          onChange={(choice) => set("ocr.engine", choice)}
+          options={[{ id: "auto", label: "Auto" }, { id: "paddle", label: "Enhanced" }, { id: "tesseract", label: "Standard" }]} />
       </Row>
       <SettingResult setting={S.ocrModels} description={installed.map((pack) => pack.id).join(" ")} className="border-b border-border py-4">
         <div className="text-[14px] font-medium">{S.ocrModels.label}</div>
@@ -352,7 +337,7 @@ function LanguagePackRow({ pack }: { pack: LanguagePack }) {
     }
   };
   const remove = async () => {
-    if (!(await ask(`Delete the ${pack.label} language pack? You can download it again later.`, { title: "Delete language pack", kind: "warning" }))) return;
+    if (!(await ask(`Delete the ${pack.label} language pack? You can download it again later.`, { title: "Delete language pack", danger: true, okLabel: "Delete" }))) return;
     setDeleting(true);
     try {
       await api.languageDelete(pack.id);
@@ -535,7 +520,7 @@ function Data() {
               run("restore", async () => {
                 const path = await open({ title: "Choose a BookShelf backup", filters: [{ name: "Zip archive", extensions: ["zip"] }] });
                 if (typeof path !== "string") return;
-                const ok = await ask("Restoring replaces all current library data with the backup. Continue?", { title: "Restore backup", kind: "warning", okLabel: "Restore" });
+                const ok = await ask("Restoring replaces all current library data with the backup. Continue?", { title: "Restore backup", danger: true, okLabel: "Restore" });
                 if (!ok) return;
                 await api.restoreBackup(path);
                 toast.success("Backup restored");
@@ -848,10 +833,7 @@ export function SettingsPage() {
       <div className="flex flex-col gap-4 md:flex-row md:gap-10">
         {!searching && (
           <nav aria-label="Settings sections" className="h-fit shrink-0 md:sticky md:top-7 md:w-48">
-            <Select className="min-h-12 text-base font-medium md:hidden" aria-label="Settings section" value={section}
-              onChange={(event) => setSection(event.target.value as typeof section)}>
-              {SECTIONS.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
-            </Select>
+            <Picker sectionNav title="Settings section" value={section} options={SECTIONS} onChange={setSection} />
             <ul className="-m-1 hidden p-1 md:block md:space-y-0.5">
               {SECTIONS.map((s) => (
                 <li key={s.id}>

@@ -1,172 +1,121 @@
 import { useState } from "react";
-import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { ChartColumn } from "lucide-react";
+import { Link } from "react-router-dom";
+import { ChartColumn, ChevronDown } from "lucide-react";
 import { api } from "@/services/api";
 import { useAsync, useBreadcrumbs } from "@/hooks";
-import { EmptyState, SegmentedControl, Skeleton } from "@/components/ui";
-import { formatDuration, FORMAT_LABEL, STATUS_LABEL } from "@/utils";
-import type { DocFormat, ReadingStatus } from "@/types";
+import { Button, EmptyState, SegmentedControl, Skeleton } from "@/components/ui";
+import { cn, formatDuration, FORMAT_LABEL, STATUS_LABEL } from "@/utils";
+import type { DocFormat, ReadingStatus, Stats } from "@/types";
 
-const tooltipStyle = { background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 8, fontSize: 12, color: "var(--fg)" };
-const axis = { fontSize: 11, fill: "var(--fg-subtle)" };
-const PALETTE = ["var(--accent)", "var(--fg-muted)", "var(--fg-subtle)", "var(--border-strong)", "var(--border)", "var(--bg-subtle)", "var(--fg-muted)", "var(--fg-subtle)"];
+const ranges = [
+  { value: "7", label: "7 days" }, { value: "30", label: "30 days" },
+  { value: "90", label: "90 days" }, { value: "365", label: "Year" },
+] as const;
 
-function Card({ title, children, className = "" }: { title: string; children: React.ReactNode; className?: string }) {
+function dateLabel(day: string) {
+  return new Date(day + "T12:00").toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
+
+function Activity({ days }: { days: Stats["activity"] }) {
+  const [selection, select] = useState<number>();
+  // Limit the chart to six or seven large touch targets, including the final partial interval.
+  const step = days.length === 7 ? 1 : Math.ceil(days.length / 6);
+  const groups = [];
+  for (let i = 0; i < days.length; i += step) {
+    const block = days.slice(i, i + step);
+    const first = dateLabel(block[0].date);
+    const last = dateLabel(block[block.length - 1].date);
+    groups.push({
+      label: first === last ? first : first + " – " + last,
+      seconds: block.reduce((n, d) => n + d.seconds, 0),
+      pages: block.reduce((n, d) => n + d.pages, 0),
+    });
+  }
+  const peak = Math.max(...groups.map((g) => g.seconds));
+  if (!peak) return <p className="py-6 text-sm text-muted">No reading time recorded in this period. Open a book to start tracking your time.</p>;
+  const index = selection ?? groups.findIndex((g) => g.seconds === peak);
+  const current = groups[index];
   return (
-    <div className={`rounded-xl border border-border bg-surface p-5 shadow-sm ${className}`}>
-      <h3 className="mb-4 text-[13px] font-semibold">{title}</h3>
-      {children}
+    <div className="mt-4">
+      <p className="mb-2 text-xs text-muted">Tap a bar for dates, time and pages.</p>
+      <div dir="ltr" role="group" aria-label="Reading time by date" className="flex h-28 items-end border-b border-border">
+        {groups.map((group, i) => (
+          <button key={group.label} type="button" aria-pressed={i === index}
+            aria-label={group.label + ", " + formatDuration(group.seconds)}
+            onClick={() => select(i)} className="flex h-full min-w-0 flex-1 items-end justify-center rounded-t-lg hover:bg-bg-subtle">
+            <span className={cn("w-2/3 max-w-12 rounded-t-md", i === index ? "bg-accent" : group.seconds ? "bg-accent/45" : "bg-border-strong")}
+              style={{ height: group.seconds ? Math.max(4, group.seconds / peak * 100) + "%" : "2px" }} />
+          </button>
+        ))}
+      </div>
+      <div dir="ltr" className="mt-1 flex justify-between text-xs text-muted"><span>{dateLabel(days[0].date)}</span><span>{dateLabel(days[days.length - 1].date)}</span></div>
+      <div aria-live="polite" className="mt-3 flex flex-wrap justify-between gap-1 rounded-xl bg-accent-soft p-3 text-sm">
+        <span>{selection === undefined && "Most time · "}<bdi>{current.label}</bdi></span>
+        <strong><bdi>{formatDuration(current.seconds)} · {current.pages} {current.pages === 1 ? "page" : "pages"}</bdi></strong>
+      </div>
     </div>
   );
 }
 
-function Metric({ label, value, hint }: { label: string; value: React.ReactNode; hint?: string }) {
+function Breakdown({ title, rows }: { title: string; rows: [string, string | number][] }) {
   return (
-    <div className="rounded-xl border border-border bg-surface p-4 shadow-sm">
-      <div className="text-[12px] text-muted">{label}</div>
-      <div className="mt-2 font-serif text-[26px] font-medium tabular-nums leading-none">{value}</div>
-      {hint && <div className="mt-1.5 text-[11px] text-subtle">{hint}</div>}
-    </div>
+    <details className="group rounded-2xl border border-border bg-surface px-4">
+      <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-2 text-sm font-semibold [&::-webkit-details-marker]:hidden">
+        {title}<ChevronDown className="size-4 shrink-0 text-muted group-open:rotate-180" />
+      </summary>
+      <dl className="pb-3 text-sm">
+        {rows.map(([key, value], i) => (
+          <div key={i} className="flex flex-wrap justify-between gap-2 border-t border-border py-2">
+            <dt className="min-w-0 text-muted [overflow-wrap:anywhere]"><bdi>{key}</bdi></dt>
+            <dd className="font-medium tabular-nums"><bdi>{value}</bdi></dd>
+          </div>
+        ))}
+      </dl>
+    </details>
   );
 }
 
 export function StatisticsPage() {
   useBreadcrumbs([{ label: "Statistics" }]);
-  const [days, setDays] = useState<"30" | "90" | "365">("30");
-  const { data, loading } = useAsync(() => api.getStats(Number(days)), [days]);
-
-  if (loading && !data) {
-    return (
-      <div className="px-4 md:px-8 py-7">
-        <Skeleton className="h-9 w-48" />
-        <div className="mt-6 grid grid-cols-2 gap-3 md:grid-cols-4">{Array.from({ length: 8 }).map((_, i) => <Skeleton key={i} className="h-24 rounded-xl" />)}</div>
-      </div>
-    );
-  }
-  if (!data) return null;
+  const [range, setRange] = useState<(typeof ranges)[number]["value"]>("7");
+  const { data, error, reload } = useAsync(() => api.getStats(365), []);
+  if (error) return <EmptyState icon={ChartColumn} title="Couldn’t load reading statistics" description={error} action={<Button onClick={reload}>Try again</Button>} />;
+  if (!data) return <div className="p-5"><Skeleton className="h-9 w-48" /><Skeleton className="mt-5 h-72 rounded-2xl" /></div>;
   const t = data.totals;
-  if (t.documents === 0) {
-    return <EmptyState icon={ChartColumn} title="No statistics yet" description="Import documents and start reading — your statistics are built from real activity only." className="h-full" />;
-  }
-
-  const activity = data.activity.map((d) => ({
-    ...d,
-    minutes: Math.round(d.seconds / 60),
-    label: new Date(d.date + "T00:00").toLocaleDateString(undefined, { day: "numeric", month: "short" }),
-  }));
-  const periodSeconds = data.activity.reduce((n, d) => n + d.seconds, 0);
-  const periodPages = data.activity.reduce((n, d) => n + d.pages, 0);
-  const activeDays = data.activity.filter((d) => d.seconds > 0).length;
-  const months = data.addedPerMonth.map((b) => ({ ...b, label: new Date(b.key + "-01T00:00").toLocaleDateString(undefined, { month: "short", year: "2-digit" }) }));
-
+  if (!t.documents && !t.sessions) return <EmptyState icon={ChartColumn} title="Your reading starts here" description="Add a book and start reading to see your time, pages and streak." action={<Link className="text-accent underline" to="/library">Go to My Library</Link>} className="h-full" />;
+  const days = data.activity.slice(-Number(range));
+  const sum = (field: "seconds" | "pages" | "completed" | "highlights" | "sessions") => days.reduce((total, day) => total + day[field], 0);
+  const active = days.filter((d) => d.seconds > 0).length;
+  const collections = data.byCollection.filter((b) => b.seconds > 0);
   return (
-    <div className="mx-auto max-w-[1240px] px-4 md:px-8 py-7">
-      <div className="flex items-end justify-between gap-3 max-md:flex-col max-md:items-start">
-        <div>
-          <h1 className="font-serif text-[24px] md:text-[28px] font-medium">Statistics</h1>
-          <p className="mt-1 text-[13px] text-muted">Library overview · All-time totals and current status</p>
+    <div className="mx-auto max-w-4xl px-4 py-5 md:px-8">
+      <h1 className="font-serif text-2xl font-medium">Reading statistics</h1>
+      <SegmentedControl className="my-4 flex w-full flex-wrap [&_button]:flex-1 [&_button]:px-2" value={range} onChange={setRange} options={[...ranges]} />
+      <section className="rounded-2xl border border-border bg-surface p-4 shadow-sm md:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-medium">Reading time</h2>
+          <span className="text-sm text-muted">Last {range} days</span>
         </div>
+        <p className="mt-2 font-serif text-4xl font-medium tabular-nums"><bdi>{formatDuration(sum("seconds"))}</bdi></p>
+        <p className="mt-1 text-sm text-muted">{active} active {active === 1 ? "day" : "days"} · {sum("sessions")} {sum("sessions") === 1 ? "session" : "sessions"}</p>
+        <Activity key={range} days={days} />
+        <dl className="mt-4 grid grid-cols-3 gap-2 [overflow-wrap:anywhere]">
+          {([["Pages read", "pages"], ["Finished", "completed"], ["Highlights", "highlights"]] as const).map(([label, field]) => (
+            <div key={field}><dt className="text-[13px] text-muted">{label}</dt><dd className="text-xl font-semibold">{sum(field).toLocaleString()}</dd></div>
+          ))}
+        </dl>
+        <p className="mt-3 text-xs text-muted">Pages include screens viewed for at least 4 seconds.</p>
+      </section>
+      <div className="my-5 flex flex-wrap items-center justify-between gap-2">
+        <h2 className="font-serif text-xl font-medium">All time</h2>
+        <span className="rounded-full bg-accent-soft px-3 py-1 text-sm">Current streak · {data.streakDays} {data.streakDays === 1 ? "day" : "days"}</span>
       </div>
-
-      <div className="mt-6 grid grid-cols-2 gap-3 md:grid-cols-4">
-        <Metric label="Documents" value={t.documents} hint={`${t.unread} unread`} />
-        <Metric label="Completed" value={t.completed} hint={t.documents ? `${Math.round((t.completed / t.documents) * 100)}% of library` : undefined} />
-        <Metric label="Currently reading" value={t.reading} />
-        <Metric label="Current streak" value={`${data.streakDays} ${data.streakDays === 1 ? "day" : "days"}`} />
-        <Metric label="Total reading time" value={formatDuration(t.readingSeconds)} hint={`${t.sessions} sessions`} />
-        <Metric label="Pages read" value={t.pagesRead.toLocaleString()} hint="Pages / screens viewed ≥ 4s" />
-        <Metric label="Highlights" value={t.highlights} />
-        <Metric label="Notes" value={t.notes} hint={`${t.bookmarks} bookmarks`} />
-      </div>
-
-      <div className="mt-4 grid gap-4 lg:grid-cols-3">
-        <Card title={`Reading activity · ${formatDuration(periodSeconds)} over ${activeDays} active day${activeDays === 1 ? "" : "s"} · ${periodPages} pages`} className="lg:col-span-2">
-          <div className="mb-4 flex flex-wrap [&_button]:max-md:min-h-11">
-            <SegmentedControl value={days} onChange={setDays} options={[{ value: "30", label: "30 days" }, { value: "90", label: "90 days" }, { value: "365", label: "Year" }]} />
-          </div>
-          <div className="h-[240px]">
-            <ResponsiveContainer dir="ltr" width="100%" height="100%">
-              <AreaChart data={activity} margin={{ left: -18, right: 4, top: 4 }}>
-                <defs>
-                  <linearGradient id="g" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="var(--accent)" stopOpacity={0.35} />
-                    <stop offset="100%" stopColor="var(--accent)" stopOpacity={0} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid vertical={false} stroke="var(--border)" strokeDasharray="3 3" />
-                <XAxis dataKey="label" tick={axis} axisLine={false} tickLine={false} minTickGap={24} />
-                <YAxis tick={axis} axisLine={false} tickLine={false} allowDecimals={false} />
-                <Tooltip contentStyle={tooltipStyle} formatter={(v, n) => [n === "minutes" ? `${v} min` : v, n === "minutes" ? "Reading" : "Pages"]} />
-                <Area type="monotone" dataKey="minutes" stroke="var(--accent)" strokeWidth={2} fill="url(#g)" />
-              </AreaChart>
-            </ResponsiveContainer>
-          </div>
-        </Card>
-        <Card title="Library by status">
-          <div className="space-y-2.5">
-            {(["unread", "reading", "completed", "on_hold", "abandoned"] as ReadingStatus[]).map((s) => {
-              const n = data.byStatus.find((b) => b.key === s)?.count ?? 0;
-              return (
-                <div key={s}>
-                  <div className="mb-1 flex justify-between text-[12px]"><span className="text-muted">{STATUS_LABEL[s]}</span><span className="tabular-nums">{n}</span></div>
-                  <div className="h-1.5 overflow-hidden rounded-full bg-border/70"><div className="h-full rounded-full bg-accent" style={{ width: `${t.documents ? (n / t.documents) * 100 : 0}%`, opacity: s === "completed" ? 1 : 0.75 }} /></div>
-                </div>
-              );
-            })}
-          </div>
-        </Card>
-        <Card title="Documents added per month">
-          <div className="h-[200px]">
-            <ResponsiveContainer dir="ltr" width="100%" height="100%">
-              <BarChart data={months} margin={{ left: -24, right: 4 }}>
-                <CartesianGrid vertical={false} stroke="var(--border)" strokeDasharray="3 3" />
-                <XAxis dataKey="label" tick={axis} axisLine={false} tickLine={false} />
-                <YAxis tick={axis} axisLine={false} tickLine={false} allowDecimals={false} />
-                <Tooltip contentStyle={tooltipStyle} cursor={{ fill: "var(--bg-subtle)" }} formatter={(v) => [v, "Added"]} />
-                <Bar dataKey="count" fill="var(--accent)" radius={[4, 4, 0, 0]} maxBarSize={30} />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        </Card>
-        <Card title="Library by format">
-          <div className="flex h-[200px] items-center gap-4">
-            {/* Percent radii follow the measured chart size, so a narrow card shrinks the donut instead of clipping it. */}
-            <ResponsiveContainer dir="ltr" width="55%" height="100%" minWidth={0}>
-              <PieChart margin={{ top: 4, right: 4, bottom: 4, left: 4 }}>
-                <Pie data={data.byFormat} dataKey="count" nameKey="key" innerRadius="62%" outerRadius="100%" paddingAngle={2} stroke="var(--surface)">
-                  {data.byFormat.map((_, i) => <Cell key={i} fill={PALETTE[i % PALETTE.length]} />)}
-                </Pie>
-                <Tooltip contentStyle={tooltipStyle} formatter={(v, n) => [v, FORMAT_LABEL[n as DocFormat] ?? n]} />
-              </PieChart>
-            </ResponsiveContainer>
-            <ul className="space-y-1.5 text-[12px]">
-              {data.byFormat.map((b, i) => (
-                <li key={b.key} className="flex items-center gap-2">
-                  <span className="size-2.5 rounded-sm" style={{ background: PALETTE[i % PALETTE.length] }} />
-                  <span className="text-muted">{FORMAT_LABEL[b.key as DocFormat] ?? b.key}</span>
-                  <span className="tabular-nums">{b.count}</span>
-                  {b.seconds > 0 && <span className="text-subtle">· {formatDuration(b.seconds)}</span>}
-                </li>
-              ))}
-            </ul>
-          </div>
-        </Card>
-        <Card title="Reading time by collection">
-          {data.byCollection.some((b) => b.seconds > 0) ? (
-            <div className="h-[200px]">
-              <ResponsiveContainer dir="ltr" width="100%" height="100%">
-                <BarChart data={data.byCollection.filter((b) => b.seconds > 0).map((b) => ({ ...b, minutes: Math.round(b.seconds / 60) }))} layout="vertical" margin={{ left: 8, right: 8 }}>
-                  <XAxis type="number" hide />
-                  <YAxis type="category" dataKey="key" tick={axis} axisLine={false} tickLine={false} width={96} />
-                  <Tooltip contentStyle={tooltipStyle} cursor={{ fill: "var(--bg-subtle)" }} formatter={(v) => [`${v} min`, "Reading"]} />
-                  <Bar dataKey="minutes" fill="var(--accent)" radius={[0, 4, 4, 0]} maxBarSize={18} />
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
-          ) : (
-            <p className="grid h-[200px] place-items-center text-center text-[13px] text-subtle">Read documents that belong to collections to see this breakdown.</p>
-          )}
-        </Card>
+      <div className="grid items-start gap-3 md:grid-cols-2">
+        <Breakdown title="Reading totals" rows={[["Reading time", formatDuration(t.readingSeconds)], ["Pages read", t.pagesRead], ["Sessions", t.sessions], ["Highlights", t.highlights], ["Notes", t.notes], ["Bookmarks", t.bookmarks]]} />
+        <Breakdown title={"Library · " + t.documents} rows={data.byStatus.map((b) => [STATUS_LABEL[b.key as ReadingStatus] ?? b.key, b.count])} />
+        <Breakdown title="Documents by format" rows={data.byFormat.map((b) => [FORMAT_LABEL[b.key as DocFormat] ?? b.key, b.count + " · " + formatDuration(b.seconds)])} />
+        {!!collections.length && <Breakdown title="Reading time by collection" rows={collections.map((b) => [b.key, formatDuration(b.seconds)])} />}
+        {!!data.addedPerMonth.length && <Breakdown title="Added in the last 12 months" rows={data.addedPerMonth.slice().reverse().map((b) => [new Date(b.key + "-01T12:00").toLocaleDateString(undefined, { month: "long", year: "numeric" }), b.count])} />}
       </div>
     </div>
   );

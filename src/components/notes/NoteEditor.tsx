@@ -8,7 +8,7 @@ import { Markdown } from "@tiptap/markdown";
 import { Bold, Code, Heading1, Heading2, Italic, Link2, List, ListChecks, ListOrdered, Quote, SquareCode } from "lucide-react";
 import { api, errorMessage } from "@/services/api";
 import { cn } from "@/utils";
-import { Tooltip } from "@/components/ui";
+import { Button, Dialog, DialogContent, DialogFooter, Input, Tooltip } from "@/components/ui";
 import type { Note } from "@/types";
 
 export type SaveState = "saved" | "saving" | "dirty" | "error";
@@ -31,6 +31,8 @@ function ToolbarButton({ label, active, onClick, children }: { label: string; ac
 }
 
 function Toolbar({ editor }: { editor: Editor }) {
+  const [linkOpen, setLinkOpen] = useState(false);
+  const [href, setHref] = useState("");
   const [, force] = useState(0);
   useEffect(() => {
     const f = () => force((x) => x + 1);
@@ -52,16 +54,35 @@ function Toolbar({ editor }: { editor: Editor }) {
         label="Link"
         active={editor.isActive("link")}
         onClick={() => {
-          const prev = editor.getAttributes("link").href as string | undefined;
-          const url = window.prompt("Link URL", prev ?? "https://");
-          if (url === null) return;
-          if (!url) c().unsetLink().run();
-          else c().extendMarkRange("link").setLink({ href: url }).run();
+          setHref(editor.getAttributes("link").href ?? "");
+          setLinkOpen(true);
         }}
       >
         <Link2 />
       </ToolbarButton>
       <span className="mx-1 h-4 w-px bg-border" />
+      <Dialog open={linkOpen} onOpenChange={setLinkOpen}>
+        <DialogContent title={editor.isActive("link") ? "Edit link" : "Add link"}
+          onCloseAutoFocus={(event) => { event.preventDefault(); editor.commands.focus(); }}>
+          <form onSubmit={(event) => {
+            event.preventDefault();
+            if (editor.chain().extendMarkRange("link").setLink({ href: href.trim() }).run()) setLinkOpen(false);
+          }}>
+            <label className="block text-sm">Link URL
+              <Input autoFocus type="url" required placeholder="https://example.com" className="mt-2" dir="ltr"
+                value={href} onChange={(event) => setHref(event.target.value)} />
+            </label>
+            <DialogFooter className="mt-4 flex-wrap">
+              {editor.isActive("link") && <Button type="button" variant="danger" onClick={() => {
+                editor.chain().extendMarkRange("link").unsetLink().run();
+                setLinkOpen(false);
+              }}>Remove link</Button>}
+              <Button type="button" onClick={() => setLinkOpen(false)}>Cancel</Button>
+              <Button type="submit" variant="primary" disabled={!href.trim()}>Save link</Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
       <ToolbarButton label="Bullet list" active={editor.isActive("bulletList")} onClick={() => c().toggleBulletList().run()}><List /></ToolbarButton>
       <ToolbarButton label="Numbered list" active={editor.isActive("orderedList")} onClick={() => c().toggleOrderedList().run()}><ListOrdered /></ToolbarButton>
       <ToolbarButton label="Checklist" active={editor.isActive("taskList")} onClick={() => c().toggleTaskList().run()}><ListChecks /></ToolbarButton>

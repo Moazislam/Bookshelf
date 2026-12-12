@@ -1,9 +1,10 @@
+import { ask } from "@/components/ui/ConfirmDialog";
+import { Picker } from "@/components/ui/Picker";
 import { useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ChevronRight, Ellipsis, Folder, FolderPlus, Layers, Pencil, Plus, Trash, Upload } from "lucide-react";
 import { toast } from "sonner";
-import { ask } from "@tauri-apps/plugin-dialog";
-import { Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, EmptyState, Switch } from "@/components/ui";
+import { Button, EmptyState, Switch, Tooltip } from "@/components/ui";
 import { CollectionDialog } from "@/components/library/CollectionDialog";
 import { DocumentCover } from "@/components/library/DocumentCover";
 import { LibraryView } from "@/components/library/LibraryView";
@@ -103,7 +104,7 @@ export function CollectionDetailPage() {
   const children = collections.filter((x) => x.parentId === c.id);
 
   const remove = async () => {
-    const ok = await ask(`Delete the collection “${c.name}”? Documents inside it stay in your library${children.length ? ", and sub-collections move up one level" : ""}.`, { title: "Delete collection", kind: "warning", okLabel: "Delete" });
+    const ok = await ask(`Delete the collection “${c.name}”? Documents inside it stay in your library${children.length ? ", and sub-collections move up one level" : ""}.`, { title: "Delete collection", danger: true, okLabel: "Delete" });
     if (!ok) return;
     try {
       await api.deleteCollection(c.id);
@@ -118,36 +119,41 @@ export function CollectionDetailPage() {
 
   return (
     <>
-      <div className="px-4 md:px-8 pb-2 pt-7">
-        <div className="flex items-start gap-4">
-          <div className="grid size-12 shrink-0 place-items-center rounded-xl" style={{ background: `color-mix(in srgb, ${swatch(c.color)} 18%, var(--surface))` }}>
+      <div className="@container px-4 pb-2 pt-4 md:px-8 md:pt-7">
+        <div className="flex items-start gap-2 md:gap-4">
+          <div className="hidden size-11 shrink-0 place-items-center rounded-xl @min-[18rem]:grid md:size-12" style={{ background: `color-mix(in srgb, ${swatch(c.color)} 18%, var(--surface))` }}>
             <Folder className="size-5" style={{ color: swatch(c.color) }} />
           </div>
           <div className="min-w-0 flex-1">
-            <h1 className="break-words font-serif text-[28px] font-medium leading-tight"><bdi dir="auto">{c.name}</bdi></h1>
-            {c.description && <p className="mt-1 max-w-2xl text-[13px] text-muted"><bdi dir="auto">{c.description}</bdi></p>}
+            <h1 className="flex min-h-11 items-center font-serif text-[22px] font-medium leading-tight [overflow-wrap:anywhere] md:min-h-0 md:text-[28px]"><bdi dir="auto">{c.name}</bdi></h1>
+            {c.description && <p className="mt-1 max-w-2xl text-[13px] text-muted [overflow-wrap:anywhere]"><bdi dir="auto">{c.description}</bdi></p>}
           </div>
-          {c.documentCount > 0 && <Button onClick={() => pickAndImportFiles(c.id)}>
-            <Upload /> Import here
-          </Button>}
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button size="icon" aria-label="Collection actions"><Ellipsis /></Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent className="w-52">
-              <DropdownMenuItem onSelect={() => setEdit(true)}><Pencil /> Edit collection…</DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => setSub(true)}><FolderPlus /> New sub-collection…</DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem danger onSelect={remove}><Trash /> Delete collection</DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+          {c.documentCount > 0 && (
+            <Tooltip content="Import here">
+              <Button aria-label="Import here" className="shrink-0 max-md:size-11 max-md:p-0" onClick={() => pickAndImportFiles(c.id)}>
+                <Upload /><span className="hidden md:inline">Import here</span>
+              </Button>
+            </Tooltip>
+          )}
+          <Picker title="Collection actions"
+            trigger={<Button size="icon" aria-label="Collection actions"><Ellipsis /></Button>}
+            options={[
+              { id: "edit", label: "Edit collection…", icon: Pencil },
+              { id: "sub", label: "New sub-collection…", icon: FolderPlus },
+              { id: "delete", label: "Delete collection", icon: Trash, danger: true },
+            ]}
+            onChange={(action) => {
+              if (action === "edit") setEdit(true);
+              if (action === "sub") setSub(true);
+              if (action === "delete") void remove();
+            }} />
         </div>
         {children.length > 0 && (
           <div className="mt-5 flex flex-wrap items-center gap-2">
             {children.map((k) => (
-              <Link key={k.id} to={`/collections/${k.id}`} className="inline-flex h-8 items-center gap-2 rounded-lg border border-border bg-surface px-3 text-[13px] shadow-sm hover:border-border-strong">
+              <Link key={k.id} to={`/collections/${k.id}`} className="inline-flex min-h-11 max-w-full items-center gap-2 rounded-lg md:min-h-8 border border-border bg-surface px-3 text-[13px] shadow-sm hover:border-border-strong">
                 <Folder className="size-3.5" style={{ color: swatch(k.color) }} />
-                <bdi dir="auto">{k.name}</bdi>
+                <bdi dir="auto" className="min-w-0 [overflow-wrap:anywhere]">{k.name}</bdi>
                 <span dir="ltr" className="text-[11px] text-subtle">{k.documentCount}</span>
                 <ChevronRight className="size-3.5 text-subtle rtl:-scale-x-100" />
               </Link>

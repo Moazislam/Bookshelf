@@ -1,7 +1,9 @@
 import { createContext, useContext, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
-import { BookOpen, Check, ChevronDown, CircleDot, Ellipsis, ExternalLink, FolderPlus, ImagePlus, Link, Pencil, ScanText, Star, Tag, Trash } from "lucide-react";
+import { BookOpen, ChevronDown, CircleDot, Ellipsis, ExternalLink, FolderPlus, ImagePlus, Link, Pencil, ScanText, Star, Tag, Trash } from "lucide-react";
 import {
+  ChoiceMark,
+  sheetChoiceRow,
   ContextMenu,
   ContextMenuCheckboxItem,
   ContextMenuContent,
@@ -26,7 +28,7 @@ import { useLibrary } from "@/stores/library";
 import { requestLibraryRemoval, useDocDialogs } from "./DocumentDialogs";
 import { changeCover, relinkDocument, revealDocument, setStatus, toggleCollection, toggleFavorite } from "@/features/documents/actions";
 import { api, isMobile } from "@/services/api";
-import { androidHaptic } from "@/services/androidSystem";
+import { androidHaptic, isAndroidApp } from "@/services/androidSystem";
 import { needsOcr, useOcr } from "@/services/ocr";
 import { refreshLibrary } from "@/stores/library";
 import { collectionOptions } from "./CollectionDialog";
@@ -34,7 +36,7 @@ import { cn, STATUSES, STATUS_LABEL, swatch } from "@/utils";
 import type { Document } from "@/types";
 
 const CloseSheet = createContext(() => {});
-const sheetRow = "flex min-h-12 w-full items-center gap-3 rounded-md px-3 text-start text-sm active:bg-bg-subtle [&>svg]:size-4 [&>svg]:shrink-0";
+const sheetRow = cn(sheetChoiceRow, "[&>svg]:size-5 [&>svg]:shrink-0");
 
 function SheetItem({ children, onSelect, disabled, danger, checked }: { children: ReactNode; onSelect?: (event: Event) => void; disabled?: boolean; danger?: boolean; checked?: boolean }) {
   const close = useContext(CloseSheet);
@@ -50,7 +52,7 @@ function SheetItem({ children, onSelect, disabled, danger, checked }: { children
       }}
     >
       {children}
-      {checked && <Check className="ms-auto text-accent" />}
+      {checked && <ChoiceMark />}
     </button>
   );
 }
@@ -65,7 +67,7 @@ const SheetSubContent = ({ children }: { children: ReactNode }) => <div classNam
 const SheetSeparator = () => <hr className="my-1 border-border" />;
 
 export function DocumentMenu({ doc, className, children }: { doc: Document; className: string; children: (trigger: ReactElement, sheetOpen: boolean) => ReactElement }) {
-  const phone = usePhoneLayout();
+  const phone = usePhoneLayout() || isAndroidApp();
   const [sheetOpen, setSheetOpen] = useState(false);
   const [contextOpen, setContextOpen] = useState(false);
   const touch = useRef(false);

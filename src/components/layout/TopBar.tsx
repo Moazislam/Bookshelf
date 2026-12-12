@@ -1,5 +1,7 @@
+import { NotesTabs } from "./NotesTabs";
+import { Picker } from "@/components/ui/Picker";
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { Activity, ChevronRight, CircleCheck, CircleExclamationPoint, FolderPlus, LoaderCircle, Monitor, Moon, PanelLeft, Plus, Search, Sun, Upload } from "lucide-react";
 import { useUI } from "@/stores/ui";
 import { useSettings, type ThemeMode } from "@/stores/settings";
@@ -116,33 +118,25 @@ export function ThemeToggle() {
   const set = useSettings((s) => s.set);
   const Icon = THEME_ICON[theme];
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon" aria-label="Theme">
-          <Icon />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent className="w-40">
-        {(["light", "dark", "system"] as ThemeMode[]).map((m) => {
-          const I = THEME_ICON[m];
-          return (
-            <DropdownMenuItem key={m} onSelect={() => set("appearance.theme", m)} className={cn(theme === m && "text-accent [&_svg]:text-accent")}>
-              <I /> {m[0].toUpperCase() + m.slice(1)}
-            </DropdownMenuItem>
-          );
-        })}
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <Picker title="Theme" value={theme} onChange={(mode) => set("appearance.theme", mode)}
+      trigger={<Button variant="ghost" size="icon" aria-label="Theme"><Icon /></Button>}
+      options={[
+        { id: "light", label: "Light", icon: Sun },
+        { id: "dark", label: "Dark", icon: Moon },
+        { id: "system", label: "System", icon: Monitor },
+      ]} />
   );
 }
 
 export function TopBar() {
+  const { pathname } = useLocation();
+  const fullSearch = pathname === "/" || /^\/library\/?$/.test(pathname);
   const phone = usePhoneLayout();
   const toggleSidebar = useUI((s) => s.toggleSidebar);
   const setSearchOpen = useUI((s) => s.setSearchOpen);
   const crumbs = useUI((s) => s.breadcrumbs);
   return (
-    <header {...dragRegion()} className="shrink-0 border-b border-border bg-bg/80 pt-safe-t backdrop-blur">
+    <header {...dragRegion()} className="shrink-0 border-b border-border bg-bg pt-safe-t md:bg-bg/80 md:backdrop-blur">
      <div className={cn("flex h-13 items-center gap-2 px-3", ownTitleBar() && "pe-0")}>
       {!phone && (
         <IconButton label="Toggle sidebar" shortcut="Ctrl+B" onClick={toggleSidebar}>
@@ -164,7 +158,12 @@ export function TopBar() {
         ))}
       </nav>
 
-      <button
+      {!fullSearch ? (
+        <>
+          {phone && pathname === "/notes" && <><h1 className="sr-only">Notes &amp; Highlights</h1><NotesTabs /></>}
+          <IconButton data-tour="search" label="Search library" className="ms-auto" onClick={() => setSearchOpen(true)}><Search /></IconButton>
+        </>
+      ) : <button
         data-tour="search"
         onClick={() => setSearchOpen(true)}
         className="mx-auto flex h-8.5 w-full min-w-0 md:max-w-[420px] flex-1 items-center md:flex-initial gap-2 rounded-md border border-border bg-surface px-3 text-[13px] text-subtle shadow-sm transition-colors hover:border-border-strong max-md:h-11 max-md:active:bg-bg-subtle max-md:motion-reduce:transition-none"
@@ -177,7 +176,7 @@ export function TopBar() {
             <Kbd>K</Kbd>
           </span>
         </span>
-      </button>
+      </button>}
 
       <div className="flex shrink-0 items-center gap-0.5 max-md:contents">
         {!phone && !isMobile() && <DropdownMenu>
@@ -203,10 +202,12 @@ export function TopBar() {
           </DropdownMenuContent>
         </DropdownMenu>}
         <TaskIndicator />
-        <span className="hidden md:contents">
-          <EyeComfortToggle />
-          <ThemeToggle />
-        </span>
+        {!phone && (
+          <>
+            <EyeComfortToggle />
+            <ThemeToggle />
+          </>
+        )}
       </div>
       <WindowControls className="ms-1" />
      </div>

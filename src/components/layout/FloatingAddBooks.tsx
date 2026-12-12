@@ -37,7 +37,7 @@ export function FloatingAddBooks() {
         width = window.innerWidth;
         height = window.innerHeight;
       }
-      const visible = viewport?.scale === 1 ? viewport.height : window.innerHeight;
+      const visible = viewport && Math.abs(viewport.scale - 1) <= 0.01 ? viewport.height : window.innerHeight;
       setKeyboard(Math.max(height, window.innerHeight) - visible > 80);
     };
     update();

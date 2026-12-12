@@ -11,7 +11,9 @@ import { BackPriority, useBackHandler } from "@/hooks/useBackHandler";
 import { useSettings } from "@/stores/settings";
 import { cn } from "@/utils";
 import { overlayMotion, surfaceMotion } from "./motion";
+import { isAndroidApp } from "@/services/androidSystem";
 import { Sheet, usePhoneLayout } from "./Sheet";
+import { useOverlayBounds } from "./useOverlayBounds";
 
 // Button ------------------------------------------------------------------------
 
@@ -60,16 +62,6 @@ export const Textarea = React.forwardRef<HTMLTextAreaElement, React.TextareaHTML
   ({ className, ...props }, ref) => <textarea ref={ref} className={cn(fieldBase, "py-2 min-h-20 resize-y leading-relaxed", className)} {...props} />,
 );
 Textarea.displayName = "Textarea";
-
-export function Select({ className, children, ...props }: React.SelectHTMLAttributes<HTMLSelectElement>) {
-  return (
-    <select className={cn(fieldBase, "h-8.5 pe-8 appearance-none bg-[length:14px] bg-[right_10px_center] bg-no-repeat rtl:bg-[left_10px_center]", className)}
-      style={{ backgroundImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23888' stroke-width='2'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E")` }}
-      {...props}>
-      {children}
-    </select>
-  );
-}
 
 export function Label({ className, ...props }: React.LabelHTMLAttributes<HTMLLabelElement>) {
   return <label className={cn("text-[12px] font-medium text-muted", className)} {...props} />;
@@ -213,43 +205,34 @@ export function SegmentedControl<T extends string>({ value, onChange, options, c
 
 // Dialog ------------------------------------------------------------------------
 
-export const Dialog = DialogPrimitive.Root;
+type DialogState = { open: boolean; onOpenChange: (next: boolean) => void };
+const MobileDialog = React.createContext<DialogState | null>(null);
+
+export function Dialog({ children, ...state }: DialogState & { children: React.ReactNode }) {
+  const phone = usePhoneLayout();
+  if (phone || isAndroidApp()) return <MobileDialog.Provider value={state}>{children}</MobileDialog.Provider>;
+  return <DialogPrimitive.Root {...state}>{children}</DialogPrimitive.Root>;
+}
 export const DialogTrigger = DialogPrimitive.Trigger;
 export const DialogClose = DialogPrimitive.Close;
 
-// A WebView can resize only its visual viewport when the keyboard opens.
-function useDialogBounds() {
-  const [bounds, setBounds] = React.useState<React.CSSProperties>();
-  React.useLayoutEffect(() => {
-    const viewport = window.visualViewport;
-    if (!viewport) return;
-    const update = () => {
-      if (viewport.scale !== 1 || viewport.height >= window.innerHeight - 1) {
-        setBounds(undefined);
-        return;
-      }
-      setBounds({ top: viewport.offsetTop + viewport.height / 2, maxHeight: Math.max(0, viewport.height - 24) });
-    };
-    update();
-    viewport.addEventListener("resize", update);
-    viewport.addEventListener("scroll", update);
-    return () => {
-      viewport.removeEventListener("resize", update);
-      viewport.removeEventListener("scroll", update);
-    };
-  }, []);
-  return bounds;
-}
-
 export function DialogContent({ className, children, title, description, wide, footer, style, ...props }: React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & { title: string; description?: string; wide?: boolean; footer?: React.ReactNode }) {
-  const bounds = useDialogBounds();
+  const mobile = React.useContext(MobileDialog);
+  const bounds = useOverlayBounds("dialog", !mobile);
+  if (mobile) return (
+    <Sheet {...mobile} title={title} description={description} footer={footer}
+      className={cn("mx-auto", wide ? "max-w-2xl" : "max-w-xl", className)} bodyClassName="pt-2"
+      onInteractOutside={props.onInteractOutside} onEscapeKeyDown={props.onEscapeKeyDown} onCloseAutoFocus={props.onCloseAutoFocus}>
+      {children}
+    </Sheet>
+  );
   return (
     <DialogPrimitive.Portal>
-      <DialogPrimitive.Overlay className={cn("fixed inset-0 z-50 bg-black/30 backdrop-blur-[1px]", overlayMotion)} />
+      <DialogPrimitive.Overlay className={cn("fixed inset-0 z-50 bg-black/35", overlayMotion)} />
       <DialogPrimitive.Content
         style={{ ...style, ...bounds }}
         className={cn(
-          "fixed left-1/2 top-1/2 z-50 flex max-h-[85dvh] max-md:max-h-[calc(100dvh-2rem)] max-md:w-[calc(100vw-24px)] w-[calc(100vw-48px)] -translate-x-1/2 -translate-y-1/2 flex-col rounded-xl border border-border bg-surface shadow-lg focus:outline-none",
+          "fixed left-1/2 top-1/2 z-50 flex max-h-[85dvh] max-md:max-h-[calc(100dvh-2rem)] max-md:w-[calc(100vw-24px)] w-[calc(100vw-48px)] -translate-x-1/2 -translate-y-1/2 flex-col rounded-2xl border border-border bg-surface shadow-lg focus:outline-none",
           surfaceMotion,
           wide ? "max-w-2xl" : "max-w-md",
           className,
@@ -258,7 +241,7 @@ export function DialogContent({ className, children, title, description, wide, f
       >
         <div className="flex items-start justify-between gap-4 px-5 pt-5 max-md:pt-3 [@media(max-height:420px)]:pt-1">
           <div>
-            <DialogPrimitive.Title className="font-serif text-[17px] font-medium">{title}</DialogPrimitive.Title>
+            <DialogPrimitive.Title className="font-serif text-lg font-medium">{title}</DialogPrimitive.Title>
             {description ? (
               <DialogPrimitive.Description className="mt-1 text-[13px] text-muted [@media(max-height:420px)]:sr-only">{description}</DialogPrimitive.Description>
             ) : (
@@ -284,15 +267,26 @@ export function DialogFooter({ children, className }: { children: React.ReactNod
 
 // Menus -------------------------------------------------------------------------
 
+export const sheetChoiceRow =
+  "flex min-h-[52px] w-full items-center gap-3 rounded-xl px-3 py-3 text-start text-base [overflow-wrap:anywhere] focus-visible:outline-offset-[-2px] active:bg-bg-subtle aria-pressed:bg-accent-soft aria-pressed:font-semibold";
+
+export function ChoiceMark() {
+  return (
+    <span aria-hidden className="ms-auto grid size-5 shrink-0 place-items-center rounded-full bg-accent text-accent-fg">
+      <Check className="size-3.5! text-accent-fg!" strokeWidth={3} />
+    </span>
+  );
+}
+
 const menuContent = cn(
-  "z-50 min-w-[180px] overflow-y-auto overscroll-contain rounded-lg border border-border bg-surface p-1 text-[13px] shadow-lg",
+  "z-50 min-w-[180px] overflow-y-auto overscroll-contain rounded-xl border border-border bg-surface p-1.5 text-[13px] shadow-lg",
   // Short windows (landscape phones, split screen, open keyboard): never taller than the room Radix found.
   "max-h-[min(var(--radix-dropdown-menu-content-available-height,100dvh),var(--radix-context-menu-content-available-height,100dvh))]",
   "origin-[var(--radix-dropdown-menu-content-transform-origin,var(--radix-context-menu-content-transform-origin,center))]",
   surfaceMotion,
 );
 const menuItem =
-  "relative flex h-8 cursor-default select-none items-center gap-2.5 rounded-md px-2 text-fg outline-none data-[highlighted]:bg-bg-subtle data-[disabled]:opacity-40 [&_svg]:size-4 [&_svg]:text-muted max-md:min-h-11 max-md:active:bg-bg-subtle";
+  "relative flex min-h-9 cursor-default select-none items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-fg [overflow-wrap:anywhere] outline-none data-[highlighted]:bg-bg-subtle data-[state=checked]:bg-accent-soft data-[state=checked]:font-semibold data-[state=checked]:data-[highlighted]:ring-1 data-[state=checked]:data-[highlighted]:ring-inset data-[state=checked]:data-[highlighted]:ring-accent/60 data-[disabled]:opacity-40 [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-muted max-md:min-h-12 max-md:active:bg-bg-subtle";
 
 export function DropdownMenu(props: React.ComponentProps<typeof DropdownPrimitive.Root>) {
   const direction = useSettings((s) => s.direction);
@@ -313,10 +307,10 @@ export function DropdownMenuItem({ className, danger, ...props }: React.Componen
 }
 export function DropdownMenuCheckboxItem({ className, children, ...props }: React.ComponentPropsWithoutRef<typeof DropdownPrimitive.CheckboxItem>) {
   return (
-    <DropdownPrimitive.CheckboxItem className={cn(menuItem, "pe-7", className)} {...props}>
+    <DropdownPrimitive.CheckboxItem className={cn(menuItem, "pe-9", className)} {...props}>
       {children}
       <DropdownPrimitive.ItemIndicator className="absolute end-2">
-        <Check className="size-3.5! text-accent!" />
+        <ChoiceMark />
       </DropdownPrimitive.ItemIndicator>
     </DropdownPrimitive.CheckboxItem>
   );
@@ -380,10 +374,10 @@ export function ContextMenuSubContent({ className, ...props }: React.ComponentPr
 }
 export function ContextMenuCheckboxItem({ className, children, ...props }: React.ComponentPropsWithoutRef<typeof ContextPrimitive.CheckboxItem>) {
   return (
-    <ContextPrimitive.CheckboxItem className={cn(menuItem, "pe-7", className)} {...props}>
+    <ContextPrimitive.CheckboxItem className={cn(menuItem, "pe-9", className)} {...props}>
       {children}
       <ContextPrimitive.ItemIndicator className="absolute end-2">
-        <Check className="size-3.5! text-accent!" />
+        <ChoiceMark />
       </ContextPrimitive.ItemIndicator>
     </ContextPrimitive.CheckboxItem>
   );
@@ -406,7 +400,7 @@ export function PopoverContent({ className, align = "center", side, sideOffset =
   const direction = useSettings((s) => s.direction);
   return (
     <PopoverPrimitive.Portal container={container ?? undefined}>
-      <PopoverPrimitive.Content dir={direction} align={align} side={mirrorSide(side, direction === "rtl")} sideOffset={sideOffset} className={cn("z-50 max-h-(--radix-popover-content-available-height) origin-(--radix-popover-content-transform-origin) overflow-y-auto overscroll-contain rounded-lg border border-border bg-surface p-3 shadow-lg focus:outline-none", surfaceMotion, className)} {...props} />
+      <PopoverPrimitive.Content dir={direction} align={align} side={mirrorSide(side, direction === "rtl")} sideOffset={sideOffset} className={cn("z-50 max-h-(--radix-popover-content-available-height) origin-(--radix-popover-content-transform-origin) overflow-y-auto overscroll-contain rounded-xl border border-border bg-surface p-3 shadow-lg focus:outline-none", surfaceMotion, className)} {...props} />
     </PopoverPrimitive.Portal>
   );
 }

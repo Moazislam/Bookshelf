@@ -124,6 +124,7 @@ export const fileUrl = {
 
 export const api = {
   // documents
+  loadLibrary: () => call<{ documents: Document[]; collections: Collection[]; tags: Tag[] }>("load_library"),
   listDocuments: () => call<Document[]>("list_documents"),
   getDocument: (id: string) => call<Document>("get_document", { id }),
   importPaths: (paths: string[], collectionId?: string | null) =>

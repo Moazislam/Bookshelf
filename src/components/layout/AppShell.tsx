@@ -82,9 +82,7 @@ export function AppShell() {
   return (
     <div className={returnedBook && !returnedBook.native ? "reader-route-fade flex h-full" : "flex h-full"}>
       {/* Desktop and tablets: the usual sidebar. Phones: bottom tabs plus a slide-in drawer. */}
-      <div className="hidden h-full md:flex">
-        <Sidebar />
-      </div>
+      {!phone && <Sidebar />}
       {/* Modal so focus stays inside and returns to "More"; Radix keeps it mounted for the exit animation. */}
       <Dialog.Root open={phone && navOpen} onOpenChange={setNavOpen}>
         <Dialog.Portal>

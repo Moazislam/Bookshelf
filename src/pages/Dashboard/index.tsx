@@ -1,7 +1,8 @@
-import { lazy, Suspense, useMemo } from "react";
+import { Picker } from "@/components/ui/Picker";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowRight, BookOpen, Flame, Folder, Settings2, Upload } from "lucide-react";
-import { Button, DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuLabel, DropdownMenuTrigger, EmptyState, Progress, Skeleton } from "@/components/ui";
+import { Button, EmptyState, Progress, Skeleton } from "@/components/ui";
 import { BookTransitionCover, useOpenBook } from "@/components/library/DocumentCover";
 import { useAsync, useBreadcrumbs } from "@/hooks";
 import { useLibrary } from "@/stores/library";
@@ -15,9 +16,28 @@ import { dashboardGreeting, estimateReadingTimeLeft, summarizeWeeks } from "./da
 
 const ActivityChart = lazy(() => import("./ActivityChart"));
 
+/** Keep the chart bundle and layout work off the startup path on short screens. */
+function ReadingActivity({ days }: { days: { date: string; seconds: number }[] }) {
+  const container = useRef<HTMLDivElement>(null);
+  const [visible, setVisible] = useState(() => typeof IntersectionObserver === "undefined");
+  useEffect(() => {
+    if (visible || !container.current) return;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) setVisible(true);
+    }, { root: document.getElementById("main-scroll"), rootMargin: "200px 0px" });
+    observer.observe(container.current);
+    return () => observer.disconnect();
+  }, [visible]);
+  return (
+    <div ref={container} className="h-full">
+      {visible && <Suspense fallback={<Skeleton className="h-full" />}><ActivityChart days={days} /></Suspense>}
+    </div>
+  );
+}
+
 function Section({ title, to, children, action }: { title: string; to?: string; children: React.ReactNode; action?: React.ReactNode }) {
   return (
-    <section className="animate-slide-up motion-reduce:animate-none">
+    <section className="md:motion-safe:animate-slide-up">
       <div className="mb-3 flex items-center justify-between gap-2">
         <h2 className="font-serif text-[19px] font-medium">{title}</h2>
         {action ?? (to && (
@@ -94,10 +114,10 @@ function ContinueRow({ doc, unread = false }: { doc: Document; unread?: boolean 
 function StatTile({ label, value, change }: { label: string; value: number; change: number }) {
   const delta = new Intl.NumberFormat(undefined, { signDisplay: "exceptZero" }).format(change);
   return (
-    <div className="rounded-2xl border border-border bg-surface p-3 shadow-sm sm:p-4">
+    <div className="rounded-2xl border border-border bg-surface p-3 shadow-sm sm:p-4 max-sm:flex max-sm:flex-wrap max-sm:items-center max-sm:gap-2 max-sm:[&>div]:mt-0 max-sm:[&>div:nth-child(2)]:ms-auto max-sm:[&>div:nth-child(2)]:text-xl">
       <div className="text-[12px] text-muted">{label}</div>
       <div className="mt-2 font-serif text-[26px] font-medium tabular-nums leading-none"><bdi dir="ltr">{value.toLocaleString()}</bdi></div>
-      {change !== 0 && <div className="mt-2 text-[12px] tabular-nums text-muted"><bdi dir="ltr">{delta} vs last week</bdi></div>}
+      {change !== 0 && <div className="mt-2 text-[12px] tabular-nums text-muted"><bdi dir="ltr">{delta} vs full last week</bdi></div>}
     </div>
   );
 }
@@ -165,27 +185,16 @@ export function DashboardPage() {
           </p>
         </div>
         <div className="flex gap-2">
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button size="icon" aria-label="Customize dashboard"><Settings2 /></Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent className="w-52">
-              <DropdownMenuLabel>Show sections</DropdownMenuLabel>
-              {(
-                [
-                  ["continue", "Continue reading"],
-                  ["stats", "Quick statistics"],
-                  ["recent", "Recently added"],
-                  ["collections", "Collections"],
-                  ["activity", "Reading activity"],
-                ] as const
-              ).map(([k, label]) => (
-                <DropdownMenuCheckboxItem key={k} checked={sections[k]} onSelect={(e) => { e.preventDefault(); setSetting("dashboard.sections", { ...sections, [k]: !sections[k] }); }}>
-                  {label}
-                </DropdownMenuCheckboxItem>
-              ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <Picker title="Show sections"
+            trigger={<Button size="icon" aria-label="Customize dashboard"><Settings2 /></Button>}
+            options={[
+              { id: "continue", label: "Continue reading", checked: sections.continue },
+              { id: "stats", label: "Quick statistics", checked: sections.stats },
+              { id: "recent", label: "Recently added", checked: sections.recent },
+              { id: "collections", label: "Collections", checked: sections.collections },
+              { id: "activity", label: "Reading activity", checked: sections.activity },
+            ]}
+            onChange={(key) => setSetting("dashboard.sections", { ...sections, [key]: !sections[key] })} />
           {!isMobile() && <Button variant="primary" className="hidden md:inline-flex" onClick={() => pickAndImportFiles()}>
             <Upload /> Add books
           </Button>}
@@ -212,7 +221,7 @@ export function DashboardPage() {
       {sections.stats && (
         <Section title="This week" to="/stats">
           {week ? (
-            <div className="grid grid-cols-3 gap-2 sm:gap-3">
+            <div className="grid grid-cols-3 gap-2 sm:gap-3 max-sm:grid-cols-1">
               <StatTile label="Pages read" value={week.thisWeek.pages} change={week.change.pages} />
               <StatTile label="Completed" value={week.thisWeek.completed} change={week.change.completed} />
               <StatTile label="Highlights" value={week.thisWeek.highlights} change={week.change.highlights} />
@@ -220,7 +229,7 @@ export function DashboardPage() {
           ) : stats.error ? (
             <p className="text-[13px] text-muted">Reading statistics are unavailable.</p>
           ) : (
-            <div className="grid grid-cols-3 gap-2 sm:gap-3">{Array.from({ length: 3 }).map((_, i) => <Skeleton key={i} className="h-[104px] rounded-xl" />)}</div>
+            <div className="grid grid-cols-3 gap-2 sm:gap-3 max-sm:grid-cols-1">{Array.from({ length: 3 }).map((_, i) => <Skeleton key={i} className="h-[104px] rounded-xl" />)}</div>
           )}
         </Section>
       )}
@@ -275,7 +284,7 @@ export function DashboardPage() {
             <div className="h-[200px] rounded-xl border border-border bg-surface p-4 shadow-sm">
               {stats.data ? (
                 stats.data.activity.some((d) => d.seconds > 0) ? (
-                  <Suspense fallback={<Skeleton className="h-full" />}><ActivityChart days={stats.data.activity} /></Suspense>
+                  <ReadingActivity days={stats.data.activity} />
                 ) : (
                   <div className="grid h-full place-items-center text-center text-[13px] text-muted">
                     <div>

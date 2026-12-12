@@ -1,12 +1,14 @@
+import { NotesTabs } from "@/components/layout/NotesTabs";
+import { Picker } from "@/components/ui/Picker";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { save } from "@tauri-apps/plugin-dialog";
-import { BookOpen, ChevronLeft, Download, MessageSquare, FileText, Highlighter, Pin, PinOff, Plus, Search, StickyNote, Trash } from "lucide-react";
+import { BookOpen, ListFilter, ChevronLeft, Download, MessageSquare, FileText, Highlighter, Pin, PinOff, Plus, Search, StickyNote, Trash } from "lucide-react";
 import { toast } from "sonner";
 import { api, errorMessage } from "@/services/api";
 import { useBreadcrumbs, useAsync } from "@/hooks";
 import { useLibrary } from "@/stores/library";
-import { Button, EmptyState, Input, SegmentedControl, Select, Skeleton, Tooltip } from "@/components/ui";
+import { Button, EmptyState, Input, ResponsivePopover, Skeleton, Tooltip } from "@/components/ui";
 import { NoteEditor } from "@/components/notes/NoteEditor";
 import { TagPicker } from "@/components/library/TagPicker";
 import { HIGHLIGHT_COLORS, isCustomColor, swatchOf } from "@/features/reading/store";
@@ -102,10 +104,8 @@ function NotesWorkspace() {
             <Tooltip content="New note"><Button variant="primary" size="icon" className="size-8" onClick={create} aria-label="New note"><Plus /></Button></Tooltip>
           </div>
           <div className="flex gap-2">
-            <Select value={tagFilter} onChange={(e) => setTagFilter(e.target.value)} className="h-7 flex-1 text-[12px]">
-              <option value="">All tags</option>
-              {tags.filter((t) => t.noteCount > 0).map((t) => <option dir="auto" key={t.id} value={t.id}>{t.name}</option>)}
-            </Select>
+            <Picker title="Filter by tag" value={tagFilter} onChange={setTagFilter} className="flex-1 md:h-7 md:text-[12px]"
+              options={[{ id: "", label: "All tags" }, ...tags.filter((t) => t.noteCount > 0).map((t) => ({ id: t.id, label: t.name }))]} />
             <Tooltip content="Export notes to Markdown">
               <Button size="icon-sm" className="size-7" aria-label="Export notes" disabled={!filtered.length} onClick={() => exportMarkdown("notes.md", notesToMarkdown(filtered, tags))}><Download /></Button>
             </Tooltip>
@@ -146,15 +146,10 @@ function NotesWorkspace() {
             <div className="mb-4 flex flex-wrap items-center gap-2 text-[12px] text-muted">
               <span>Created {formatDate(selected.createdAt)}</span>
               <span>·</span>
-              <Select
-                value={selected.documentId ?? ""}
-                onChange={async (e) => replace(await api.updateNote(selected.id, { documentId: e.target.value || null }))}
-                className="h-7 w-auto max-w-72 text-[12px] max-md:max-w-full"
-                aria-label="Linked document"
-              >
-                <option value="">Not linked to a document</option>
-                {documents.map((d) => <option dir="auto" key={d.id} value={d.id}>{d.title}</option>)}
-              </Select>
+              <Picker title="Linked document" value={selected.documentId ?? ""}
+                onChange={async (id) => replace(await api.updateNote(selected.id, { documentId: id || null }))}
+                className="w-auto md:h-7 md:max-w-72 md:text-[12px]"
+                options={[{ id: "", label: "Not linked to a document" }, ...documents.map((d) => ({ id: d.id, label: d.title }))]} />
               {selected.documentId && (
                 <Link to={`/read/${selected.documentId}${selected.highlightId ? `?hl=${selected.highlightId}` : ""}`} className="flex items-center gap-1 text-accent hover:underline">
                   <BookOpen className="size-3.5" /> Open
@@ -213,15 +208,22 @@ function HighlightsWorkspace() {
   const [q, setQ] = useState("");
   const [color, setColor] = useState<HighlightColor | "">("");
   const [docId, setDocId] = useState("");
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const filterCount = Number(!!color) + Number(!!docId);
+  const reset = () => { setColor(""); setDocId(""); };
 
   const filtered = useMemo(() => {
     const ql = q.trim().toLowerCase();
-    return (data ?? []).filter((h) => (!color || h.color === color) && (!docId || h.documentId === docId) && (!ql || `${h.text} ${h.comment ?? ""}`.toLowerCase().includes(ql)));
+    return (data ?? []).filter((h) => (!color || h.color === color) && (!docId || h.documentId === docId) && (!ql || h.documentTitle?.toLowerCase().includes(ql) || `${h.text} ${h.comment ?? ""}`.toLowerCase().includes(ql)));
   }, [data, q, color, docId]);
 
   const grouped = useMemo(() => {
     const m = new Map<string, Highlight[]>();
-    for (const h of filtered) m.set(h.documentId, [...(m.get(h.documentId) ?? []), h]);
+    for (const h of filtered) {
+      const items = m.get(h.documentId);
+      if (items) items.push(h);
+      else m.set(h.documentId, [h]);
+    }
     return [...m.entries()];
   }, [filtered]);
 
@@ -232,30 +234,46 @@ function HighlightsWorkspace() {
 
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
-      <div className="sticky top-0 z-10 flex flex-wrap items-center gap-2 border-b border-border/60 bg-bg/90 px-4 md:px-8 py-3 backdrop-blur">
-        <div className="relative w-full md:w-64">
-          <Search className="pointer-events-none absolute start-2.5 top-1/2 size-3.5 -translate-y-1/2 text-subtle" />
-          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search highlights…" className="h-8 ps-8" />
+      <div className="sticky top-0 z-10 bg-bg px-4 py-2 md:px-8">
+        <div className="mx-auto flex max-w-4xl items-center gap-2">
+          <div className="relative min-w-0 flex-1">
+            <Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-subtle" />
+            <Input type="search" aria-label="Search highlights, comments and titles" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search" className="h-11 rounded-xl ps-9" />
+          </div>
+          <ResponsivePopover title="Filter highlights" open={filtersOpen} onOpenChange={setFiltersOpen} className="w-80 p-4" trigger={
+            <Button size="icon" className={cn("relative size-11 rounded-xl", filterCount > 0 && "bg-accent-soft text-accent")} aria-label={filterCount ? "Filters applied, " + filterCount : "Filter highlights"}>
+              <ListFilter />
+              {!!filterCount && <span className="absolute -end-1 -top-1 grid size-4 rounded-full bg-accent text-[11px] text-accent-fg">{filterCount}</span>}
+            </Button>
+          }>
+            <div className="space-y-4 pt-2">
+              <Picker title="Filter by document" value={docId} onChange={setDocId} className="w-full"
+                options={[{ id: "", label: "All documents" }, ...docsWithHighlights.map((d) => ({ id: d.id, label: d.title }))]} />
+              <div role="group" aria-label="Highlight colour" className="flex flex-wrap items-center">
+                <button type="button" onClick={() => setColor("")} aria-pressed={!color} className="size-11 rounded-xl text-sm aria-pressed:bg-accent-soft aria-pressed:text-accent">All</button>
+                {[...HIGHLIGHT_COLORS, ...new Set((data ?? []).map((h) => h.color).filter(isCustomColor))].map((c) => (
+                  <button type="button" key={c} onClick={() => setColor(c)} aria-label={c} aria-pressed={color === c} className="grid size-11 place-items-center rounded-xl aria-pressed:bg-accent-soft">
+                    <span className={cn("size-6 rounded-full border border-fg/20", color === c && "ring-2 ring-accent ring-offset-2 ring-offset-surface")} style={{ background: swatchOf(c) }} />
+                  </button>
+                ))}
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Button variant="ghost" disabled={!filterCount} onClick={reset}>Reset</Button>
+                <Button variant="primary" onClick={() => setFiltersOpen(false)}>Show results ({filtered.length})</Button>
+              </div>
+            </div>
+          </ResponsivePopover>
+          <Button size="icon" className="size-11 rounded-xl" aria-label="Export highlights as Markdown" title="Export highlights as Markdown" disabled={!filtered.length} onClick={() => exportMarkdown("highlights.md", highlightsToMarkdown(filtered))}>
+            <Download />
+          </Button>
         </div>
-        <Select value={docId} onChange={(e) => setDocId(e.target.value)} className="h-8 w-full md:w-56">
-          <option value="">All documents</option>
-          {docsWithHighlights.map((d) => <option dir="auto" key={d.id} value={d.id}>{d.title}</option>)}
-        </Select>
-        <div className="flex items-center gap-1.5">
-          <button onClick={() => setColor("")} className={cn("h-6 rounded-full px-2.5 text-[12px] font-medium", !color ? "bg-fg text-bg" : "text-muted hover:bg-bg-subtle")}>All</button>
-          {[...HIGHLIGHT_COLORS, ...new Set((data ?? []).map((h) => h.color).filter(isCustomColor))].map((c) => (
-            <button key={c} onClick={() => setColor(c)} aria-label={c} className={cn("size-5 rounded-full border-2 border-bg", color === c && "ring-2 ring-fg/40")} style={{ background: swatchOf(c) }} />
-          ))}
-        </div>
-        <Button className="h-8 md:ms-auto" disabled={!filtered.length} onClick={() => exportMarkdown("highlights.md", highlightsToMarkdown(filtered))}>
-          <Download /> Export Markdown
-        </Button>
       </div>
-      <div className="mx-auto max-w-4xl px-4 md:px-8 py-6">
+      <div className="mx-auto max-w-4xl px-4 py-3 md:px-8">
         {loading && !data ? (
           Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="mb-3 h-20" />)
         ) : grouped.length === 0 ? (
-          <EmptyState icon={Highlighter} title={data?.length ? "No matching highlights" : "No highlights yet"} description="Select text while reading and pick a colour to highlight it. Every highlight appears here." />
+          <EmptyState icon={Highlighter} title={data?.length ? "No matching highlights" : "No highlights yet"} description={data?.length ? "Try a different title, phrase or colour." : "Select text in a book and choose a highlight colour to save it here."}
+            action={data?.length ? <Button onClick={() => { reset(); setQ(""); }}>Clear search and filters</Button> : undefined} />
         ) : (
           grouped.map(([documentId, items]) => (
             <section key={documentId} className="mb-8">
@@ -290,27 +308,17 @@ function HighlightsWorkspace() {
 }
 
 export function NotesPage() {
-  const [params, setParams] = useSearchParams();
+  const [params] = useSearchParams();
   const view = params.get("view") === "highlights" ? "highlights" : "notes";
   useBreadcrumbs([{ label: "Notes & Highlights" }]);
   useEffect(() => () => { void flushUndoRemovals(); }, [view]);
   return (
     <div className="flex h-full flex-col">
-      <div className="flex items-end justify-between gap-3 px-4 md:px-8 pb-4 pt-7 max-md:flex-col max-md:items-start">
-        <div>
-          <h1 className="font-serif text-[24px] md:text-[28px] font-medium">Notes & Highlights</h1>
-          <p className="mt-1 text-[13px] text-muted">Your thinking, connected to what you read.</p>
-        </div>
-        <SegmentedControl
-          value={view}
-          onChange={(v) => setParams(v === "highlights" ? { view: v } : {})}
-          options={[
-            { value: "notes", label: <><StickyNote /> Notes</> },
-            { value: "highlights", label: <><Highlighter /> Highlights</> },
-          ]}
-        />
+      <div className="hidden items-center justify-between gap-3 px-8 py-5 md:flex">
+        <h1 className="hidden font-serif text-[28px] font-medium md:block">Notes &amp; Highlights</h1>
+        <NotesTabs />
       </div>
-      <div className="flex min-h-0 flex-1 flex-col border-t border-border">{view === "notes" ? <NotesWorkspace /> : <HighlightsWorkspace />}</div>
+      <div className="flex min-h-0 flex-1 flex-col md:border-t border-border">{view === "notes" ? <NotesWorkspace /> : <HighlightsWorkspace />}</div>
     </div>
   );
 }

@@ -47,3 +47,26 @@ it("lets a PDF process pinch and wheel events before canceling page magnificatio
     page.remove();
   }
 });
+
+it("guards portalled controls even when a popup stops propagation", () => {
+  const popup = document.createElement("div");
+  popup.setAttribute("role", "dialog");
+  const field = document.createElement("input");
+  popup.append(field);
+  document.body.append(popup);
+  try {
+    const init = { bubbles: true, cancelable: true };
+    for (const type of ["wheel", "keydown", "gesturechange", "touchstart"]) {
+      popup.addEventListener(type, (event) => event.stopPropagation());
+    }
+    const touch = (count: number) => Object.assign(new Event("touchstart", init), { touches: Array(count) });
+    expect(field.dispatchEvent(key("+", { ctrlKey: true }))).toBe(false);
+    expect(field.dispatchEvent(new WheelEvent("wheel", { ...init, ctrlKey: true }))).toBe(false);
+    expect(field.dispatchEvent(new Event("gesturechange", init))).toBe(false);
+    expect(field.dispatchEvent(touch(2))).toBe(false);
+    expect(field.dispatchEvent(touch(1))).toBe(true);
+    expect(field.dispatchEvent(new WheelEvent("wheel", init))).toBe(true);
+  } finally {
+    popup.remove();
+  }
+});

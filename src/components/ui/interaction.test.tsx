@@ -42,6 +42,12 @@ it("limits the floating import action to populated phone Home and Library", () =
   }
 });
 
+it("floats Add books without a full-width bar behind it", () => {
+  act(() => root.render(<FloatingAddBooks />));
+  const container = host.querySelector(".floating-import")!;
+  expect(container.classList.contains("h-0")).toBe(true);
+});
+
 it("keeps the native import action and tour target when scrolling collapses its label", () => {
   act(() => root.render(<><main id="main-scroll" /><FloatingAddBooks /></>));
   const main = host.querySelector("main")!;

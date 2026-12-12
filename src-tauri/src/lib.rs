@@ -78,6 +78,7 @@ pub fn run() {
             });
         })
         .invoke_handler(tauri::generate_handler![
+            documents::load_library,
             documents::list_documents,
             documents::get_document,
             documents::import_paths,

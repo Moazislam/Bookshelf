@@ -1,8 +1,9 @@
+import { Picker } from "@/components/ui/Picker";
 import { useEffect, useRef, useState } from "react";
 import { create } from "zustand";
 import { toast } from "sonner";
 import { ImagePlus, TriangleExclamationPoint } from "lucide-react";
-import { Button, Dialog, DialogContent, DialogFooter, Field, Input, Select, Textarea } from "@/components/ui";
+import { Button, Dialog, DialogContent, DialogFooter, Field, Input, Textarea } from "@/components/ui";
 import { DocumentCover } from "./DocumentCover";
 import { useExitValue } from "./useExitValue";
 import { TagPicker } from "./TagPicker";
@@ -92,7 +93,7 @@ function EditDocumentDialog() {
       <DialogContent title="Edit details" wide>
         <form onSubmit={save} className="grid grid-cols-[150px_1fr] gap-6 max-md:grid-cols-1">
           <div className="flex flex-col gap-2">
-            <DocumentCover doc={doc} className="aspect-[2/3] w-full rounded-md shadow-md" />
+            <DocumentCover doc={doc} className="aspect-[2/3] w-full rounded-md shadow-md max-md:mx-auto max-md:w-24" />
             <Button size="sm" onClick={() => changeCover(doc)}>
               <ImagePlus /> Change cover
             </Button>
@@ -111,7 +112,7 @@ function EditDocumentDialog() {
             <Field label="Author">
               <Input dir="auto" value={form.author} onChange={set("author")} placeholder="Unknown" />
             </Field>
-            <div className="grid grid-cols-3 gap-3">
+            <div className="grid grid-cols-3 gap-3 max-sm:grid-cols-1">
               <Field label="Publisher"><Input dir="auto" value={form.publisher} onChange={set("publisher")} /></Field>
               <Field label="Published"><Input dir="ltr" value={form.published} onChange={set("published")} placeholder="YYYY" /></Field>
               <Field label="Language"><Input dir="ltr" value={form.language} onChange={set("language")} placeholder="en" /></Field>
@@ -120,11 +121,8 @@ function EditDocumentDialog() {
               <Textarea dir="auto" value={form.description} onChange={set("description")} className="min-h-24" />
             </Field>
             <Field label="Reading status">
-              <Select value={form.status} onChange={set("status")}>
-                {STATUSES.map((s) => (
-                  <option key={s} value={s}>{STATUS_LABEL[s]}</option>
-                ))}
-              </Select>
+              <Picker title="Reading status" className="w-full" value={form.status} onChange={(status) => setForm({ ...form, status })}
+                options={STATUSES.map((id) => ({ id, label: STATUS_LABEL[id] }))} />
             </Field>
             <Field label="Tags">
               <TagPicker value={tagIds} onChange={setTagIds} />

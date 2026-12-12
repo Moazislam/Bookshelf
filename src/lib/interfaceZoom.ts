@@ -13,12 +13,24 @@ export function lockInterfaceZoom(win: Window) {
   };
   const gesture = (event: Event) => event.preventDefault();
 
-  win.addEventListener("keydown", key);
+  // Portals can stop propagation before an event reaches the window. Cancel
+  // browser defaults there in capture, without swallowing reader gestures.
+  const popupZoom = (event: Event) => {
+    if (!(event.target instanceof Element) || !event.target.closest('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]')) return;
+    if (event instanceof WheelEvent) wheel(event);
+    else if (event.type === "touchstart") {
+      if ((event as TouchEvent).touches.length > 1) event.preventDefault();
+    } else gesture(event);
+  };
+  const popupEvents = ["touchstart", "wheel", "gesturestart", "gesturechange"];
+  for (const name of popupEvents) win.addEventListener(name, popupZoom, { capture: true, passive: false });
+  win.addEventListener("keydown", key, true);
   win.addEventListener("wheel", wheel, { passive: false });
   win.addEventListener("gesturestart", gesture, { passive: false });
   return () => {
     root.style.touchAction = previous;
-    win.removeEventListener("keydown", key);
+    for (const name of popupEvents) win.removeEventListener(name, popupZoom, true);
+    win.removeEventListener("keydown", key, true);
     win.removeEventListener("wheel", wheel);
     win.removeEventListener("gesturestart", gesture);
   };

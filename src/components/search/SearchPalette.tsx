@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { Command } from "cmdk";
-import * as DialogPrimitive from "@radix-ui/react-dialog";
+import { Dialog, DialogContent } from "@/components/ui";
 import { BookOpen, ChartColumn, FileText, Highlighter, LayoutDashboard, Layers, Library, MessageSquareHeart, Search, Settings, StickyNote, Upload } from "lucide-react";
 import { api } from "@/services/api";
 import { useUI } from "@/stores/ui";
@@ -9,7 +9,6 @@ import { useLibrary } from "@/stores/library";
 import { openFeedback } from "@/features/feedback/store";
 import { swatchOf } from "@/features/reading/store";
 import { useDebouncedValue } from "@/hooks";
-import { BackPriority, useBackHandler } from "@/hooks/useBackHandler";
 import { cn, FORMAT_LABEL, snippetParts } from "@/utils";
 import { Kbd, Spinner } from "@/components/ui";
 import { BookTransitionCover, useBookReturn, useOpenBook } from "@/components/library/DocumentCover";
@@ -35,7 +34,7 @@ function Snippet({ text, className }: { text: string; className?: string }) {
 }
 
 const itemCls =
-  "flex cursor-default items-start gap-3 rounded-md px-2.5 py-2 text-[13px] data-[selected=true]:bg-bg-subtle aria-selected:bg-bg-subtle";
+  "flex cursor-default items-start gap-3 rounded-xl px-3 py-2 text-[13px] max-md:min-h-12 max-md:text-base data-[selected=true]:bg-accent-soft";
 const groupCls =
   "[&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:pt-3 [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-subtle";
 const coverCls = "h-11 w-8 shrink-0 rounded-[3px]";
@@ -74,7 +73,7 @@ export function SearchPalette() {
     list.current = element;
     if (element && restoring && restored) element.scrollTop = restored.scrollTop;
   }, [restored, restoring]);
-  useBackHandler(open, () => setOpen(false), BackPriority.search);
+
 
   useLayoutEffect(() => () => {
     // Keep the selected result mounted until the Router captures the old view.
@@ -118,19 +117,15 @@ export function SearchPalette() {
   const empty = results && !results.documents.length && !results.content.length && !results.highlights.length && !results.notes.length;
 
   return (
-    <DialogPrimitive.Root open={open} onOpenChange={setOpen}>
-      <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/25 data-[state=open]:animate-fade-in" />
-        <DialogPrimitive.Content data-back-managed="" className="fixed left-1/2 top-[12vh] z-50 w-[calc(100vw-48px)] max-w-[640px] -translate-x-1/2 overflow-hidden rounded-xl border border-border bg-surface shadow-lg data-[state=open]:animate-scale-in">
-          <DialogPrimitive.Title className="sr-only">Search</DialogPrimitive.Title>
-          <DialogPrimitive.Description className="sr-only">Search your library, notes and highlights</DialogPrimitive.Description>
-          <Command shouldFilter={!q} defaultValue={restored?.selected} loop className="flex max-h-[min(70vh,560px)] flex-col">
-            <div className="flex items-center gap-2.5 border-b border-border px-4">
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogContent title="Search library" wide className="overflow-hidden">
+          <Command shouldFilter={!q} defaultValue={restored?.selected} loop className="flex max-h-[min(60dvh,560px)] flex-col">
+            <div className="flex items-center gap-2.5 rounded-xl border border-border bg-bg px-3">
               <Search className="size-4 shrink-0 text-subtle" />
               <Command.Input
                 value={query}
                 onValueChange={setQuery}
-                placeholder="Search titles, authors, tags, full text, highlights and notes…"
+                placeholder="Search books, notes and highlights…"
                 className="h-12 min-w-0 flex-1 bg-transparent text-[14px] outline-none placeholder:text-subtle"
                 autoFocus
               />
@@ -257,8 +252,7 @@ export function SearchPalette() {
               )}
             </Command.List>
           </Command>
-        </DialogPrimitive.Content>
-      </DialogPrimitive.Portal>
-    </DialogPrimitive.Root>
+        </DialogContent>
+    </Dialog>
   );
 }
