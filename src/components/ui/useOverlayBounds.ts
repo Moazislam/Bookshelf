@@ -7,7 +7,10 @@ export function useOverlayBounds(placement: "dialog" | "sheet", active = true) {
     const viewport = window.visualViewport;
     if (!active || !viewport) return;
     const update = () => {
-      if (viewport.scale !== 1 || viewport.height >= window.innerHeight - 1) {
+      // Android can report a fractional scale at rest. Ignore transient pinch
+      // frames instead of dropping the keyboard inset and jumping to the bottom.
+      if (Math.abs(viewport.scale - 1) > 0.01 || viewport.height <= 0) return;
+      if (viewport.height >= window.innerHeight - 1) {
         setBounds(undefined);
         return;
       }
@@ -17,9 +20,11 @@ export function useOverlayBounds(placement: "dialog" | "sheet", active = true) {
         : { top: viewport.offsetTop + viewport.height / 2, maxHeight });
     };
     update();
+    window.addEventListener("resize", update);
     viewport.addEventListener("resize", update);
     viewport.addEventListener("scroll", update);
     return () => {
+      window.removeEventListener("resize", update);
       viewport.removeEventListener("resize", update);
       viewport.removeEventListener("scroll", update);
     };

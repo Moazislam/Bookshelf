@@ -735,12 +735,15 @@ function ReaderContent() {
   useShortcut("readerRightPanel", readerShortcut(() => showRight(!shownRight)), shortcutOptions);
   useShortcut("readerBookmark", readerShortcut(() => void toggleBookmark()), shortcutOptions);
   useShortcut("readerFullscreen", readerShortcut(() => void toggleFullscreen()), shortcutOptions);
-  useShortcut("zoomIn", readerShortcut(() => engine?.zoom?.(1)), shortcutOptions);
-  useShortcut("zoomOut", readerShortcut(() => engine?.zoom?.(-1)), shortcutOptions);
+  const zoomShortcut = (direction: 1 | -1) => (event: KeyboardEvent) => {
+    if (!isTypingTarget(event) && !document.querySelector(openOverlay)) engine?.zoom?.(direction);
+  };
+  useShortcut("zoomIn", zoomShortcut(1), shortcutOptions);
+  useShortcut("zoomOut", zoomShortcut(-1), shortcutOptions);
   useEffect(() => {
     if (doc?.format !== "pdf" || !engine || presenting) return;
     const onKey = (e: KeyboardEvent) => {
-      if (isTypingTarget(e) || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || (e.key !== "0" && e.key !== "1")) return;
+      if (isTypingTarget(e) || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || (e.key !== "0" && e.key !== "1") || document.querySelector(openOverlay)) return;
       e.preventDefault();
       const zoom: ZoomMode = e.key === "0" ? "fit-width" : 1;
       window.dispatchEvent(new CustomEvent("bookshelf:set-pdf-zoom", { detail: zoom }));

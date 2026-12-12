@@ -104,6 +104,18 @@ it("keeps the search and results above a keyboard that resizes only the visual v
   expect(dialog.style.bottom).toBe("288px");
   expect(dialog.style.maxHeight).toBe("476px");
   act(() => {
+    viewport.scale = 1.0001;
+    viewport.height = 480;
+    window.dispatchEvent(new Event("resize"));
+  });
+  expect(dialog.style.bottom).toBe("308px");
+  act(() => {
+    viewport.scale = 1.2;
+    viewport.dispatchEvent(new Event("resize"));
+  });
+  expect(dialog.style.bottom).toBe("308px");
+  viewport.scale = 1;
+  act(() => {
     viewport.height = 800;
     viewport.offsetTop = 0;
     viewport.dispatchEvent(new Event("resize"));
