@@ -77,6 +77,7 @@ export function LibraryView({ preset = {}, emptyTitle, emptyDescription, showFir
   const loadFailed = useLibrary(s => s.loadFailed);
   const loaded = useLibrary((s) => s.loaded);
   const documents = useLibrary((s) => s.documents);
+  const byId = useLibrary((s) => s.byId);
   const collections = useLibrary((s) => s.collections);
   const tags = useLibrary((s) => s.tags);
   const view = useSettings((s) => s.values["library.view"]);
@@ -191,6 +192,8 @@ export function LibraryView({ preset = {}, emptyTitle, emptyDescription, showFir
     setFilters((f) => ({ ...f, [k]: (f[k] as string[]).includes(v as string) ? (f[k] as string[]).filter((x) => x !== v) : [...(f[k] as string[]), v] }));
 
   const ids = [...selected];
+  const firstStatus = byId[ids[0]]?.status;
+  const sharedStatus = ids.every((id) => byId[id]?.status === firstStatus) ? firstStatus : undefined;
   const collectionId = preset.collectionId;
   const selectedInCollection = collectionId && selected.size > 0 && documents.some((d) => selected.has(d.id) && d.collectionIds.includes(collectionId));
   const selectedHasFiles = selected.size > 0 && documents.some((d) => selected.has(d.id) && !d.missing);
@@ -323,19 +326,19 @@ export function LibraryView({ preset = {}, emptyTitle, emptyDescription, showFir
                   <p className="text-[12px] text-subtle">No tags yet.</p>
                 )}
               </div>
-              <label className="flex flex-col gap-1.5">
+              <label className="flex min-w-0 flex-col gap-1.5 max-sm:col-span-2">
                 <span className="text-[12px] font-medium text-subtle">Author</span>
                 <Picker title="Author" value={filters.author} onChange={(author) => setFilters({ ...filters, author })} className="md:h-8"
                   options={[{ id: "", label: "Any author" }, ...authors.map((id) => ({ id, label: id }))]} />
               </label>
               {!preset.collectionId && (
-                <label className="flex flex-col gap-1.5">
+                <label className="flex min-w-0 flex-col gap-1.5 max-sm:col-span-2">
                   <span className="text-[12px] font-medium text-subtle">Collection</span>
                   <Picker title="Collection" value={filters.collectionId} onChange={(collectionId) => setFilters({ ...filters, collectionId })} className="md:h-8"
                     options={[{ id: "", label: "Any collection" }, ...collectionOptions(collections)]} />
                 </label>
               )}
-              <label className="flex flex-col gap-1.5">
+              <label className="flex min-w-0 flex-col gap-1.5 max-sm:col-span-2">
                 <span className="text-[12px] font-medium text-subtle">Date added</span>
                 <Picker title="Date added" value={filters.added} onChange={(added) => setFilters({ ...filters, added })} className="md:h-8"
                   options={[
@@ -344,7 +347,7 @@ export function LibraryView({ preset = {}, emptyTitle, emptyDescription, showFir
                   ]} />
               </label>
               {!preset.favorites && (
-                <label className="flex items-end gap-2 pb-1.5 max-md:min-h-11 max-md:items-center">
+                <label className="flex items-end gap-2 pb-1.5 max-sm:col-span-2 max-md:min-h-11 max-md:items-center">
                   <input type="checkbox" checked={filters.favorites} onChange={(e) => setFilters({ ...filters, favorites: e.target.checked })} className="size-4 accent-[var(--accent)]" />
                   <span>Favorites only</span>
                 </label>
@@ -379,9 +382,9 @@ export function LibraryView({ preset = {}, emptyTitle, emptyDescription, showFir
       {selected.size > 0 && (
         <div className="mx-4 md:mx-8 mt-3 flex items-center gap-1.5 rounded-lg border border-accent/30 bg-accent-soft px-3 py-1.5 shadow-sm animate-slide-up max-md:flex-wrap max-md:[&_button]:min-h-11 max-md:motion-reduce:animate-none">
           <span className="me-2 text-[13px] font-medium"><bdi dir="ltr">{selected.size}</bdi> selected</span>
-          <Picker title="Reading status" trigger={<Button variant="ghost" size="sm"><CircleDot /> Status</Button>}
+          <Picker title="Reading status" value={sharedStatus} trigger={<Button variant="ghost" size="sm"><CircleDot /> Status</Button>}
             options={STATUSES.map((id) => ({ id, label: STATUS_LABEL[id] }))} onChange={(status) => setStatus(ids, status)} />
-          <Button variant="ghost" size="sm" onClick={() => setFavorite(ids, !ids.every((i) => documents.find((d) => d.id === i)?.favorite))}><Star /> Favorite</Button>
+          <Button variant="ghost" size="sm" onClick={() => setFavorite(ids, !ids.every((i) => byId[i]?.favorite))}><Star /> Favorite</Button>
           <Picker title="Add to collection" trigger={<Button variant="ghost" size="sm"><FolderPlus /> Add to collection</Button>}
             options={collectionOptions(collections)} emptyLabel="No collections yet"
             onChange={(id) => {

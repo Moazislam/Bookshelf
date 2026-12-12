@@ -54,7 +54,12 @@ export function ReadAloudBar({
       tabIndex={phone ? undefined : 0}
       className={cn("border-t border-border bg-bg px-2 py-1 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent md:px-4", className)}
       onKeyDown={(e) => {
-        if (phone || e.defaultPrevented || !e.currentTarget.contains(e.target as Node)) return;
+        if (phone) return;
+        // Menu events bubble through the portal. Keep them away from reader shortcuts.
+        if (e.defaultPrevented || !e.currentTarget.contains(e.target as Node)) {
+          e.stopPropagation();
+          return;
+        }
         if (e.key === "Escape") {
           e.preventDefault();
           e.stopPropagation();
@@ -62,7 +67,7 @@ export function ReadAloudBar({
           return;
         }
         if (!readerPagingKeys.has(e.key)) return;
-        // Keep native keyboard behavior in the buttons and selects without paging the book.
+        // Keep keyboard behavior in the buttons without paging the book.
         e.stopPropagation();
         if (e.key !== " " || e.target !== e.currentTarget || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
         e.preventDefault();
