@@ -1,9 +1,9 @@
+import { ask } from "@/components/ui/ConfirmDialog";
 import { Picker } from "@/components/ui/Picker";
 import { useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ChevronRight, Ellipsis, Folder, FolderPlus, Layers, Pencil, Plus, Trash, Upload } from "lucide-react";
 import { toast } from "sonner";
-import { ask } from "@tauri-apps/plugin-dialog";
 import { Button, EmptyState, Switch } from "@/components/ui";
 import { CollectionDialog } from "@/components/library/CollectionDialog";
 import { DocumentCover } from "@/components/library/DocumentCover";
@@ -104,7 +104,7 @@ export function CollectionDetailPage() {
   const children = collections.filter((x) => x.parentId === c.id);
 
   const remove = async () => {
-    const ok = await ask(`Delete the collection “${c.name}”? Documents inside it stay in your library${children.length ? ", and sub-collections move up one level" : ""}.`, { title: "Delete collection", kind: "warning", okLabel: "Delete" });
+    const ok = await ask(`Delete the collection “${c.name}”? Documents inside it stay in your library${children.length ? ", and sub-collections move up one level" : ""}.`, { title: "Delete collection", danger: true, okLabel: "Delete" });
     if (!ok) return;
     try {
       await api.deleteCollection(c.id);

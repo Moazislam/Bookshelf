@@ -93,7 +93,7 @@ function EditDocumentDialog() {
       <DialogContent title="Edit details" wide>
         <form onSubmit={save} className="grid grid-cols-[150px_1fr] gap-6 max-md:grid-cols-1">
           <div className="flex flex-col gap-2">
-            <DocumentCover doc={doc} className="aspect-[2/3] w-full rounded-md shadow-md" />
+            <DocumentCover doc={doc} className="aspect-[2/3] w-full rounded-md shadow-md max-md:mx-auto max-md:w-24" />
             <Button size="sm" onClick={() => changeCover(doc)}>
               <ImagePlus /> Change cover
             </Button>
@@ -112,7 +112,7 @@ function EditDocumentDialog() {
             <Field label="Author">
               <Input dir="auto" value={form.author} onChange={set("author")} placeholder="Unknown" />
             </Field>
-            <div className="grid grid-cols-3 gap-3">
+            <div className="grid grid-cols-3 gap-3 max-sm:grid-cols-1">
               <Field label="Publisher"><Input dir="auto" value={form.publisher} onChange={set("publisher")} /></Field>
               <Field label="Published"><Input dir="ltr" value={form.published} onChange={set("published")} placeholder="YYYY" /></Field>
               <Field label="Language"><Input dir="ltr" value={form.language} onChange={set("language")} placeholder="en" /></Field>

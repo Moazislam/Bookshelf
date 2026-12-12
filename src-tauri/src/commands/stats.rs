@@ -90,7 +90,9 @@ pub fn activity(conn: &Connection, days: i64) -> AppResult<Vec<DayActivity>> {
              s AS (
                 SELECT date(started_at / 1000, 'unixepoch', 'localtime') AS d,
                        sum(active_seconds) AS secs, sum(pages_read) AS pages, count(*) AS n
-                FROM reading_sessions GROUP BY 1
+                FROM reading_sessions
+                WHERE started_at >= unixepoch((SELECT min(d) FROM days), 'utc') * 1000
+                GROUP BY 1
              ),
              c AS (
                 SELECT date(completed_at / 1000, 'unixepoch', 'localtime') AS d, count(*) AS n
@@ -131,7 +133,7 @@ fn buckets(conn: &Connection, sql: &str) -> AppResult<Vec<Bucket>> {
 
 fn streak(conn: &Connection) -> i64 {
     let days: Vec<String> = conn
-        .prepare("SELECT DISTINCT date(started_at/1000, 'unixepoch', 'localtime') AS d FROM reading_sessions ORDER BY d DESC LIMIT 400")
+        .prepare("SELECT DISTINCT date(started_at/1000, 'unixepoch', 'localtime') AS d FROM reading_sessions WHERE active_seconds > 0 AND started_at <= unixepoch('now') * 1000 + 999 ORDER BY d DESC")
         .and_then(|mut s| s.query_map([], |r| r.get(0)).and_then(|m| m.collect()))
         .unwrap_or_default();
     let today: String = conn.query_row("SELECT date('now','localtime')", [], |r| r.get(0)).unwrap_or_default();

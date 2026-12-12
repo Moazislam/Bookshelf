@@ -11,6 +11,7 @@ import { BackPriority, useBackHandler } from "@/hooks/useBackHandler";
 import { useSettings } from "@/stores/settings";
 import { cn } from "@/utils";
 import { overlayMotion, surfaceMotion } from "./motion";
+import { isAndroidApp } from "@/services/androidSystem";
 import { Sheet, usePhoneLayout } from "./Sheet";
 import { useOverlayBounds } from "./useOverlayBounds";
 
@@ -204,19 +205,34 @@ export function SegmentedControl<T extends string>({ value, onChange, options, c
 
 // Dialog ------------------------------------------------------------------------
 
-export const Dialog = DialogPrimitive.Root;
+type DialogState = { open: boolean; onOpenChange: (next: boolean) => void };
+const MobileDialog = React.createContext<DialogState | null>(null);
+
+export function Dialog({ children, ...state }: DialogState & { children: React.ReactNode }) {
+  const phone = usePhoneLayout();
+  if (phone || isAndroidApp()) return <MobileDialog.Provider value={state}>{children}</MobileDialog.Provider>;
+  return <DialogPrimitive.Root {...state}>{children}</DialogPrimitive.Root>;
+}
 export const DialogTrigger = DialogPrimitive.Trigger;
 export const DialogClose = DialogPrimitive.Close;
 
 export function DialogContent({ className, children, title, description, wide, footer, style, ...props }: React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & { title: string; description?: string; wide?: boolean; footer?: React.ReactNode }) {
-  const bounds = useOverlayBounds("dialog");
+  const mobile = React.useContext(MobileDialog);
+  const bounds = useOverlayBounds("dialog", !mobile);
+  if (mobile) return (
+    <Sheet {...mobile} title={title} description={description} footer={footer}
+      className={cn("mx-auto", wide ? "max-w-2xl" : "max-w-xl", className)} bodyClassName="pt-2"
+      onInteractOutside={props.onInteractOutside} onEscapeKeyDown={props.onEscapeKeyDown} onCloseAutoFocus={props.onCloseAutoFocus}>
+      {children}
+    </Sheet>
+  );
   return (
     <DialogPrimitive.Portal>
-      <DialogPrimitive.Overlay className={cn("fixed inset-0 z-50 bg-black/30 backdrop-blur-[1px]", overlayMotion)} />
+      <DialogPrimitive.Overlay className={cn("fixed inset-0 z-50 bg-black/35", overlayMotion)} />
       <DialogPrimitive.Content
         style={{ ...style, ...bounds }}
         className={cn(
-          "fixed left-1/2 top-1/2 z-50 flex max-h-[85dvh] max-md:max-h-[calc(100dvh-2rem)] max-md:w-[calc(100vw-24px)] w-[calc(100vw-48px)] -translate-x-1/2 -translate-y-1/2 flex-col rounded-xl border border-border bg-surface shadow-lg focus:outline-none",
+          "fixed left-1/2 top-1/2 z-50 flex max-h-[85dvh] max-md:max-h-[calc(100dvh-2rem)] max-md:w-[calc(100vw-24px)] w-[calc(100vw-48px)] -translate-x-1/2 -translate-y-1/2 flex-col rounded-2xl border border-border bg-surface shadow-lg focus:outline-none",
           surfaceMotion,
           wide ? "max-w-2xl" : "max-w-md",
           className,
@@ -225,7 +241,7 @@ export function DialogContent({ className, children, title, description, wide, f
       >
         <div className="flex items-start justify-between gap-4 px-5 pt-5 max-md:pt-3 [@media(max-height:420px)]:pt-1">
           <div>
-            <DialogPrimitive.Title className="font-serif text-[17px] font-medium">{title}</DialogPrimitive.Title>
+            <DialogPrimitive.Title className="font-serif text-lg font-medium">{title}</DialogPrimitive.Title>
             {description ? (
               <DialogPrimitive.Description className="mt-1 text-[13px] text-muted [@media(max-height:420px)]:sr-only">{description}</DialogPrimitive.Description>
             ) : (
@@ -384,7 +400,7 @@ export function PopoverContent({ className, align = "center", side, sideOffset =
   const direction = useSettings((s) => s.direction);
   return (
     <PopoverPrimitive.Portal container={container ?? undefined}>
-      <PopoverPrimitive.Content dir={direction} align={align} side={mirrorSide(side, direction === "rtl")} sideOffset={sideOffset} className={cn("z-50 max-h-(--radix-popover-content-available-height) origin-(--radix-popover-content-transform-origin) overflow-y-auto overscroll-contain rounded-lg border border-border bg-surface p-3 shadow-lg focus:outline-none", surfaceMotion, className)} {...props} />
+      <PopoverPrimitive.Content dir={direction} align={align} side={mirrorSide(side, direction === "rtl")} sideOffset={sideOffset} className={cn("z-50 max-h-(--radix-popover-content-available-height) origin-(--radix-popover-content-transform-origin) overflow-y-auto overscroll-contain rounded-xl border border-border bg-surface p-3 shadow-lg focus:outline-none", surfaceMotion, className)} {...props} />
     </PopoverPrimitive.Portal>
   );
 }

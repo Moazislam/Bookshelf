@@ -114,10 +114,10 @@ function ContinueRow({ doc, unread = false }: { doc: Document; unread?: boolean 
 function StatTile({ label, value, change }: { label: string; value: number; change: number }) {
   const delta = new Intl.NumberFormat(undefined, { signDisplay: "exceptZero" }).format(change);
   return (
-    <div className="rounded-2xl border border-border bg-surface p-3 shadow-sm sm:p-4">
+    <div className="rounded-2xl border border-border bg-surface p-3 shadow-sm sm:p-4 max-sm:flex max-sm:flex-wrap max-sm:items-center max-sm:gap-2 max-sm:[&>div]:mt-0 max-sm:[&>div:nth-child(2)]:ms-auto max-sm:[&>div:nth-child(2)]:text-xl">
       <div className="text-[12px] text-muted">{label}</div>
       <div className="mt-2 font-serif text-[26px] font-medium tabular-nums leading-none"><bdi dir="ltr">{value.toLocaleString()}</bdi></div>
-      {change !== 0 && <div className="mt-2 text-[12px] tabular-nums text-muted"><bdi dir="ltr">{delta} vs last week</bdi></div>}
+      {change !== 0 && <div className="mt-2 text-[12px] tabular-nums text-muted"><bdi dir="ltr">{delta} vs full last week</bdi></div>}
     </div>
   );
 }
@@ -221,7 +221,7 @@ export function DashboardPage() {
       {sections.stats && (
         <Section title="This week" to="/stats">
           {week ? (
-            <div className="grid grid-cols-3 gap-2 sm:gap-3">
+            <div className="grid grid-cols-3 gap-2 sm:gap-3 max-sm:grid-cols-1">
               <StatTile label="Pages read" value={week.thisWeek.pages} change={week.change.pages} />
               <StatTile label="Completed" value={week.thisWeek.completed} change={week.change.completed} />
               <StatTile label="Highlights" value={week.thisWeek.highlights} change={week.change.highlights} />
@@ -229,7 +229,7 @@ export function DashboardPage() {
           ) : stats.error ? (
             <p className="text-[13px] text-muted">Reading statistics are unavailable.</p>
           ) : (
-            <div className="grid grid-cols-3 gap-2 sm:gap-3">{Array.from({ length: 3 }).map((_, i) => <Skeleton key={i} className="h-[104px] rounded-xl" />)}</div>
+            <div className="grid grid-cols-3 gap-2 sm:gap-3 max-sm:grid-cols-1">{Array.from({ length: 3 }).map((_, i) => <Skeleton key={i} className="h-[104px] rounded-xl" />)}</div>
           )}
         </Section>
       )}

@@ -1,6 +1,6 @@
 import { Picker } from "@/components/ui/Picker";
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { Activity, ChevronRight, CircleCheck, CircleExclamationPoint, FolderPlus, LoaderCircle, Monitor, Moon, PanelLeft, Plus, Search, Sun, Upload } from "lucide-react";
 import { useUI } from "@/stores/ui";
 import { useSettings, type ThemeMode } from "@/stores/settings";
@@ -128,6 +128,7 @@ export function ThemeToggle() {
 }
 
 export function TopBar() {
+  const notes = useLocation().pathname === "/notes";
   const phone = usePhoneLayout();
   const toggleSidebar = useUI((s) => s.toggleSidebar);
   const setSearchOpen = useUI((s) => s.setSearchOpen);
@@ -155,7 +156,12 @@ export function TopBar() {
         ))}
       </nav>
 
-      <button
+      {notes ? (
+        <>
+          {phone && <h1 className="min-w-0 flex-1 truncate font-serif text-xl font-medium">Notes &amp; Highlights</h1>}
+          <IconButton label="Search library" className="ms-auto" onClick={() => setSearchOpen(true)}><Search /></IconButton>
+        </>
+      ) : <button
         data-tour="search"
         onClick={() => setSearchOpen(true)}
         className="mx-auto flex h-8.5 w-full min-w-0 md:max-w-[420px] flex-1 items-center md:flex-initial gap-2 rounded-md border border-border bg-surface px-3 text-[13px] text-subtle shadow-sm transition-colors hover:border-border-strong max-md:h-11 max-md:active:bg-bg-subtle max-md:motion-reduce:transition-none"
@@ -168,7 +174,7 @@ export function TopBar() {
             <Kbd>K</Kbd>
           </span>
         </span>
-      </button>
+      </button>}
 
       <div className="flex shrink-0 items-center gap-0.5 max-md:contents">
         {!phone && !isMobile() && <DropdownMenu>

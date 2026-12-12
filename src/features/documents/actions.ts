@@ -1,3 +1,4 @@
+import { ask } from "@/components/ui/ConfirmDialog";
 import { open } from "@tauri-apps/plugin-dialog";
 import { toast } from "sonner";
 import { api, errorMessage, isMobile } from "@/services/api";
@@ -138,10 +139,8 @@ export async function relinkDocument(doc: Document) {
   let r = await guard(api.relinkDocument(doc.id, path, false), "Could not relink");
   if (!r) return;
   if (!r.hashMatches && !r.document) {
-    const { confirm } = await import("@tauri-apps/plugin-dialog");
-    const ok = await confirm("This file's contents differ from the original. Highlights may no longer line up exactly. Link it anyway?", {
+    const ok = await ask("This file's contents differ from the original. Highlights may no longer line up exactly. Link it anyway?", {
       title: "Different file",
-      kind: "warning",
       okLabel: "Link anyway",
     });
     if (!ok) return;

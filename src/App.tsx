@@ -1,3 +1,4 @@
+import { ask, ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { useEffect, useSyncExternalStore } from "react";
 import { createHashRouter, Navigate, RouterProvider } from "react-router-dom";
 import { Toaster } from "sonner";
@@ -156,7 +157,6 @@ export default function App({ initialLoad }: { initialLoad: Promise<unknown> | n
     let closing = false;
     void (async () => {
       const { getCurrentWindow } = await import("@tauri-apps/api/window");
-      const { ask } = await import("@tauri-apps/plugin-dialog");
       const appWindow = getCurrentWindow();
       const stop = await appWindow.onCloseRequested(async (e) => {
         const recognising = isOcrRunning();
@@ -167,7 +167,6 @@ export default function App({ initialLoad }: { initialLoad: Promise<unknown> | n
         try {
           if (recognising && !await ask("BookShelf is still recognising text in a scanned book. If you quit now, it will continue from the same page next time you open BookShelf.", {
             title: "Text recognition is running",
-            kind: "warning",
             okLabel: "Quit anyway",
             cancelLabel: "Keep running",
           })) return;
@@ -194,6 +193,7 @@ export default function App({ initialLoad }: { initialLoad: Promise<unknown> | n
       <Tour pathname={pathname} />
       <WhatsNew pathname={pathname} />
       <FeedbackDialog />
+      <ConfirmDialog />
       <Toaster
         dir={direction}
         position={`${toastAtTop ? "top" : "bottom"}-${toastSide}`}

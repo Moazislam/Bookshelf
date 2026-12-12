@@ -1,5 +1,6 @@
+import { ask } from "@/components/ui/ConfirmDialog";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
-import { open, save, ask } from "@tauri-apps/plugin-dialog";
+import { open, save } from "@tauri-apps/plugin-dialog";
 import { Archive, BookOpen, Check, Database, FolderOpen, Keyboard, Library, Palette, RefreshCw, RotateCcw, Upload, Download, Wrench, CircleQuestionMark, Search } from "lucide-react";
 import { toast } from "sonner";
 import { reportAction } from "@/features/feedback/report";
@@ -336,7 +337,7 @@ function LanguagePackRow({ pack }: { pack: LanguagePack }) {
     }
   };
   const remove = async () => {
-    if (!(await ask(`Delete the ${pack.label} language pack? You can download it again later.`, { title: "Delete language pack", kind: "warning" }))) return;
+    if (!(await ask(`Delete the ${pack.label} language pack? You can download it again later.`, { title: "Delete language pack", danger: true, okLabel: "Delete" }))) return;
     setDeleting(true);
     try {
       await api.languageDelete(pack.id);
@@ -519,7 +520,7 @@ function Data() {
               run("restore", async () => {
                 const path = await open({ title: "Choose a BookShelf backup", filters: [{ name: "Zip archive", extensions: ["zip"] }] });
                 if (typeof path !== "string") return;
-                const ok = await ask("Restoring replaces all current library data with the backup. Continue?", { title: "Restore backup", kind: "warning", okLabel: "Restore" });
+                const ok = await ask("Restoring replaces all current library data with the backup. Continue?", { title: "Restore backup", danger: true, okLabel: "Restore" });
                 if (!ok) return;
                 await api.restoreBackup(path);
                 toast.success("Backup restored");
