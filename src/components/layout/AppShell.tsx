@@ -64,7 +64,6 @@ export function AppShell() {
   const phone = usePhoneLayout();
   const populated = useLibrary(s => s.loaded && !s.loadFailed && s.documents.length > 0);
   const showAdd = showFloatingAdd(phone, location.pathname, populated);
-  const dockAdd = showAdd && location.pathname === "/";
   const navOpen = useUI((s) => s.mobileNavOpen);
   const setNavOpen = useUI((s) => s.setMobileNavOpen);
   useBackHandler(phone && navOpen, () => setNavOpen(false), BackPriority.drawer);
@@ -100,10 +99,10 @@ export function AppShell() {
       </Dialog.Root>
       <div className="flex min-w-0 flex-1 flex-col">
         <TopBar />
-        <main className={cn("min-h-0 flex-1 overflow-y-auto", showAdd && !dockAdd && "pb-[88px] scroll-pb-[88px]")} id="main-scroll">
+        <main className={cn("min-h-0 flex-1 overflow-y-auto", showAdd && "pb-[88px] scroll-pb-[88px]")} id="main-scroll">
           <Outlet />
         </main>
-        {showAdd && <FloatingAddBooks key={location.pathname} docked={dockAdd} />}
+        {showAdd && <FloatingAddBooks key={location.pathname} />}
         <BottomNav />
       </div>
       <SearchPalette />

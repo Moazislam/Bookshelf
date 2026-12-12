@@ -206,7 +206,7 @@
    their exit animations. The non-modal tour still needs its Add books target. */
 #main-scroll:has([data-library-selecting]) + .floating-import,
 body:has([data-state]:is([role="dialog"], [role="alertdialog"], [role="menu"]), [aria-modal="true"]) .floating-import {
-  visibility: hidden;
+  display: none;
 }
 
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
