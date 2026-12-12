@@ -113,8 +113,11 @@ export const DocumentCover = memo(function DocumentCover({ doc, className, small
         <div className="m-auto font-serif text-[10px] font-medium opacity-90">{FORMAT_LABEL[doc.format].slice(0, 3)}</div>
       ) : (
         <div className="@container flex h-full flex-col p-[11%] ps-[16%]">
-          <div className="mt-[14%] line-clamp-5 break-words font-serif text-[13cqw] font-medium leading-[1.15]"><bdi dir="auto">{doc.title}</bdi></div>
-          {doc.author && <div className="mt-auto line-clamp-2 text-[7.5cqw] opacity-70"><bdi dir="auto">{doc.author}</bdi></div>}
+          <div aria-hidden className="mt-[9%] h-[1.5cqw] w-1/3 rounded-full bg-current opacity-60" />
+          <div className="mt-[12%] line-clamp-5 break-words font-serif text-[15cqw] font-medium leading-[1.15]"><bdi dir="auto">{doc.title}</bdi></div>
+          <div className="mt-auto line-clamp-2 border-t border-current/30 pt-[6%] text-[8cqw] opacity-80">
+            <bdi dir="auto">{doc.author || FORMAT_LABEL[doc.format]}</bdi>
+          </div>
         </div>
       )}
     </div>

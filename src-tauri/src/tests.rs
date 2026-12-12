@@ -178,6 +178,30 @@ fn ocr_lines_migration_preserves_documents_highlights_and_search() {
 }
 
 #[test]
+fn large_library_keeps_metadata_search_bounded_and_multilingual() {
+    use crate::commands::documents::{DOC_SELECT, row_to_document};
+    let db = Db::open_in_memory().unwrap();
+    let conn = db.conn();
+    conn.execute_batch(
+        "WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<10000)
+         INSERT INTO documents(id,path,hash,format,file_name,title,added_at,updated_at)
+         SELECT i, i||'.txt', i, 'txt', i||'.txt',
+                CASE WHEN i=9999 THEN 'كتاب الرحلات' ELSE 'Field guide '||i END, i, i FROM n;",
+    ).unwrap();
+    let now = std::time::Instant::now();
+    let mut stmt = conn.prepare(&format!("{DOC_SELECT} ORDER BY d.added_at DESC")).unwrap();
+    let docs = stmt.query_map([], row_to_document).unwrap().collect::<Result<Vec<_>, _>>().unwrap();
+    assert_eq!(docs.len(), 10_000);
+    eprintln!("10k library rows: {:?}", now.elapsed());
+    let now = std::time::Instant::now();
+    assert_eq!(search_inner(&conn, "guide", 20).unwrap().documents.len(), 20);
+    eprintln!("Common title search: {:?}", now.elapsed());
+    let result = search_inner(&conn, "الرحلات", 20).unwrap();
+    assert_eq!(result.documents.len(), 1);
+    assert_eq!(result.documents[0].id, "9999");
+}
+
+#[test]
 fn import_markdown_and_detect_duplicates() {
     let dir = tempfile::tempdir().unwrap();
     let covers = dir.path().join("covers");

@@ -156,7 +156,7 @@ function useFloating(rect: { x: number; y: number; w: number; h: number } | unde
   return { ref, style: pos ? { left: pos.left, top: pos.top } : { left: -9999, top: -9999 } };
 }
 
-const DOT = "size-10 shrink-0 rounded-full border-2 border-surface shadow-sm transition-shadow max-md:active:brightness-90 md:size-6";
+const DOT = "size-11 shrink-0 rounded-full border-2 border-surface shadow-sm transition-shadow max-md:active:brightness-90 md:size-6";
 const RECENT_CUSTOM = 3;
 
 function ColorDots({ value, inline, action, onPick }: {
@@ -241,16 +241,27 @@ export function SelectionPopover({ onReadAloud }: { onReadAloud?: (selection: Pe
     }
   };
 
-  // Phones dock the bar above the reader's bottom controls.
+  // Leave room for native selection handles. Use the opposite edge when space is tight.
   return (
     <div
       ref={ref}
       data-reader-annotation=""
-      style={phone ? undefined : style}
-      className="fixed z-50 flex items-center gap-1 rounded-xl border border-border bg-surface p-1.5 shadow-lg max-md:inset-x-2 max-md:bottom-[calc(max(env(safe-area-inset-bottom,0px),var(--reader-footer-h,0px))+0.5rem)] max-md:mx-auto max-md:w-fit max-md:max-w-[calc(100%-1rem)] max-md:flex-wrap max-md:justify-center max-md:motion-safe:animate-scale-in md:animate-scale-in"
+      style={phone
+        ? selection.rect.y + selection.rect.h + 280 < window.innerHeight
+          ? { top: selection.rect.y + selection.rect.h + 48, bottom: "auto" }
+          : selection.rect.y > window.innerHeight / 2
+            ? { top: "calc(env(safe-area-inset-top, 0px) + 3.5rem)", bottom: "auto" }
+            : undefined
+        : style}
+      className="fixed z-50 flex items-center gap-1 rounded-xl border border-border bg-surface p-1.5 shadow-lg max-md:inset-x-2 max-md:bottom-[calc(max(env(safe-area-inset-bottom,0px),var(--reader-footer-h,0px))+0.5rem)] max-md:mx-auto max-md:w-[min(24rem,calc(100%-1rem))] max-md:max-h-[65dvh] max-md:overflow-y-auto max-md:flex-wrap max-md:justify-center max-md:motion-safe:animate-scale-in md:animate-scale-in"
       onMouseDown={(e) => e.preventDefault()}
     >
-      {doc.format === "cbz" || doc.format === "pptx" ? null : <ColorDots onPick={(c) => create(c)} />}
+      {doc.format === "cbz" || doc.format === "pptx" ? null : (
+        <div role="group" aria-label="Highlight selected text" className="max-md:w-full max-md:border-b max-md:border-border max-md:pb-2">
+          <p className="mb-1 text-center text-sm font-medium md:hidden">Highlight</p>
+          <ColorDots inline={phone} onPick={(c) => create(c)} />
+        </div>
+      )}
       <span className="mx-1 hidden h-5 w-px bg-border md:block" />
       <Tooltip content="Highlight & comment" side="top">
         <Button variant="ghost" size="icon-sm" onClick={() => create(lastColor, true)} aria-label="Highlight and add comment">
@@ -301,8 +312,10 @@ export function SelectionPopover({ onReadAloud }: { onReadAloud?: (selection: Pe
           size="icon-sm"
           aria-label="Copy"
           onClick={() => {
-            void navigator.clipboard.writeText(selection.text);
-            toast.success("Copied to clipboard");
+            void navigator.clipboard.writeText(selection.text).then(
+              () => toast.success("Copied to clipboard"),
+              () => toast.error("Could not copy the selection"),
+            );
             if (phone) dismiss();
             else set({ selection: null });
           }}

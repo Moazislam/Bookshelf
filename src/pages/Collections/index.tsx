@@ -58,9 +58,11 @@ export function CollectionsPage() {
           <h1 className="font-serif text-[24px] md:text-[28px] font-medium">Collections</h1>
           <p className="mt-1 text-[13px] text-muted">Shelves for your documents. A document can sit on as many shelves as you like.</p>
         </div>
-        <Button variant="primary" onClick={() => setOpen(true)}>
-          <Plus /> New collection
-        </Button>
+        {top.length > 0 && (
+          <Button variant="primary" onClick={() => setOpen(true)}>
+            <Plus /> New collection
+          </Button>
+        )}
       </div>
       {top.length === 0 ? (
         <EmptyState icon={Layers} title="No collections yet" description="Create collections like “Thesis research” or “Science fiction” and nest them as deep as you need." action={<Button variant="primary" onClick={() => setOpen(true)}><Plus /> Create your first collection</Button>} />
@@ -122,12 +124,12 @@ export function CollectionDetailPage() {
             <Folder className="size-5" style={{ color: swatch(c.color) }} />
           </div>
           <div className="min-w-0 flex-1">
-            <h1 className="font-serif text-[28px] font-medium leading-tight"><bdi dir="auto">{c.name}</bdi></h1>
+            <h1 className="break-words font-serif text-[28px] font-medium leading-tight"><bdi dir="auto">{c.name}</bdi></h1>
             {c.description && <p className="mt-1 max-w-2xl text-[13px] text-muted"><bdi dir="auto">{c.description}</bdi></p>}
           </div>
-          <Button onClick={() => pickAndImportFiles(c.id)}>
+          {c.documentCount > 0 && <Button onClick={() => pickAndImportFiles(c.id)}>
             <Upload /> Import here
-          </Button>
+          </Button>}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button size="icon" aria-label="Collection actions"><Ellipsis /></Button>

@@ -6,14 +6,13 @@ import { Upload } from "lucide-react";
 import { overlayMotion } from "@/components/ui/motion";
 import { Sidebar } from "./Sidebar";
 import { TopBar } from "./TopBar";
-import { AddBooksButton, BottomNav } from "./BottomNav";
+import { BottomNav } from "./BottomNav";
 import { usePhoneLayout } from "@/components/ui/Sheet";
 import { SearchPalette } from "@/components/search/SearchPalette";
 import { useBookReturn } from "@/components/library/DocumentCover";
 import { useShortcut } from "@/hooks";
 import { BackPriority, useBackHandler } from "@/hooks/useBackHandler";
 import { useUI } from "@/stores/ui";
-import { useLibrary } from "@/stores/library";
 import { useSettings } from "@/stores/settings";
 import { importPaths, pickAndImportFiles, SUPPORTED_FORMATS_TEXT } from "@/features/documents/importer";
 import { isMobile, isTauri } from "@/services/api";
@@ -61,8 +60,6 @@ export function AppShell() {
   const location = useLocation();
   const returnedBook = useBookReturn();
   const phone = usePhoneLayout();
-  const firstRun = useLibrary((s) => s.loaded && !s.loadFailed && s.documents.length === 0);
-  const fab = phone && (location.pathname === "/library" || (location.pathname === "/" && !firstRun));
   const navOpen = useUI((s) => s.mobileNavOpen);
   const setNavOpen = useUI((s) => s.setMobileNavOpen);
   useBackHandler(phone && navOpen, () => setNavOpen(false), BackPriority.drawer);
@@ -100,14 +97,10 @@ export function AppShell() {
       </Dialog.Root>
       <div className="flex min-w-0 flex-1 flex-col">
         <TopBar />
-        {/* Phone Home/Library: the floating Add books button sits over the end of the list, so reserve its height. */}
-        <main className={cn("min-h-0 flex-1 overflow-y-auto", fab && "max-md:pb-16")} id="main-scroll">
+        <main className="min-h-0 flex-1 overflow-y-auto" id="main-scroll">
           <Outlet />
         </main>
         <BottomNav />
-        {fab && (
-          <AddBooksButton key={location.pathname} />
-        )}
       </div>
       <SearchPalette />
       <GlobalShortcuts />

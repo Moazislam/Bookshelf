@@ -1,8 +1,5 @@
-import { useEffect, useState } from "react";
-import { NavLink } from "react-router-dom";
-import { Folders, Highlighter, LayoutDashboard, Library, Menu, Plus } from "lucide-react";
-import { Button } from "@/components/ui";
-import { pickAndImportFiles } from "@/features/documents/importer";
+import { NavLink, useLocation } from "react-router-dom";
+import { Folders, Highlighter, LayoutDashboard, Library, Menu } from "lucide-react";
 import { useUI } from "@/stores/ui";
 import { cn } from "@/utils";
 
@@ -13,57 +10,27 @@ const TABS = [
   { to: "/notes", label: "Notes", icon: Highlighter, tour: "nav-notes" },
 ];
 
-/** Phone-only tab bar for the main destinations; "More" opens the full sidebar as a drawer. */
+/** Phone-only tab bar for the main destinations; "More" opens secondary destinations as a drawer. */
 export function BottomNav() {
+  const { pathname } = useLocation();
+  const secondary = !TABS.some(t => pathname === t.to || pathname.startsWith(t.to + "/"));
+  const open = useUI(s => s.mobileNavOpen);
   const setNavOpen = useUI((s) => s.setMobileNavOpen);
-  const item = "flex min-h-14 flex-1 flex-col items-center justify-center gap-1 text-[11px] font-medium active:bg-bg-subtle";
+  const item = "flex min-h-16 min-w-0 px-0.5 text-center [overflow-wrap:anywhere] flex-col items-center justify-center gap-1 text-[0.6875rem] font-medium motion-safe:transition-colors active:bg-bg-subtle";
   return (
-    <nav className="flex shrink-0 border-t border-border bg-bg/95 pb-safe-b backdrop-blur md:hidden" aria-label="Main">
+    <nav className="grid grid-cols-[1fr_1.15fr_1.65fr_1fr_1fr] shrink-0 border-t border-border bg-bg/95 pb-safe-b backdrop-blur md:hidden" aria-label="Main">
       {TABS.map(({ to, label, icon: Icon, end, tour }) => (
-        <NavLink key={to} to={to} end={end} data-tour={tour} className={({ isActive }) => cn(item, isActive ? "text-accent" : "text-muted")}>
-          <Icon className="size-5" />
+        <NavLink key={to} to={to} end={end} data-tour={tour} className={({ isActive }) => cn(item, isActive ? "text-accent [&_span]:bg-accent-soft" : "text-muted")}>
+          <span className="grid h-7 w-14 max-w-full place-items-center rounded-full motion-safe:transition-colors">
+            <Icon className="size-5" />
+          </span>
           {label}
         </NavLink>
       ))}
-      <button data-tour="more" className={cn(item, "text-muted")} onClick={() => setNavOpen(true)} aria-label="More">
-        <Menu className="size-5" />
+      <button data-tour="more" aria-expanded={open} aria-haspopup="dialog" className={cn(item, secondary || open ? "text-accent [&_span]:bg-accent-soft" : "text-muted")} onClick={() => setNavOpen(true)} aria-label="More">
+        <span className="grid h-7 w-14 max-w-full place-items-center rounded-full motion-safe:transition-colors"><Menu className="size-5" /></span>
         More
       </button>
     </nav>
-  );
-}
-
-export function AddBooksButton() {
-  const [hidden, setHidden] = useState(false);
-  useEffect(() => {
-    const parent = document.getElementById("main-scroll");
-    if (!parent) return;
-    let anchor = parent.scrollTop;
-    const onScroll = () => {
-      const top = Math.max(0, parent.scrollTop);
-      if (top <= 8 || Math.abs(top - anchor) >= 12) {
-        setHidden(top > 8 && top > anchor);
-        anchor = top;
-      }
-    };
-    parent.addEventListener("scroll", onScroll, { passive: true });
-    return () => parent.removeEventListener("scroll", onScroll);
-  }, []);
-
-  return (
-    <Button
-      variant="primary"
-      size="lg"
-      data-tour="add"
-      tabIndex={hidden ? -1 : undefined}
-      aria-hidden={hidden || undefined}
-      className={cn(
-        "fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom,0px))] end-[max(1rem,var(--safe-area-inset-end))] z-20 h-12 rounded-full px-4 shadow-lg motion-safe:transition-[translate,opacity] md:hidden",
-        hidden && "pointer-events-none translate-y-2 opacity-0",
-      )}
-      onClick={() => void pickAndImportFiles()}
-    >
-      <Plus /> Add books
-    </Button>
   );
 }

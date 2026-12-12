@@ -1,4 +1,4 @@
-import { NavLink, useNavigate } from "react-router-dom";
+import { Link, NavLink, useNavigate } from "react-router-dom";
 import {
   BookOpen,
   ChartColumn,
@@ -49,6 +49,7 @@ function NavItem({ to, label, icon: Icon, end, collapsed, count, badge, tour }: 
       to={to}
       end={end}
       data-tour={tour}
+      onClick={() => useUI.getState().setMobileNavOpen(false)}
       aria-label={badge ? label : undefined}
       className={({ isActive }) =>
         cn(
@@ -155,7 +156,7 @@ export function Sidebar({ drawer = false }: { drawer?: boolean }) {
         "flex h-full shrink-0 flex-col border-e border-border bg-sidebar",
         collapsed ? "w-[60px]" : "w-[248px]",
         drawer
-          ? "w-[284px] max-w-[85vw] pt-safe-t pb-safe-b [&_nav_a]:h-11 [&_nav_a]:text-[14px] [&_nav_a:active]:bg-bg-subtle"
+          ? "w-[284px] max-w-[85vw] pt-safe-t pb-safe-b [&_nav_a]:min-h-12 [&_nav_a]:text-[14px] [&_nav_a:active]:bg-bg-subtle"
           : collapsed
             ? "motion-safe:animate-[sidebar-collapse_var(--motion-normal)_var(--motion-ease)]"
             : "motion-safe:animate-[sidebar-expand_var(--motion-normal)_var(--motion-ease)]",
@@ -170,29 +171,32 @@ export function Sidebar({ drawer = false }: { drawer?: boolean }) {
         {!collapsed && <span className="font-serif text-[17px] font-medium tracking-tight">BookShelf</span>}
       </div>
 
-      <div className={cn("px-3 pb-3", collapsed && "px-2.5")}>
-        <DropdownMenu>
+      {!drawer && <div className={cn("px-3 pb-3", collapsed && "px-2.5")}>
+        {isMobile() ? (
+          <Button variant="primary" className="min-h-11 w-full" aria-label="Add books" data-tour="add" onClick={() => void pickAndImportFiles()}>
+            <Upload />{!collapsed && "Add books"}
+          </Button>
+        ) : <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button data-tour="add" variant="primary" className={cn("w-full max-md:min-h-11", collapsed && "px-0")} aria-label="Import documents">
+            <Button data-tour="add" variant="primary" className={cn("w-full max-md:min-h-11", collapsed && "px-0")} aria-label="Import options">
               <Upload />
-              {!collapsed && "Import Documents"}
+              {!collapsed && "Import options"}
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" className="w-56">
             <DropdownMenuItem onSelect={() => pickAndImportFiles()}>
               <Upload /> Import files…
             </DropdownMenuItem>
-            {!isMobile() && (
-              <DropdownMenuItem onSelect={() => pickAndImportFolder()}>
-                <FolderPlus /> Import a folder…
-              </DropdownMenuItem>
-            )}
+            <DropdownMenuItem onSelect={() => pickAndImportFolder()}>
+              <FolderPlus /> Import a folder…
+            </DropdownMenuItem>
           </DropdownMenuContent>
-        </DropdownMenu>
-      </div>
+        </DropdownMenu>}
+      </div>}
 
-      <nav className={cn("flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-3", collapsed && "px-2.5")} aria-label="Main">
-        {NAV.map((n) => (
+      <nav className={cn("flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-3", collapsed && "px-2.5")} aria-label={drawer ? "More" : "Main"}>
+        {drawer && <h2 className="mb-2 px-2.5 font-serif text-2xl">More</h2>}
+        {NAV.filter(n => !drawer || !["/", "/library", "/notes", "/collections"].includes(n.to)).map((n) => (
           <NavItem
             key={n.to}
             {...n}
@@ -201,7 +205,18 @@ export function Sidebar({ drawer = false }: { drawer?: boolean }) {
           />
         ))}
 
-        {!collapsed && (
+        {drawer && (
+          <div className="mt-3 border-t border-border pt-3">
+            <NavItem to="/settings" label={settingsLabel} icon={Settings} collapsed={false} badge={updateAvailable} tour="settings" />
+            <Link className="flex items-center gap-2.5 rounded-md px-2.5 text-muted" to="/notes?new=1" onClick={() => useUI.getState().setMobileNavOpen(false)}>
+              <Plus className="size-4" /> New note
+            </Link>
+            <button className="flex min-h-12 w-full items-center gap-2.5 rounded-md px-2.5 text-sm text-muted active:bg-bg-subtle" onClick={sendFeedback}>
+              <MessageSquareHeart className="size-4" /> Send feedback
+            </button>
+          </div>
+        )}
+        {!collapsed && !drawer && (
           <div className="mt-5">
             <div className="mb-1 flex items-center justify-between px-2.5">
               <span className="text-[12px] font-medium text-subtle">Collections</span>
@@ -235,7 +250,7 @@ export function Sidebar({ drawer = false }: { drawer?: boolean }) {
                 <bdi dir="ltr">{counts.total} docs · {formatBytes(counts.size)}</bdi>
               </div>
             </div>
-            <Tooltip content="Send feedback" side="top">
+            {!drawer && <><Tooltip content="Send feedback" side="top">
               <Button variant="ghost" size="icon-sm" onClick={sendFeedback} aria-label="Send feedback">
                 <MessageSquareHeart />
               </Button>
@@ -245,7 +260,7 @@ export function Sidebar({ drawer = false }: { drawer?: boolean }) {
                 <Settings />
                 {updateAvailable && <span aria-hidden="true" className="absolute end-1 top-1 size-1.5 rounded-full bg-accent" />}
               </Button>
-            </Tooltip>
+            </Tooltip></>}
           </div>
         ) : (
           <div className="flex flex-col gap-0.5">

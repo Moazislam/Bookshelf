@@ -64,9 +64,8 @@ export function StatisticsPage() {
       <div className="flex items-end justify-between gap-3 max-md:flex-col max-md:items-start">
         <div>
           <h1 className="font-serif text-[24px] md:text-[28px] font-medium">Statistics</h1>
-          <p className="mt-1 text-[13px] text-muted">Derived only from your recorded reading sessions and library.</p>
+          <p className="mt-1 text-[13px] text-muted">Library overview · All-time totals and current status</p>
         </div>
-        <SegmentedControl value={days} onChange={setDays} options={[{ value: "30", label: "30 days" }, { value: "90", label: "90 days" }, { value: "365", label: "Year" }]} />
       </div>
 
       <div className="mt-6 grid grid-cols-2 gap-3 md:grid-cols-4">
@@ -82,6 +81,9 @@ export function StatisticsPage() {
 
       <div className="mt-4 grid gap-4 lg:grid-cols-3">
         <Card title={`Reading activity · ${formatDuration(periodSeconds)} over ${activeDays} active day${activeDays === 1 ? "" : "s"} · ${periodPages} pages`} className="lg:col-span-2">
+          <div className="mb-4 flex flex-wrap [&_button]:max-md:min-h-11">
+            <SegmentedControl value={days} onChange={setDays} options={[{ value: "30", label: "30 days" }, { value: "90", label: "90 days" }, { value: "365", label: "Year" }]} />
+          </div>
           <div className="h-[240px]">
             <ResponsiveContainer dir="ltr" width="100%" height="100%">
               <AreaChart data={activity} margin={{ left: -18, right: 4, top: 4 }}>

@@ -394,7 +394,7 @@ function LanguagesSettings() {
   return (
     <Group title="Languages">
       {translation.length > 0 && (
-        <div className={searching ? showWithResults : undefined}>
+        <div className={searching ? showWithResults : "motion-safe:animate-fade-in"}>
           <div className="border-b border-border py-4">
             <div className="text-[14px] font-medium">Translation</div>
             <div className="mt-0.5 text-[13px] text-muted">Downloaded once, then translation works offline.</div>
@@ -848,8 +848,11 @@ export function SettingsPage() {
       <div className="flex flex-col gap-4 md:flex-row md:gap-10">
         {!searching && (
           <nav aria-label="Settings sections" className="h-fit shrink-0 md:sticky md:top-7 md:w-48">
-            {/* Phones: the section list becomes a horizontally scrolling tab strip. */}
-            <ul className="-m-1 flex gap-1 overflow-x-auto p-1 [scrollbar-width:none] md:block md:space-y-0.5 [&_button]:max-md:whitespace-nowrap">
+            <Select className="min-h-12 text-base font-medium md:hidden" aria-label="Settings section" value={section}
+              onChange={(event) => setSection(event.target.value as typeof section)}>
+              {SECTIONS.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+            </Select>
+            <ul className="-m-1 hidden p-1 md:block md:space-y-0.5">
               {SECTIONS.map((s) => (
                 <li key={s.id}>
                   <button onClick={() => setSection(s.id)} aria-current={section === s.id ? "true" : undefined} className={cn("flex h-8 w-full items-center gap-2.5 rounded-md px-2.5 text-[13px] font-medium", section === s.id ? "bg-surface text-fg shadow-sm ring-1 ring-border" : "text-muted hover:bg-bg-subtle hover:text-fg")}>

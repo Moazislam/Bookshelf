@@ -1,13 +1,13 @@
 use crate::commands::documents::path_in_library;
 use crate::database::migrations;
-use crate::error::{AppError, AppResult, new_id, now_ms};
+use crate::error::{AppError, AppResult, now_ms};
 use crate::filesystem::external;
 use crate::filesystem::paths::{is_document_cover, validate_export_path};
 use crate::state::AppState;
 use rusqlite::params;
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
-use std::io::{Read, Write};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, State};
 
@@ -94,44 +94,42 @@ pub fn create_backup(app: AppHandle, state: State<AppState>, path: String) -> Ap
     } else {
         validate_export_path(&path, &["zip"])?
     };
-    let snapshot = state.data_dir.join(format!("backup-{}.db", now_ms()));
+    let size = write_backup(&state, &dest)?;
+    external::finish_output(&app, &path, &dest)?;
+    Ok(size)
+}
+
+fn write_backup(state: &AppState, dest: &Path) -> AppResult<u64> {
+    let workspace = tempfile::tempdir_in(&state.data_dir)?;
+    let snapshot = workspace.path().join("library.db");
     {
         let conn = state.db.conn();
         conn.execute("VACUUM INTO ?1", [snapshot.to_string_lossy()])?;
     }
-    let result = (|| -> AppResult<()> {
-        let file = std::fs::File::create(&dest)?;
-        let mut zip = zip::ZipWriter::new(std::io::BufWriter::new(file));
-        let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
-        zip.start_file("library.db", opts)?;
-        zip.write_all(&std::fs::read(&snapshot)?)?;
-        let stored = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
-        for entry in std::fs::read_dir(&state.covers_dir).into_iter().flatten().flatten() {
-            let p = entry.path();
-            if p.is_file() {
-                zip.start_file(format!("covers/{}", entry.file_name().to_string_lossy()), stored)?;
-                zip.write_all(&std::fs::read(&p)?)?;
-            }
+    // Write beside the destination so a failed export preserves an existing backup.
+    let mut file = tempfile::NamedTempFile::new_in(dest.parent().unwrap_or(Path::new(".")))?;
+    let mut zip = zip::ZipWriter::new(std::io::BufWriter::new(file.as_file_mut()));
+    let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+    zip.start_file("library.db", opts)?;
+    std::io::copy(&mut std::fs::File::open(&snapshot)?, &mut zip)?;
+    let stored = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    for entry in std::fs::read_dir(&state.covers_dir).into_iter().flatten().flatten() {
+        let p = entry.path();
+        if entry.file_type()?.is_file() {
+            zip.start_file(format!("covers/{}", entry.file_name().to_string_lossy()), stored)?;
+            std::io::copy(&mut std::fs::File::open(&p)?, &mut zip)?;
         }
-        zip.start_file("manifest.json", opts)?;
-        zip.write_all(
-            serde_json::json!({ "app": "BookShelf", "schema": migrations::latest_version(), "createdAt": now_ms() })
-                .to_string()
-                .as_bytes(),
-        )?;
-        zip.finish()?;
-        Ok(())
-    })();
-    let _ = std::fs::remove_file(&snapshot);
-    if let Err(e) = result {
-        if external::is_uri(&path) {
-            let _ = std::fs::remove_file(&dest);
-        }
-        return Err(e);
     }
-    let size = std::fs::metadata(&dest)?.len();
-    external::finish_output(&app, &path, &dest)?;
-    Ok(size)
+    zip.start_file("manifest.json", opts)?;
+    zip.write_all(
+        serde_json::json!({ "app": "BookShelf", "schema": migrations::latest_version(), "createdAt": now_ms() })
+            .to_string()
+            .as_bytes(),
+    )?;
+    zip.finish()?.flush()?;
+    file.as_file().sync_all()?;
+    file.persist(dest).map_err(|e| e.error)?;
+    Ok(std::fs::metadata(dest)?.len())
 }
 
 /// Restore a backup in place. The current database is first saved next to it
@@ -150,43 +148,56 @@ pub fn restore_backup(app: AppHandle, state: State<AppState>, path: String) -> A
 
 fn restore_from(state: &AppState, src: &Path) -> AppResult<()> {
     let mut zip = zip::ZipArchive::new(std::io::BufReader::new(std::fs::File::open(src)?))?;
-    let staged = state.data_dir.join("restore-staging.db");
+    let workspace = tempfile::tempdir_in(&state.data_dir)?;
+    let staged = workspace.path().join("library.db");
     {
         let mut entry = zip
             .by_name("library.db")
             .map_err(|_| AppError::Invalid("This file is not a BookShelf backup".into()))?;
-        let mut buf = Vec::new();
-        entry.read_to_end(&mut buf)?;
-        std::fs::write(&staged, buf)?;
+        let mut output = std::fs::File::create_new(&staged)?;
+        std::io::copy(&mut entry, &mut output)?;
+        output.sync_all()?;
     }
-    // Validate the staged DB before touching the live one.
-    {
-        let check = rusqlite::Connection::open(&staged)?;
+    // Migrate and validate the isolated copy before replacing any live data.
+    let cover_names = {
+        let mut check = rusqlite::Connection::open(&staged)?;
         let version: i64 = check.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        if version < 1 {
+            return Err(AppError::Invalid("Missing BookShelf database version".into()));
+        }
         if version > migrations::latest_version() {
-            let _ = std::fs::remove_file(&staged);
             return Err(AppError::Invalid("This backup was made by a newer version of BookShelf".into()));
         }
         let ok: String = check.query_row("PRAGMA integrity_check", [], |r| r.get(0))?;
         if ok != "ok" {
-            let _ = std::fs::remove_file(&staged);
             return Err(AppError::Invalid("The backup database is damaged".into()));
         }
-    }
-    let cover_names = {
-        let mut conn = state.db.conn();
-        let safety = state.data_dir.join("library.before-restore.db");
-        let _ = std::fs::remove_file(&safety);
-        conn.execute("VACUUM INTO ?1", [safety.to_string_lossy()])?;
-        conn.restore(rusqlite::MAIN_DB, &staged, None::<fn(rusqlite::backup::Progress)>)?;
-        conn.execute_batch("PRAGMA foreign_keys = ON;")?;
-        migrations::run(&mut conn)?;
-        restored_cover_names(&conn)?
+        migrations::run(&mut check)?;
+        // Compare required columns to a clean install, including the search tables.
+        let mut expected = rusqlite::Connection::open_in_memory()?;
+        migrations::run(&mut expected)?;
+        let mut schema = expected.prepare(
+            "SELECT m.name, p.name FROM sqlite_schema m, pragma_table_info(m.name) p
+             WHERE m.type = 'table' AND m.name NOT LIKE 'sqlite_%'",
+        )?;
+        let mut columns = schema.query([])?;
+        let mut exists = check.prepare_cached(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info(?1) WHERE name = ?2)",
+        )?;
+        while let Some(row) = columns.next()? {
+            let columns = [row.get::<_, String>(0)?, row.get(1)?];
+            if !exists.query_row(columns, |r| r.get::<_, bool>(0))? {
+                return Err(AppError::Invalid("The backup is missing required library data".into()));
+            }
+        }
+        if check.prepare("PRAGMA foreign_key_check")?.exists([])? {
+            return Err(AppError::Invalid("The backup contains broken library references".into()));
+        }
+        restored_cover_names(&check)?
     };
-    let _ = std::fs::remove_file(&staged);
-
-    // Restore cover thumbnails.
+    // Decompress and check every owned image before committing the library.
     std::fs::create_dir_all(&state.covers_dir)?;
+    let mut images = Vec::new();
     for i in 0..zip.len() {
         let mut entry = zip.by_index(i)?;
         if let Some(file) = entry.name().strip_prefix("covers/")
@@ -194,15 +205,19 @@ fn restore_from(state: &AppState, src: &Path) -> AppResult<()> {
             && entry.is_file()
         {
             let dest = state.covers_dir.join(file);
-            let tmp = state.covers_dir.join(format!(".restore-{}.tmp", new_id()));
-            let mut output = std::fs::File::create_new(&tmp)?;
-            let written = std::io::copy(&mut entry, &mut output);
-            drop(output);
-            if let Err(err) = written.and_then(|_| std::fs::rename(&tmp, dest)) {
-                let _ = std::fs::remove_file(&tmp);
-                return Err(err.into());
-            }
+            let mut tmp = tempfile::NamedTempFile::new_in(&state.covers_dir)?;
+            std::io::copy(&mut entry, tmp.as_file_mut())?;
+            images.push((tmp.into_temp_path(), dest));
         }
+    }
+    let mut conn = state.db.conn();
+    let safety = tempfile::NamedTempFile::new_in(&state.data_dir)?.into_temp_path();
+    conn.execute("VACUUM INTO ?1", [safety.to_string_lossy()])?;
+    safety.persist(state.data_dir.join("library.before-restore.db")).map_err(|e| e.error)?;
+    conn.restore(rusqlite::MAIN_DB, &staged, None::<fn(rusqlite::backup::Progress)>)?;
+    conn.execute_batch("PRAGMA foreign_keys = ON;")?;
+    for (tmp, dest) in images {
+        tmp.persist(dest).map_err(|e| e.error)?;
     }
     Ok(())
 }
@@ -230,6 +245,62 @@ mod tests {
     use crate::database::Db;
     use std::fs;
     use std::sync::Arc;
+
+    #[test]
+    fn backup_round_trip_preserves_reading_and_annotations() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState {
+            db: Arc::new(Db::open(&dir.path().join("live.db")).unwrap()),
+            data_dir: dir.path().to_owned(),
+            covers_dir: dir.path().join("covers"),
+        };
+        fs::create_dir(&state.covers_dir).unwrap();
+        state.db.conn().execute_batch(
+            "INSERT INTO documents(id,path,hash,format,file_name,title,added_at,updated_at)
+             VALUES('book','book.txt','hash','txt','book.txt','كتاب',1,1);
+             INSERT INTO reading_positions VALUES('book','c42',0.5,1);
+             INSERT INTO highlights(id,document_id,locator,anchor,text,created_at,updated_at)
+             VALUES('mark','book','c42','{}','فصل',1,1);
+             INSERT INTO notes(id,document_id,highlight_id,body,created_at,updated_at)
+             VALUES('note','book','mark','chapter',1,1);",
+        ).unwrap();
+        let archive = dir.path().join("backup.zip");
+        assert!(write_backup(&state, &archive).unwrap() > 0);
+        state.db.conn().execute_batch("DELETE FROM notes; DELETE FROM documents;").unwrap();
+        restore_from(&state, &archive).unwrap();
+        let conn = state.db.conn();
+        let result: String = conn.query_row(
+            "SELECT d.title || p.locator || h.text || n.body FROM documents d
+             JOIN reading_positions p ON d.id=p.document_id JOIN highlights h ON h.document_id=d.id
+             JOIN notes n ON n.highlight_id=h.id", [], |row| row.get(0),
+        ).unwrap();
+        assert_eq!(result, "كتابc42فصلchapter");
+    }
+
+    #[test]
+    fn invalid_schema_leaves_the_live_library_untouched() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState {
+            db: Arc::new(Db::open(&dir.path().join("live.db")).unwrap()),
+            data_dir: dir.path().to_owned(),
+            covers_dir: dir.path().join("covers"),
+        };
+        state.db.conn().execute("INSERT INTO settings(key,value) VALUES('sentinel','42')", []).unwrap();
+        let wrong = dir.path().join("wrong.db");
+        let conn = rusqlite::Connection::open(&wrong).unwrap();
+        conn.pragma_update(None, "user_version", migrations::latest_version()).unwrap();
+        conn.execute("CREATE TABLE documents(id TEXT, cover_path TEXT)", []).unwrap();
+        drop(conn);
+        let path = dir.path().join("invalid.zip");
+        let mut zip = zip::ZipWriter::new(fs::File::create(&path).unwrap());
+        zip.start_file("library.db", zip::write::SimpleFileOptions::default()).unwrap();
+        zip.write_all(&fs::read(wrong).unwrap()).unwrap();
+        zip.finish().unwrap();
+        assert!(restore_from(&state, &path).is_err());
+        assert!(!state.data_dir.join("library.before-restore.db").exists());
+        let value: String = state.db.conn().query_row("SELECT value FROM settings WHERE key='sentinel'", [], |r| r.get(0)).unwrap();
+        assert_eq!(value, "42");
+    }
 
     #[test]
     fn restore_replaces_owned_cover_links_and_skips_unowned_covers() {

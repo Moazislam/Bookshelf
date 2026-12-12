@@ -15,7 +15,6 @@ import { create } from "zustand";
 import type { Worker as OcrWorker } from "tesseract.js";
 import { api, errorMessage, fileUrl, isTauri, type OcrModelPack, type OcrPage, type OcrStatus } from "@/services/api";
 import { BUILT_IN, CACHE_PATH, isInstalled, languageName, paddlePacksFor } from "@/services/ocrLanguages";
-import { openPdf } from "@/services/pdf";
 import { useLibrary } from "@/stores/library";
 import { useSettings, type Settings } from "@/stores/settings";
 import { useUI } from "@/stores/ui";
@@ -436,6 +435,7 @@ async function openPages(doc: Document): Promise<PageSource> {
       close: async () => {},
     };
   }
+  const { openPdf } = await import("@/services/pdf");
   const pdf = await openPdf(doc);
   return {
     total: pdf.numPages,

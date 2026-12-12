@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { Activity, ChevronRight, CircleCheck, CircleExclamationPoint, FolderPlus, LoaderCircle, Monitor, Moon, PanelLeft, Plus, Search, Sun, Upload } from "lucide-react";
+import { useLibrary } from "@/stores/library";
 import { useUI } from "@/stores/ui";
 import { useSettings, type ThemeMode } from "@/stores/settings";
 import {
@@ -138,19 +139,20 @@ export function ThemeToggle() {
 
 export function TopBar() {
   const phone = usePhoneLayout();
+  const { pathname } = useLocation();
+  const hasBooks = useLibrary(s => s.documents.length > 0 && !s.loadFailed);
   const toggleSidebar = useUI((s) => s.toggleSidebar);
-  const setNavOpen = useUI((s) => s.setMobileNavOpen);
   const setSearchOpen = useUI((s) => s.setSearchOpen);
   const crumbs = useUI((s) => s.breadcrumbs);
-  // Below the md breakpoint the sidebar is a drawer rather than a column.
-  const onToggle = () => (phone ? setNavOpen(true) : toggleSidebar());
   return (
     <header {...dragRegion()} className="shrink-0 border-b border-border bg-bg/80 pt-safe-t backdrop-blur">
      <div className={cn("flex h-13 items-center gap-2 px-3", ownTitleBar() && "pe-0")}>
-      <IconButton label="Toggle sidebar" shortcut="Ctrl+B" onClick={onToggle}>
-        <PanelLeft className="rtl:-scale-x-100" />
-      </IconButton>
-      <nav className="hidden min-w-0 items-center gap-1 text-[13px] sm:flex" aria-label="Breadcrumb">
+      {!phone && (
+        <IconButton label="Toggle sidebar" shortcut="Ctrl+B" onClick={toggleSidebar}>
+          <PanelLeft className="rtl:-scale-x-100" />
+        </IconButton>
+      )}
+      <nav className="hidden min-w-0 items-center gap-1 text-[13px] md:flex" aria-label="Breadcrumb">
         {crumbs.map((c, i) => (
           <span key={i} className="flex min-w-0 items-center gap-1">
             {i > 0 && <ChevronRight className="size-3.5 shrink-0 text-subtle rtl:-scale-x-100" />}
@@ -171,7 +173,7 @@ export function TopBar() {
         className="mx-auto flex h-8.5 w-full min-w-0 max-w-[420px] flex-1 items-center sm:flex-initial gap-2 rounded-md border border-border bg-surface px-3 text-[13px] text-subtle shadow-sm transition-colors hover:border-border-strong max-md:h-11 max-md:active:bg-bg-subtle max-md:motion-reduce:transition-none"
       >
         <Search className="size-4" />
-        <span className="truncate">Search documents, notes, highlights…</span>
+        <span className="truncate">{phone ? "Search your library" : "Search documents, notes, highlights…"}</span>
         <span className="ms-auto hidden md:block">
           <span dir="ltr" className="flex gap-0.5">
             <Kbd>Ctrl</Kbd>
@@ -181,9 +183,14 @@ export function TopBar() {
       </button>
 
       <div className="flex shrink-0 items-center gap-0.5">
-        <DropdownMenu>
+        {phone && hasBooks && (pathname === "/" || pathname === "/library") && (
+          <Button variant="primary" data-tour="add" className="rounded-full" onClick={() => void pickAndImportFiles()}>
+            <Plus /> Add books
+          </Button>
+        )}
+        {!phone && !isMobile() && <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <IconButton label="Add books" shortcut="Ctrl+O">
+            <IconButton label="Add books or create a note" shortcut="Ctrl+O">
               <Plus />
             </IconButton>
           </DropdownMenuTrigger>
@@ -202,7 +209,7 @@ export function TopBar() {
               </Link>
             </DropdownMenuItem>
           </DropdownMenuContent>
-        </DropdownMenu>
+        </DropdownMenu>}
         <TaskIndicator />
         <span className="hidden md:contents">
           <EyeComfortToggle />

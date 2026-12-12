@@ -341,6 +341,9 @@
 }
 .reader-prose :is(pre, code) { hyphens: none !important; }
 
+/* Mixed-language notes keep each paragraph in its natural reading direction. */
+.note-editor .ProseMirror :is(p, h1, h2, h3) { unicode-bidi: plaintext; text-align: start; }
+
 /* TipTap editor */
 .note-editor .ProseMirror { outline: none; min-height: 50vh; font-family: var(--font-sans); font-size: 0.9375rem; line-height: 1.7; }
 .note-editor .ProseMirror h1 { font-family: var(--font-serif); font-size: 1.8em; font-weight: 600; margin: 1em 0 0.4em; }
@@ -367,3 +370,33 @@
 
 :is(.prose-reader, .note-editor .ProseMirror) :is(pre, code) { direction: ltr; unicode-bidi: isolate; }
 :is(.prose-reader, .note-editor .ProseMirror) pre { text-align: start; }
+
+/* The first frame uses system fonts until the application is ready. */
+.launch {
+  height: 100dvh;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 1rem;
+  background: #f7f5f0;
+  font: 1.75rem Georgia, serif;
+}
+@media (prefers-color-scheme: dark) {
+  .launch { background: #1c1b19; color: #f7f5f0; }
+}
+
+.resume-card {
+  background: radial-gradient(ellipse at 8% 90%, color-mix(in srgb, var(--accent) 17%, transparent), transparent 70%),
+              linear-gradient(115deg, var(--accent-soft), var(--surface) 80%);
+  border-color: color-mix(in srgb, var(--accent) 22%, var(--border));
+}
+[dir="rtl"] .resume-card { background-position: right; }
+.resume-card > :first-child {
+  rotate: -3deg;
+  box-shadow: 0 10px 18px -7px #35200e55, 0 2px 4px #35200e22;
+}
+[dir="rtl"] .resume-card > :first-child { rotate: 3deg; }
+@media (prefers-reduced-motion: no-preference) {
+  .resume-card > :first-child { transition: rotate var(--motion-normal) var(--motion-ease); }
+  .resume-card:focus-within > :first-child, .resume-card:hover > :first-child { rotate: 0deg; }
+}

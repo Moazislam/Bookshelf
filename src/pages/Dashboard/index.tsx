@@ -1,18 +1,19 @@
-import { useMemo } from "react";
+import { lazy, Suspense, useMemo } from "react";
 import { Link } from "react-router-dom";
-import { ArrowRight, BookOpen, Flame, Folder, Library, Settings2, Upload } from "lucide-react";
-import { Bar, BarChart, ResponsiveContainer, Tooltip as ChartTooltip, XAxis } from "recharts";
+import { ArrowRight, BookOpen, Flame, Folder, Settings2, Upload } from "lucide-react";
 import { Button, DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuLabel, DropdownMenuTrigger, EmptyState, Progress, Skeleton } from "@/components/ui";
 import { BookTransitionCover, useOpenBook } from "@/components/library/DocumentCover";
 import { useAsync, useBreadcrumbs } from "@/hooks";
-import { useReducedMotion } from "@/hooks/useReducedMotion";
 import { useLibrary } from "@/stores/library";
 import { useSettings } from "@/stores/settings";
+import { FirstBookCard } from "@/components/library/FirstBookCard";
 import { api, isMobile } from "@/services/api";
-import { pickAndImportFiles, SUPPORTED_FORMATS_TEXT } from "@/features/documents/importer";
+import { pickAndImportFiles } from "@/features/documents/importer";
 import { formatDuration, relativeTime, swatch } from "@/utils";
 import type { Document } from "@/types";
 import { dashboardGreeting, estimateReadingTimeLeft, summarizeWeeks } from "./dashboardStats";
+
+const ActivityChart = lazy(() => import("./ActivityChart"));
 
 function Section({ title, to, children, action }: { title: string; to?: string; children: React.ReactNode; action?: React.ReactNode }) {
   return (
@@ -37,25 +38,29 @@ function ContinueHero({ doc }: { doc: Document }) {
     return null;
   }), [doc.id, doc.progress, doc.openedAt, doc.contentHash]);
   const timeLeft = estimateReadingTimeLeft(doc, details);
+  const fresh = doc.openedAt === null;
 
   return (
-    <article className="flex flex-col items-start gap-5 rounded-xl border border-border bg-surface p-5 shadow-sm md:flex-row md:items-center md:gap-7 md:p-6">
-      <BookTransitionCover source="dashboard-continue" doc={doc} className="aspect-[2/3] w-[112px] shrink-0 rounded-[4px] shadow-md md:w-[136px]" />
+    <article className="resume-card flex items-center gap-5 rounded-2xl border border-border p-5 shadow-sm max-[340px]:flex-col md:gap-7 md:p-6">
+      <BookTransitionCover source="dashboard-continue" doc={doc} className="aspect-[2/3] w-[30%] max-[340px]:w-20 shrink-0 rounded-[4px] shadow-md md:w-[136px]" />
       <div className="w-full min-w-0 flex-1">
-        <h3 className="break-words font-serif text-[26px] font-medium leading-tight"><bdi dir="auto">{doc.title}</bdi></h3>
-        {doc.author && <p className="mt-1 break-words text-[14px] text-muted"><bdi dir="auto">{doc.author}</bdi></p>}
-        {details?.section && <p className="mt-2 break-words text-[13px] text-fg"><bdi dir="auto">{details.section}</bdi></p>}
-        <div className="mt-4 max-w-md">
+        <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-accent">
+          {fresh ? "Ready to read" : "In progress"}
+        </div>
+        <h3 className="line-clamp-3 break-words font-serif text-xl md:text-[26px] font-medium leading-tight"><bdi dir="auto">{doc.title}</bdi></h3>
+        {doc.author && <p className="mt-1 line-clamp-2 break-words text-[14px] text-muted"><bdi dir="auto">{doc.author}</bdi></p>}
+        {details?.section && <p className="mt-2 line-clamp-2 break-words text-[13px] text-fg"><bdi dir="auto">{details.section}</bdi></p>}
+        {!fresh && <div className="mt-4 max-w-md">
           <p className="mb-2 flex flex-wrap justify-between gap-x-3 text-[12px] text-muted">
-            <span><bdi dir="ltr">{Math.round(doc.progress * 100)}%</bdi> read</span>
-            {timeLeft !== null && <span>About <bdi dir="ltr">{formatDuration(timeLeft)}</bdi> left</span>}
+            <span dir="ltr">{Math.round(doc.progress * 100)}% read</span>
+            {timeLeft !== null && <span dir="ltr">About {formatDuration(timeLeft)} left</span>}
           </p>
           <div aria-hidden="true">
             <Progress value={doc.progress} />
           </div>
-        </div>
-        <Button variant="primary" size="lg" className="mt-5 w-full max-md:min-h-11 md:w-auto" aria-label={`Continue reading ${doc.title}`} onClick={() => openBook(`/read/${doc.id}`, "dashboard-continue")}>
-          <BookOpen /> Continue
+        </div>}
+        <Button variant="primary" size="lg" className="mt-4 w-full rounded-full max-md:px-2 md:w-auto" aria-label={`${fresh ? "Start" : "Continue"} reading ${doc.title}`} onClick={() => openBook(`/read/${doc.id}`, "dashboard-continue")}>
+          <BookOpen /> {fresh ? "Start reading" : "Continue"}
         </Button>
       </div>
     </article>
@@ -72,7 +77,7 @@ function ContinueRow({ doc, unread = false }: { doc: Document; unread?: boolean 
         <h3 className="line-clamp-2 text-[13px] font-medium leading-snug"><bdi dir="auto">{doc.title}</bdi></h3>
         {!unread && (
           <>
-            <p className="mt-1 text-[12px] tabular-nums text-muted"><bdi dir="ltr">{Math.round(doc.progress * 100)}%</bdi> read</p>
+            <p className="mt-1 text-[12px] tabular-nums text-muted"><bdi dir="ltr">{Math.round(doc.progress * 100)}% read</bdi></p>
             <div className="mt-1.5 max-w-40" aria-hidden="true">
               <Progress value={doc.progress} />
             </div>
@@ -89,10 +94,10 @@ function ContinueRow({ doc, unread = false }: { doc: Document; unread?: boolean 
 function StatTile({ label, value, change }: { label: string; value: number; change: number }) {
   const delta = new Intl.NumberFormat(undefined, { signDisplay: "exceptZero" }).format(change);
   return (
-    <div className="rounded-xl border border-border bg-surface p-3 shadow-sm sm:p-4">
+    <div className="rounded-2xl border border-border bg-surface p-3 shadow-sm sm:p-4">
       <div className="text-[12px] text-muted">{label}</div>
       <div className="mt-2 font-serif text-[26px] font-medium tabular-nums leading-none"><bdi dir="ltr">{value.toLocaleString()}</bdi></div>
-      <div className="mt-2 text-[12px] tabular-nums text-muted"><bdi dir="ltr">{delta}</bdi> vs last week</div>
+      {change !== 0 && <div className="mt-2 text-[12px] tabular-nums text-muted"><bdi dir="ltr">{delta} vs last week</bdi></div>}
     </div>
   );
 }
@@ -107,19 +112,19 @@ export function DashboardPage() {
   const sections = useSettings((s) => s.values["dashboard.sections"]);
   const name = useSettings((s) => s.values["profile.name"]);
   const setSetting = useSettings((s) => s.set);
-  const reducedMotion = useReducedMotion();
-  const stats = useAsync(() => api.getStats(14).catch((error) => {
+  const stats = useAsync(() => !loaded || !documents.length ? Promise.resolve(null) : api.getStats(14).catch((error) => {
     console.warn("Could not load Dashboard statistics", error);
     throw error;
-  }), [documents]);
+  }), [documents, loaded]);
 
-  const [hero, ...continuations] = useMemo(() => documents
+  const [current, ...continuations] = useMemo(() => documents
     .filter((d) => d.status === "reading" && d.openedAt !== null && !d.missing)
     .sort((a, b) => (b.openedAt ?? 0) - (a.openedAt ?? 0)).slice(0, 4), [documents]);
   const unread = useMemo(() => documents
     .filter((d) => d.status === "unread" && d.openedAt === null && !d.missing)
     .sort((a, b) => b.addedAt - a.addedAt).slice(0, 3), [documents]);
-  const continueRows = hero ? continuations : unread;
+  const hero = current ?? unread[0];
+  const continueRows = current ? continuations : unread.slice(1);
   const recent = useMemo(() => [...documents].sort((a, b) => b.addedAt - a.addedAt).slice(0, 8), [documents]);
   const now = new Date();
   const greeting = dashboardGreeting(name, now);
@@ -127,35 +132,35 @@ export function DashboardPage() {
   const week = stats.data && summarizeWeeks(stats.data.activity, now);
   const weekSeconds = week?.thisWeek.seconds ?? 0;
 
-  if (loaded && !loadFailed && documents.length === 0) {
+  if (!loaded) {
+    return (
+      <div className="mx-auto max-w-[1240px] px-4 py-7 md:px-8" role="status" aria-label="Opening your library">
+        <Skeleton className="h-9 w-52" />
+        <Skeleton className="mt-3 h-4 w-36" />
+        <Skeleton className="mt-9 h-48 rounded-2xl" />
+      </div>
+    );
+  }
+
+  if (loadFailed || documents.length === 0) {
     return (
       <div className="mx-auto max-w-3xl px-4 py-8 md:px-8 md:py-12">
         <h1 className="font-serif text-[32px] font-medium leading-tight">{greeting}</h1>
         <p className="mt-1.5 text-[14px] text-muted">{date}</p>
-        <div className="mt-7 rounded-2xl border border-dashed border-border-strong bg-surface px-5 py-8 text-center md:mt-10 md:p-10">
-          <div className="mx-auto grid size-14 place-items-center rounded-2xl bg-accent-soft text-accent">
-            <Library className="size-6" aria-hidden="true" />
-          </div>
-          <p className="mt-5 font-serif text-xl font-medium">BookShelf keeps your books, reading progress and highlights in one place.</p>
-          <p className="mx-auto mt-2 max-w-md text-[14px] text-muted">{SUPPORTED_FORMATS_TEXT}</p>
-          <Button data-tour="add" variant="primary" size="lg" className="mt-6 max-md:min-h-11" onClick={() => pickAndImportFiles()}>
-            <Upload /> Add books
-          </Button>
-          {!isMobile() && <p className="mt-3 hidden text-[13px] text-muted md:block">You can also drop files or folders here.</p>}
-        </div>
+        <div className="mt-7 md:mt-10"><FirstBookCard welcome /></div>
       </div>
     );
   }
 
   return (
-    <div className="mx-auto flex max-w-[1240px] flex-col gap-9 px-4 md:px-8 py-8">
-      <header className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="font-serif text-[32px] font-medium leading-tight">{greeting}</h1>
+    <div className="mx-auto flex max-w-[1240px] flex-col gap-6 px-4 py-5 md:gap-9 md:px-8 md:py-8">
+      <header className="flex items-start justify-between gap-3 md:items-end">
+        <div className="min-w-0 break-words">
+          <h1 className="font-serif text-[28px] md:text-[32px] font-medium leading-tight">{greeting}</h1>
           <p className="mt-1.5 text-[14px] text-muted">{date}</p>
-          <p className="mt-2 text-[13px] text-muted">
+          <p dir="ltr" className="mt-2 text-[13px] text-muted rtl:text-right">
             <bdi dir="ltr">{documents.length}</bdi> {documents.length === 1 ? "document" : "documents"} in your library
-            {weekSeconds > 0 ? <> · <bdi dir="ltr">{formatDuration(weekSeconds)}</bdi> read this week</> : " · no reading logged this week yet"}
+            {weekSeconds > 0 ? <> · <bdi dir="ltr">{formatDuration(weekSeconds)}</bdi> read this week</> : null}
             {stats.data && stats.data.streakDays > 1 && <> · <bdi dir="ltr">{stats.data.streakDays}-day streak</bdi></>}
           </p>
         </div>
@@ -181,24 +186,22 @@ export function DashboardPage() {
               ))}
             </DropdownMenuContent>
           </DropdownMenu>
-          <Button variant="primary" className="hidden md:inline-flex" onClick={() => pickAndImportFiles()}>
+          {!isMobile() && <Button variant="primary" className="hidden md:inline-flex" onClick={() => pickAndImportFiles()}>
             <Upload /> Add books
-          </Button>
+          </Button>}
         </div>
       </header>
 
       {sections.continue && (
-        <Section title="Continue reading" to="/reading">
+        <Section title={current ? "Continue reading" : "Up next"} to={current ? "/reading" : "/library"}>
           {hero ? (
             <ContinueHero key={hero.id} doc={hero} />
-          ) : !loaded ? (
-            <Skeleton className="h-52 rounded-xl" />
           ) : null}
           {continueRows.length > 0 ? (
             <ul className="mt-3 divide-y divide-border rounded-xl border border-border bg-surface shadow-sm">
-              {continueRows.map((d) => <ContinueRow key={d.id} doc={d} unread={!hero} />)}
+              {continueRows.map((d) => <ContinueRow key={d.id} doc={d} unread={!current} />)}
             </ul>
-          ) : loaded && !hero ? (
+          ) : !hero ? (
             <div className="rounded-xl border border-dashed border-border-strong px-6 py-8 text-center text-[13px] text-muted">
               No books to continue.
             </div>
@@ -257,7 +260,7 @@ export function DashboardPage() {
                     </div>
                     <div className="min-w-0">
                       <div className="truncate text-[13px] font-medium"><bdi dir="auto">{c.name}</bdi></div>
-                      <div className="text-[12px] text-subtle"><bdi dir="ltr">{c.documentCount}</bdi> documents</div>
+                      <div className="text-[12px] text-subtle"><bdi dir="ltr">{c.documentCount} documents</bdi></div>
                     </div>
                   </Link>
                 ))}
@@ -272,13 +275,7 @@ export function DashboardPage() {
             <div className="h-[200px] rounded-xl border border-border bg-surface p-4 shadow-sm">
               {stats.data ? (
                 stats.data.activity.some((d) => d.seconds > 0) ? (
-                  <ResponsiveContainer dir="ltr" width="100%" height="100%">
-                    <BarChart data={stats.data.activity.map((d) => ({ ...d, minutes: Math.round(d.seconds / 60), label: new Date(d.date + "T00:00").toLocaleDateString(undefined, { day: "numeric", month: "short" }) }))}>
-                      <XAxis dataKey="label" tick={{ fontSize: 11, fill: "var(--fg-subtle)" }} axisLine={false} tickLine={false} interval={1} />
-                      <ChartTooltip cursor={{ fill: "var(--bg-subtle)" }} contentStyle={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 8, fontSize: 12 }} formatter={(v) => [`${v} min`, "Reading"]} />
-                      <Bar dataKey="minutes" fill="var(--accent)" radius={[4, 4, 0, 0]} maxBarSize={28} isAnimationActive={!reducedMotion} />
-                    </BarChart>
-                  </ResponsiveContainer>
+                  <Suspense fallback={<Skeleton className="h-full" />}><ActivityChart days={stats.data.activity} /></Suspense>
                 ) : (
                   <div className="grid h-full place-items-center text-center text-[13px] text-muted">
                     <div>
