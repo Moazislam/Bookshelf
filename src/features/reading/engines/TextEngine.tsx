@@ -43,7 +43,7 @@ export function TextEngine({ doc, initial }: { doc: Document; initial: string | 
   const html = useMemo(() => {
     if (source === null) return "";
     if (doc.format === "md") return DOMPurify.sanitize(marked.parse(source, { async: false, gfm: true }) as string);
-    return `<div style="white-space:pre-wrap">${escapeHtml(source)}</div>`;
+    return `<div dir="auto" style="white-space:pre-wrap;unicode-bidi:plaintext">${escapeHtml(source)}</div>`;
   }, [source, doc.format]);
 
   // Build TOC from markdown headings.
@@ -63,6 +63,10 @@ export function TextEngine({ doc, initial }: { doc: Document; initial: string | 
     if (!root || source === null) return;
     const scrollTop = scrollRef.current?.scrollTop ?? 0;
     root.innerHTML = html;
+    // Respect explicit Markdown direction and resolve mixed-language blocks independently.
+    for (const block of root.querySelectorAll("p, li, h1, h2, h3, h4, h5, h6, td, th, blockquote")) {
+      if (block.closest("[dir]") === root) block.setAttribute("dir", "auto");
+    }
     const full = root.textContent ?? "";
     for (const h of highlights) {
       if (h.anchor.kind !== "text") continue;
@@ -237,11 +241,13 @@ export function TextEngine({ doc, initial }: { doc: Document; initial: string | 
       <div className="px-4 py-14 md:px-8">
         <div
           ref={contentRef}
+          dir="auto"
           lang={readingLanguage(doc.language)}
           data-align={typo.align}
           className="prose-reader reader-prose selectable mx-auto"
           style={{
             ...readingTextStyle(typo),
+            textAlign: typo.align === "left" ? "start" : typo.align,
             ["--accent" as string]: pal.link,
             ["--fg-muted" as string]: pal.muted,
             ["--bg-subtle" as string]: `color-mix(in srgb, ${pal.bg} 92%, ${pal.fg})`,

@@ -8,13 +8,6 @@ import { DocumentDialogs } from "@/components/library/DocumentDialogs";
 import { TooltipProvider } from "@/components/ui";
 import { usePhoneLayout } from "@/components/ui/Sheet";
 import { DashboardPage } from "@/pages/Dashboard";
-import { FavoritesPage, LibraryPage, ReadingPage } from "@/pages/Library";
-import { CollectionDetailPage, CollectionsPage } from "@/pages/Collections";
-import { NotesPage } from "@/pages/Notes";
-import { HistoryPage } from "@/pages/History";
-import { StatisticsPage } from "@/pages/Statistics";
-import { SettingsPage } from "@/pages/Settings";
-import { ReaderPage } from "@/pages/Reader";
 import { useLibrary } from "@/stores/library";
 import { useSettings } from "@/stores/settings";
 import { initAndroidImportListeners, initImportListeners } from "@/features/documents/importer";
@@ -38,18 +31,18 @@ const router = createHashRouter([
     errorElement: <RouteError />,
     children: [
       { index: true, element: <DashboardPage /> },
-      { path: "library", element: <LibraryPage /> },
-      { path: "reading", element: <ReadingPage /> },
-      { path: "favorites", element: <FavoritesPage /> },
-      { path: "collections", element: <CollectionsPage /> },
-      { path: "collections/:id", element: <CollectionDetailPage /> },
-      { path: "notes", element: <NotesPage /> },
-      { path: "history", element: <HistoryPage /> },
-      { path: "stats", element: <StatisticsPage /> },
-      { path: "settings", element: <SettingsPage /> },
+      { path: "library", lazy: async () => ({ Component: (await import("@/pages/Library")).LibraryPage }) },
+      { path: "reading", lazy: async () => ({ Component: (await import("@/pages/Library")).ReadingPage }) },
+      { path: "favorites", lazy: async () => ({ Component: (await import("@/pages/Library")).FavoritesPage }) },
+      { path: "collections", lazy: async () => ({ Component: (await import("@/pages/Collections")).CollectionsPage }) },
+      { path: "collections/:id", lazy: async () => ({ Component: (await import("@/pages/Collections")).CollectionDetailPage }) },
+      { path: "notes", lazy: async () => ({ Component: (await import("@/pages/Notes")).NotesPage }) },
+      { path: "history", lazy: async () => ({ Component: (await import("@/pages/History")).HistoryPage }) },
+      { path: "stats", lazy: async () => ({ Component: (await import("@/pages/Statistics")).StatisticsPage }) },
+      { path: "settings", lazy: async () => ({ Component: (await import("@/pages/Settings")).SettingsPage }) },
     ],
   },
-  { path: "/read/:id", element: <ReaderPage />, errorElement: <RouteError /> },
+  { path: "/read/:id", lazy: async () => ({ Component: (await import("@/pages/Reader")).ReaderPage }), errorElement: <RouteError /> },
   { path: "*", element: <Navigate to="/" replace /> },
 ]);
 
@@ -77,19 +70,27 @@ export default function App() {
   useEffect(() => {
     if (!isTauri()) return;
     (async () => {
-      await useSettings.getState().load();
+      await Promise.all([
+        useSettings.getState().load(),
+        useLibrary.getState().loadAll(),
+        initImportListeners().catch(error => console.warn("Import notifications unavailable", error)),
+      ]);
       startUpdateChecker();
-      await useLibrary.getState().loadAll();
-      await initImportListeners();
       initAndroidImportListeners((id) => {
         const path = `/read/${id}`;
         const currentPath = router.state.location.pathname;
         if (currentPath !== path) void router.navigate(path, { replace: currentPath.startsWith("/read/") });
       });
       // Resume work that an earlier shutdown interrupted, and flag moved files.
-      resumePendingPdfWork(useLibrary.getState().documents);
-      void resumeInterruptedOcr(useLibrary.getState().documents);
-      api.checkMissingFiles().then((n) => { if (n) void useLibrary.getState().refreshDocuments(); }).catch(() => {});
+      const resume = () => {
+        const { documents } = useLibrary.getState();
+        if (!documents.length) return;
+        resumePendingPdfWork(documents);
+        void resumeInterruptedOcr(documents);
+        api.checkMissingFiles().then((n) => { if (n) void useLibrary.getState().refreshDocuments(); }).catch(() => {});
+      };
+      if ("requestIdleCallback" in window) requestIdleCallback(resume, { timeout: 1500 });
+      else setTimeout(resume, 150);
     })();
   }, []);
 

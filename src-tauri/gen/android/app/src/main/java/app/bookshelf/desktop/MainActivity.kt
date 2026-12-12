@@ -12,6 +12,7 @@ import android.os.Bundle
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.webkit.WebView
 import android.widget.FrameLayout
 import androidx.activity.enableEdgeToEdge
 import androidx.core.content.IntentCompat
@@ -32,6 +33,16 @@ class MainActivity : TauriActivity() {
   private var barBackgrounds: SystemBarBackgrounds? = null
   private var systemBarAppearance: SystemBarAppearance? = null
   var volumeKeysEnabled = false
+
+  override fun onWebViewCreate(webView: WebView) {
+    super.onWebViewCreate(webView)
+    // The PDF reader handles its own gestures. Never magnify the surrounding UI.
+    webView.settings.apply {
+      setSupportZoom(false)
+      builtInZoomControls = false
+      displayZoomControls = false
+    }
+  }
 
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()

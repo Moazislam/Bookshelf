@@ -202,6 +202,13 @@
 @utility pt-safe-t { padding-top: env(safe-area-inset-top, 0px); }
 @utility pb-safe-b { padding-bottom: env(safe-area-inset-bottom, 0px); }
 
+/* Keep the import action out of bulk selection and portaled overlays, including
+   their exit animations. The non-modal tour still needs its Add books target. */
+#main-scroll:has([data-library-selecting]) + .floating-import,
+body:has([data-state]:is([role="dialog"], [role="alertdialog"], [role="menu"]), [aria-modal="true"]) .floating-import {
+  display: none;
+}
+
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes scale-in { from { opacity: 0; transform: scale(0.97); } to { opacity: 1; transform: scale(1); } }
 @keyframes slide-up { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
@@ -341,6 +348,9 @@
 }
 .reader-prose :is(pre, code) { hyphens: none !important; }
 
+/* Mixed-language notes keep each paragraph in its natural reading direction. */
+.note-editor .ProseMirror :is(p, h1, h2, h3) { unicode-bidi: plaintext; text-align: start; }
+
 /* TipTap editor */
 .note-editor .ProseMirror { outline: none; min-height: 50vh; font-family: var(--font-sans); font-size: 0.9375rem; line-height: 1.7; }
 .note-editor .ProseMirror h1 { font-family: var(--font-serif); font-size: 1.8em; font-weight: 600; margin: 1em 0 0.4em; }
@@ -367,3 +377,33 @@
 
 :is(.prose-reader, .note-editor .ProseMirror) :is(pre, code) { direction: ltr; unicode-bidi: isolate; }
 :is(.prose-reader, .note-editor .ProseMirror) pre { text-align: start; }
+
+/* The first frame uses system fonts until the application is ready. */
+.launch {
+  height: 100dvh;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 1rem;
+  background: #f7f5f0;
+  font: 1.75rem Georgia, serif;
+}
+@media (prefers-color-scheme: dark) {
+  .launch { background: #1c1b19; color: #f7f5f0; }
+}
+
+.resume-card {
+  background: radial-gradient(ellipse at 8% 90%, color-mix(in srgb, var(--accent) 17%, transparent), transparent 70%),
+              linear-gradient(115deg, var(--accent-soft), var(--surface) 80%);
+  border-color: color-mix(in srgb, var(--accent) 22%, var(--border));
+}
+[dir="rtl"] .resume-card { background-position: right; }
+.resume-card > :first-child {
+  rotate: -3deg;
+  box-shadow: 0 10px 18px -7px #35200e55, 0 2px 4px #35200e22;
+}
+[dir="rtl"] .resume-card > :first-child { rotate: 3deg; }
+@media (prefers-reduced-motion: no-preference) {
+  .resume-card > :first-child { transition: rotate var(--motion-normal) var(--motion-ease); }
+  .resume-card:focus-within > :first-child, .resume-card:hover > :first-child { rotate: 0deg; }
+}

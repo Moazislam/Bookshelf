@@ -5,7 +5,7 @@
  */
 import { api, errorMessage } from "@/services/api";
 import { offerOcr, needsOcr } from "@/services/ocr";
-import { openPdf, pageText, parsePdfDate } from "@/services/pdf";
+import type { PDFDocumentProxy } from "@/services/pdf";
 import { useLibrary } from "@/stores/library";
 import { useSettings } from "@/stores/settings";
 import { useUI } from "@/stores/ui";
@@ -40,7 +40,7 @@ export function resumePendingPdfWork(docs: Document[]) {
 }
 
 async function run() {
-  if (running) return;
+  if (running || !queue.length) return;
   running = true;
   const ui = useUI.getState();
   let done = 0;
@@ -74,6 +74,7 @@ async function run() {
 
 async function processOne(doc: Document, onProgress: (p: number) => void) {
   if (doc.metadataReady && (doc.textIndexed || !useSettings.getState().values["library.extractText"])) return;
+  const { openPdf, pageText, parsePdfDate } = await import("@/services/pdf");
   const pdf = await openPdf(doc);
   try {
     if (!doc.metadataReady) {
@@ -122,7 +123,7 @@ async function processOne(doc: Document, onProgress: (p: number) => void) {
   }
 }
 
-async function renderCover(pdf: Awaited<ReturnType<typeof openPdf>>): Promise<number[] | null> {
+async function renderCover(pdf: PDFDocumentProxy): Promise<number[] | null> {
   const page = await pdf.getPage(1);
   const base = page.getViewport({ scale: 1 });
   const scale = 480 / base.width;

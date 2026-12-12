@@ -1,6 +1,7 @@
 import { create } from "zustand";
 
 export interface BackgroundTask {
+  kind?: "import";
   id: string;
   label: string;
   detail?: string;

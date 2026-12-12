@@ -1,6 +1,7 @@
 import { createContext, useContext, useMemo, useSyncExternalStore, type CSSProperties } from "react";
 import { FileWarning } from "lucide-react";
-import { Spinner } from "@/components/ui";
+import { Link } from "react-router-dom";
+import { Button, buttonVariants, Spinner } from "@/components/ui";
 import { useSettings, type ReadingTheme } from "@/stores/settings";
 import { READING_LINE_LENGTHS, typographyFromSettings, type ReadingTypography } from "../typography";
 
@@ -14,16 +15,24 @@ export function EngineLoading({ label = "Opening document…" }: { label?: strin
   );
 }
 
-export function EngineError({ message }: { message: string }) {
+export const ReaderRetry = createContext<(() => void) | undefined>(undefined);
+
+export function EngineError({ message, onRetry }: { message: string; onRetry?: () => void }) {
+  const retryEngine = useContext(ReaderRetry);
+  const retry = onRetry ?? retryEngine;
   return (
-    <div className="grid h-full place-items-center p-8">
+    <div className="grid h-full overflow-y-auto place-items-center px-5 py-8">
       <div className="max-w-md text-center">
         <div className="mx-auto mb-4 grid size-12 place-items-center rounded-xl border border-border bg-surface">
           <FileWarning className="size-5 text-danger" />
         </div>
         <h3 className="font-serif text-lg font-medium">This document could not be opened</h3>
-        <p className="mt-2 text-[13px] text-muted">{message}</p>
-        <p className="mt-1 text-[12px] text-subtle">The file may be damaged, password-protected, or moved. Use “Locate file…” from its menu if it was moved.</p>
+        <p role="alert" dir="auto" className="mt-2 break-words text-sm text-muted">{message}</p>
+        <p className="mt-1 text-[12px] text-subtle">The file may be damaged, password-protected, or moved. If it moved, choose “Locate file…” from its library menu.</p>
+        <div className="mt-5 flex flex-wrap justify-center gap-2">
+          <Link to="/library" replace className={buttonVariants()}>Back to library</Link>
+          {retry && <Button variant="primary" onClick={retry}>Try again</Button>}
+        </div>
       </div>
     </div>
   );

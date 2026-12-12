@@ -46,7 +46,7 @@ import { PdfDisplayControls, PdfHistoryControls, PdfPageBox } from "@/features/r
 import { EpubEngine } from "@/features/reading/engines/EpubEngine";
 import { TextEngine } from "@/features/reading/engines/TextEngine";
 import { ComicEngine } from "@/features/reading/engines/ComicEngine";
-import { EngineError, EngineLoading, ReadingTypographyContext, readingPalette, useGlobalTypography, useReadingPalette } from "@/features/reading/engines/common";
+import { EngineError, EngineLoading, ReaderRetry, ReadingTypographyContext, readingPalette, useGlobalTypography, useReadingPalette } from "@/features/reading/engines/common";
 import { Button, EmptyState, IconButton, ResponsivePopover, SegmentedControl, Slider, Select, Switch, Tooltip } from "@/components/ui";
 import { usePhoneLayout } from "@/components/ui/Sheet";
 import { ThemeToggle } from "@/components/layout/TopBar";
@@ -449,6 +449,8 @@ function ReaderContent() {
 
   const [doc, setDoc] = useState<BookDocument | null>(null);
   const [initial, setInitial] = useState<string | null | undefined>(undefined);
+  const [attempt, setAttempt] = useState(0);
+  const retry = useCallback(() => setAttempt(n => n + 1), []);
   const [error, setError] = useState<string | null>(null);
   const [leftOpen, setLeftOpen] = useState(() => localStorage.getItem("bookshelf.reader.left") !== "0");
   const [rightOpen, setRightOpen] = useState(() => localStorage.getItem("bookshelf.reader.right") === "1");
@@ -598,7 +600,7 @@ function ReaderContent() {
       alive = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id, loaded]);
+  }, [id, loaded, attempt]);
 
   useReadingSession(doc && doc.id === id && !doc.missing ? doc.id : undefined);
 
@@ -608,8 +610,13 @@ function ReaderContent() {
   }, [doc, location, readerReady]);
   useEffect(() => {
     const flushOnExit = () => id ? flushReadingPosition(id).catch(() => {}) : undefined;
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") void flushOnExit();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("beforeunload", flushOnExit);
     return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("beforeunload", flushOnExit);
       const saved = flushOnExit();
       reset(null);
@@ -792,7 +799,7 @@ function ReaderContent() {
   useBackHandler(presenting, () => setPresenting(false), BackPriority.readerPanel);
 
   // The full-page states have no header, so on Windows they get a caption strip for the window buttons.
-  if (error) return <div className="flex h-full flex-col"><CaptionStrip /><div className="min-h-0 flex-1"><EngineError message={error} /></div></div>;
+  if (error) return <div className="flex h-full flex-col"><CaptionStrip /><div className="min-h-0 flex-1"><EngineError message={error} onRetry={retry} /></div></div>;
   if (!doc || doc.id !== id || (!doc.missing && !readerReady)) return <div className="flex h-full flex-col bg-bg"><CaptionStrip /><div className="min-h-0 flex-1"><EngineLoading /></div></div>;
   if (doc.missing) {
     return (
@@ -939,12 +946,14 @@ function ReaderContent() {
           <div className="absolute inset-0 overflow-clip">
             <div ref={surface} tabIndex={-1} className="relative h-full">
               <ReadingTypographyContext value={typography}>
-                <Suspense fallback={<EngineLoading />}>
-                  {doc.format === "pdf" ? (
-                    <PdfEngine key={doc.id} doc={doc} initial={initial ?? null} presenting={presenting}
-                      findTarget={routeQuery ? { key: routeKey, query: routeQuery, locator: routeLocator ?? undefined } : undefined} />
-                  ) : <Engine key={doc.id} doc={doc} initial={initial ?? null} />}
-                </Suspense>
+                <ReaderRetry.Provider value={retry}>
+                  <Suspense key={attempt} fallback={<EngineLoading />}>
+                    {doc.format === "pdf" ? (
+                      <PdfEngine key={doc.id} doc={doc} initial={initial ?? null} presenting={presenting}
+                        findTarget={routeQuery ? { key: routeKey, query: routeQuery, locator: routeLocator ?? undefined } : undefined} />
+                    ) : <Engine key={doc.id} doc={doc} initial={initial ?? null} />}
+                  </Suspense>
+                </ReaderRetry.Provider>
               </ReadingTypographyContext>
             </div>
           </div>

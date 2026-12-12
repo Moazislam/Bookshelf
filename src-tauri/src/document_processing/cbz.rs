@@ -14,6 +14,7 @@ pub fn open(path: &Path) -> AppResult<ZipArchive<std::io::BufReader<File>>> {
 pub fn page_names<R: Read + std::io::Seek>(zip: &ZipArchive<R>) -> Vec<String> {
     let mut names: Vec<String> = zip
         .file_names()
+        .filter_map(Result::ok)
         .filter(|n| is_image_name(n) && !n.starts_with("__MACOSX") && !n.rsplit('/').next().unwrap_or("").starts_with('.'))
         .map(String::from)
         .collect();

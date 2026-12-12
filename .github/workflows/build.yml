@@ -5,7 +5,7 @@ name: Build
 # - Pushing a tag like v0.2.0: also creates a draft GitHub Release with all installers attached.
 on:
   push:
-    branches: [main]
+    branches: [main, codex/android-release-candidate]
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
@@ -29,6 +29,15 @@ jobs:
             echo "::error::TAURI_SIGNING_PRIVATE_KEY is required for version tags."
             exit 1
           fi
+      - name: Require Android signing for releases and candidates
+        if: startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/codex/android-release-candidate'
+        env:
+          READY: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' && secrets.ANDROID_KEYSTORE_PASSWORD != '' && secrets.ANDROID_KEY_ALIAS != '' && secrets.ANDROID_KEY_PASSWORD != '' }}
+        run: |
+          if [ "$READY" != "true" ]; then
+            echo "::error::Android release signing credentials are required for this build."
+            exit 1
+          fi
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
         with:
@@ -47,11 +56,13 @@ jobs:
           workspaces: ./src-tauri -> target
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
+      - run: pnpm test
       - name: Rust tests
         working-directory: src-tauri
         run: cargo test
 
   build:
+    if: github.ref != 'refs/heads/codex/android-release-candidate'
     name: Build (${{ matrix.name }})
     needs: check
     permissions:
@@ -155,12 +166,16 @@ jobs:
   android:
     name: Build (Android)
     # Runs after the desktop builds so the draft release for a tag already exists.
-    needs: build
+    needs: [check, build]
+    if: >-
+      !cancelled() && needs.check.result == 'success' &&
+      (needs.build.result == 'success' ||
+       (github.ref == 'refs/heads/codex/android-release-candidate' && needs.build.result == 'skipped'))
     permissions:
       contents: write
     runs-on: ubuntu-22.04
     env:
-      # Optional signing secrets. Without them CI makes a debug-signed APK (fine for testing, not for the Play Store).
+      # Untagged builds may use a debug APK for testing.
       HAS_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
     steps:
       - uses: actions/checkout@v4
@@ -205,14 +220,36 @@ jobs:
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
+          umask 077
+          trap 'rm -f "$RUNNER_TEMP/release.jks"' EXIT
           echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
           BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
           UNSIGNED=$(find src-tauri/gen/android/app/build/outputs/apk -name '*release-unsigned.apk' | head -1)
-          "$BT/zipalign" -f -p 4 "$UNSIGNED" "$RUNNER_TEMP/aligned.apk"
+          "$BT/zipalign" -f -P 16 4 "$UNSIGNED" "$RUNNER_TEMP/aligned.apk"
           "$BT/apksigner" sign --ks "$RUNNER_TEMP/release.jks" --ks-pass env:KEYSTORE_PASSWORD \
             --ks-key-alias "$KEY_ALIAS" --key-pass env:KEY_PASSWORD \
             --out "$RUNNER_TEMP/BookShelf.apk" "$RUNNER_TEMP/aligned.apk"
-          rm "$RUNNER_TEMP/release.jks"
+          "$BT/zipalign" -c -P 16 4 "$RUNNER_TEMP/BookShelf.apk"
+          "$BT/apksigner" verify --verbose "$RUNNER_TEMP/BookShelf.apk"
+          "$BT/aapt" dump badging "$RUNNER_TEMP/BookShelf.apk" > "$RUNNER_TEMP/badging"
+          grep "^package: name='app.bookshelf.desktop'" "$RUNNER_TEMP/badging"
+          if grep -q '^application-debuggable' "$RUNNER_TEMP/badging"; then
+            echo "::error::Release APK is debuggable"
+            exit 1
+          fi
+          # ZIP alignment and ELF segment alignment are independent checks.
+          unzip -q "$RUNNER_TEMP/BookShelf.apk" 'lib/arm64-v8a/*.so' -d "$RUNNER_TEMP/native"
+          for lib in "$RUNNER_TEMP/native/lib/arm64-v8a/"*.so; do
+            echo "Checking $(basename "$lib")"
+            readelf -lW "$lib" > "$RUNNER_TEMP/headers"
+            grep -q '^  LOAD ' "$RUNNER_TEMP/headers"
+            while read -r alignment; do
+              if (( alignment < 16384 )); then
+                echo "::error::$(basename "$lib") needs 16 KB page alignment"
+                exit 1
+              fi
+            done < <(awk '$1 == "LOAD" {print $NF}' "$RUNNER_TEMP/headers")
+          done
 
       - name: Collect APK
         run: |
@@ -223,14 +260,16 @@ jobs:
             cp "$(find src-tauri/gen/android/app/build/outputs/apk -name '*debug.apk' | head -1)" "dist-android/BookShelf_${GITHUB_REF_NAME//\//-}_android-debug.apk"
           fi
 
+      - name: Record APK checksum
+        run: cd dist-android && sha256sum *.apk | tee SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
           name: BookShelf-Android
           if-no-files-found: error
-          path: dist-android/*.apk
+          path: dist-android/
 
       - name: Attach to the draft release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(github.ref, 'refs/tags/v') && env.HAS_KEYSTORE == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: gh release upload "$GITHUB_REF_NAME" dist-android/*.apk --clobber

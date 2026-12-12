@@ -13,10 +13,10 @@ export const SUPPORTED_EXTENSIONS = ["pdf", "epub", "txt", "text", "md", "markdo
 export const SUPPORTED_FORMATS_TEXT = "PDF, EPUB, CBZ, Word (.docx), PowerPoint (.pptx), plain text and Markdown.";
 
 let listenersReady: Promise<void> | undefined;
-const jobLabels = new Map<string, number>();
 type OpenDocument = (id: string) => void;
 const incomingJobs = new Map<string, OpenDocument>();
 const completedWhileStarting = new Map<string, { report: ImportReport; ready: Promise<void> }>();
+let startingJobs = 0;
 let startingIncomingJobs = 0;
 
 function openImportedDocument(report: ImportReport, openDocument: OpenDocument) {
@@ -26,28 +26,36 @@ function openImportedDocument(report: ImportReport, openDocument: OpenDocument) 
 
 /** Subscribe once to backend import events. */
 export function initImportListeners() {
-  return listenersReady ??= registerImportListeners();
+  return listenersReady ??= registerImportListeners().catch(error => {
+    listenersReady = undefined;
+    throw error;
+  });
 }
 
 async function registerImportListeners() {
-  await listen<ImportProgress>("import-progress", ({ payload }) => {
+  const stopProgress = await listen<ImportProgress>("import-progress", ({ payload }) => {
     useUI.getState().upsertTask({
       id: payload.jobId,
+      kind: "import",
       label: `Importing ${payload.index + 1} of ${payload.total}`,
       detail: payload.fileName,
-      progress: payload.total ? payload.index / payload.total : null,
+      progress: payload.total > 1 ? payload.index / payload.total : null,
       status: "running",
     });
   });
   await listen<ImportReport>("import-complete", async ({ payload }) => {
     const ui = useUI.getState();
-    jobLabels.delete(payload.jobId);
     const openDocument = incomingJobs.get(payload.jobId);
     incomingJobs.delete(payload.jobId);
-    const ready = refreshLibrary().catch((e) => console.warn("Could not refresh the library after import", e));
+    const ready = refreshLibrary().catch(() => {
+      toast.error("Could not refresh your library", {
+        description: "Refresh to check the import before adding these files again.",
+        action: { label: "Refresh", onClick: () => void refreshLibrary().catch(e => toast.error(errorMessage(e))) },
+      });
+    });
     // A duplicate can finish before the command returning its job ID does.
     const mayBeOpening = Boolean(openDocument) || startingIncomingJobs > 0;
-    if (!openDocument && startingIncomingJobs) completedWhileStarting.set(payload.jobId, { report: payload, ready });
+    if (!openDocument && startingJobs) completedWhileStarting.set(payload.jobId, { report: payload, ready });
     await ready;
     if (openDocument) openImportedDocument(payload, openDocument);
     if (payload.pdfPending.length) enqueuePdfProcessing(payload.pdfPending);
@@ -83,33 +91,40 @@ async function registerImportListeners() {
       // "Open with" on a book already in the library just opens it: no message needed.
       toast.message("Nothing new to import", { description: "Those files are already in your library." });
     }
+  }).catch(error => {
+    stopProgress();
+    throw error;
   });
 }
 
 export async function importPaths(paths: string[], collectionId?: string | null, openDocument?: OpenDocument) {
   if (!paths.length) return;
+  startingJobs++;
   if (openDocument) startingIncomingJobs++;
   try {
+    await initImportListeners();
     const job = await api.importPaths(paths, collectionId);
     if (job.total === 0) {
       toast.message("No supported files found", { description: `BookShelf can import ${SUPPORTED_FORMATS_TEXT}` });
       return;
     }
-    if (openDocument) {
-      const completed = completedWhileStarting.get(job.jobId);
-      if (completed) {
-        await completed.ready;
-        openImportedDocument(completed.report, openDocument);
-        return;
-      }
-      incomingJobs.set(job.jobId, openDocument);
+    const completed = completedWhileStarting.get(job.jobId);
+    if (completed) {
+      await completed.ready;
+      if (openDocument) openImportedDocument(completed.report, openDocument);
+      return;
     }
-    jobLabels.set(job.jobId, job.total);
-    useUI.getState().upsertTask({ id: job.jobId, label: `Importing ${job.total} file${job.total > 1 ? "s" : ""}`, progress: 0, status: "running" });
+    if (openDocument) incomingJobs.set(job.jobId, openDocument);
+    // A native progress event may already contain a filename. Keep that richer state.
+    const ui = useUI.getState();
+    if (!ui.tasks[job.jobId]) {
+      ui.upsertTask({ id: job.jobId, kind: "import", label: `Importing ${job.total} file${job.total > 1 ? "s" : ""}`, progress: null, status: "running" });
+    }
   } catch (e) {
     toast.error("Import failed", { description: errorMessage(e), action: reportAction("Import failed", e) });
   } finally {
-    if (openDocument && --startingIncomingJobs === 0) completedWhileStarting.clear();
+    if (openDocument) startingIncomingJobs--;
+    if (--startingJobs === 0) completedWhileStarting.clear();
   }
 }
 
@@ -137,6 +152,11 @@ export function initAndroidImportListeners(openDocument: OpenDocument) {
   });
 }
 
+function pickerFailed(error: unknown) {
+  toast.error("Could not open the file picker", { description: errorMessage(error) });
+  return null;
+}
+
 export async function pickAndImportFiles(collectionId?: string | null) {
   const selected = await open({
     multiple: true,
@@ -150,13 +170,13 @@ export async function pickAndImportFiles(collectionId?: string | null) {
       { name: "Office", extensions: ["docx", "pptx"] },
       { name: "Text", extensions: ["txt", "text", "md", "markdown"] },
     ],
-  });
+  }).catch(pickerFailed);
   if (!selected) return;
   await importPaths(Array.isArray(selected) ? selected : [selected], collectionId);
 }
 
 export async function pickAndImportFolder(collectionId?: string | null) {
-  const selected = await open({ directory: true, multiple: true, title: "Import a folder" });
+  const selected = await open({ directory: true, multiple: true, title: "Import a folder" }).catch(pickerFailed);
   if (!selected) return;
   await importPaths(Array.isArray(selected) ? selected : [selected], collectionId);
 }

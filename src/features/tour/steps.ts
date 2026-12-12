@@ -27,7 +27,7 @@ export const LIBRARY_STEPS: TourStep[] = [
     title: "Add your books",
     body: (c) => c.mobile
       ? "Tap Add books to pick files from your phone. You can also choose Open with → BookShelf from any file manager."
-      : "Use Import Documents, or just drag files and folders anywhere into the window.",
+      : "Use Import options, or just drag files and folders anywhere into the window.",
   },
   {
     id: "library",

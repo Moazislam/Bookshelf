@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { ArrowUpDown, BookOpen, Check, CircleDot, FolderPlus, LayoutGrid, List, ListFilter, Plus, Search, Star, Tag, Trash, Upload, X } from "lucide-react";
+import { ArrowUpDown, BookOpen, Check, CircleDot, FolderPlus, LayoutGrid, List, ListFilter, Search, Star, Tag, Trash, Upload, X } from "lucide-react";
 import {
   Button,
   DropdownMenu,
@@ -16,6 +16,7 @@ import {
   Select,
   Skeleton,
 } from "@/components/ui";
+import { FirstBookCard } from "./FirstBookCard";
 import { usePhoneLayout } from "@/components/ui/Sheet";
 import { DocumentCard, DocumentRow, documentListColumns } from "./DocumentCard";
 import { useBookReturn } from "./DocumentCover";
@@ -78,21 +79,8 @@ function descendants(collections: { id: string; parentId: string | null }[], id:
   return out;
 }
 
-export function FirstBookCard() {
-  return (
-    <section className="rounded-2xl border border-border bg-surface p-6 shadow-sm">
-      <h2 className="font-serif text-[23px] font-medium">Add your first book</h2>
-      <p className="mt-2 text-sm text-muted">Pick a PDF, EPUB, comic or other document to start reading.</p>
-      <Button variant="primary" size="lg" className="mt-4 h-11" onClick={() => void pickAndImportFiles()}>
-        <Plus /> Add books
-      </Button>
-      <p className="mt-4 text-[13px] text-muted">Tip: in your Files app, tap Open with → BookShelf</p>
-    </section>
-  );
-}
-
 export function LibraryView({ preset = {}, emptyTitle, emptyDescription, showFirstBookCard }: { preset?: Preset; emptyTitle?: string; emptyDescription?: string; showFirstBookCard?: boolean }) {
-  const phone = usePhoneLayout();
+  const loadFailed = useLibrary(s => s.loadFailed);
   const loaded = useLibrary((s) => s.loaded);
   const documents = useLibrary((s) => s.documents);
   const collections = useLibrary((s) => s.collections);
@@ -123,7 +111,7 @@ export function LibraryView({ preset = {}, emptyTitle, emptyDescription, showFir
       if (ids && !d.collectionIds.some((c) => ids.has(c))) return false;
       return true;
     });
-  }, [documents, collections, preset]);
+  }, [documents, collections, preset.collectionId, preset.includeSubcollections, preset.status, preset.favorites]);
   const shelfCounts = useMemo(() => {
     const counts: Record<Shelf, number> = { books: 0, documents: 0, presentations: 0 };
     for (const d of inScope) counts[SHELF_OF[d.format]]++;
@@ -243,8 +231,21 @@ export function LibraryView({ preset = {}, emptyTitle, emptyDescription, showFir
     );
   }
 
-  if (phone && showFirstBookCard && documents.length === 0) {
+  if (loadFailed || (showFirstBookCard && documents.length === 0)) {
     return <div className="mx-4 my-4"><FirstBookCard /></div>;
+  }
+
+  if (!inScope.length && !selected.size) {
+    return (
+      <EmptyState
+        icon={preset.favorites ? Star : BookOpen}
+        title={emptyTitle ?? "Nothing here yet"}
+        description={emptyDescription}
+        action={preset.collectionId
+          ? <Button variant="primary" onClick={() => pickAndImportFiles(preset.collectionId)}><Upload /> Import into this collection</Button>
+          : documents.length === 0 ? <Button onClick={() => pickAndImportFiles()}><Upload /> Add books</Button> : undefined}
+      />
+    );
   }
 
   const sortTrigger = (
@@ -255,7 +256,7 @@ export function LibraryView({ preset = {}, emptyTitle, emptyDescription, showFir
   );
 
   return (
-    <div className="flex flex-col">
+    <div className="flex flex-col" data-library-selecting={selected.size > 0 || undefined}>
       {/* Toolbar and bulk actions stick together on tablets/desktop so a wrapped toolbar is never covered.
           On phones the wrapper disappears: the toolbar sticks alone and the bulk bar scrolls. */}
       <div className="md:sticky md:top-0 md:z-10 max-md:contents">
@@ -401,7 +402,7 @@ export function LibraryView({ preset = {}, emptyTitle, emptyDescription, showFir
           </div>
         </ResponsivePopover>
         <span className="text-[12px] text-subtle max-[390px]:hidden">
-          <bdi dir="ltr">{filtered.length}</bdi> {filtered.length === 1 ? "document" : "documents"}
+          <bdi dir="ltr">{filtered.length} {filtered.length === 1 ? "document" : "documents"}</bdi>
         </span>
         <div className="ms-auto">
           <SegmentedControl
@@ -462,21 +463,12 @@ export function LibraryView({ preset = {}, emptyTitle, emptyDescription, showFir
 
       {/* Content */}
       {filtered.length === 0 ? (
-        documents.length === 0 ? (
-          <EmptyState
-            icon={BookOpen}
-            title="Your library is empty"
-            description="Drag PDFs, EPUBs, comics or text files anywhere in this window, or import them from your computer."
-            action={<Button variant="primary" onClick={() => pickAndImportFiles(preset.collectionId)}><Upload /> Import documents</Button>}
-          />
-        ) : (
-          <EmptyState
-            icon={preset.favorites ? Star : BookOpen}
-            title={text || activeFilters ? "No matches" : emptyTitle ?? "Nothing here yet"}
-            description={text || activeFilters ? "Try a different search or clear your filters." : emptyDescription}
-            action={text || activeFilters ? <Button onClick={() => { setText(""); setFilters(EMPTY); }}>Clear filters</Button> : preset.collectionId ? <Button onClick={() => pickAndImportFiles(preset.collectionId)}><Upload /> Import into this collection</Button> : undefined}
-          />
-        )
+        <EmptyState
+          icon={preset.favorites ? Star : BookOpen}
+          title="No matches"
+          description="Try a different search or clear your filters."
+          action={<Button onClick={() => { setText(""); setFilters(EMPTY); chooseShelf("all"); }}>Clear filters</Button>}
+        />
       ) : view === "grid" ? (
         <VirtualGrid docs={filtered} selected={selected} onSelect={onSelect} />
       ) : (

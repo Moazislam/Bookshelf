@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useId, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { Check } from "lucide-react";
@@ -23,6 +23,7 @@ export function collectionOptions(collections: Collection[], exclude?: string) {
 }
 
 export function CollectionDialog({ open, onOpenChange, collection, parentId, onCreated }: { open: boolean; onOpenChange: (v: boolean) => void; collection?: Collection; parentId?: string | null; onCreated?: (c: Collection) => void }) {
+  const formId = useId();
   const collections = useLibrary((s) => s.collections);
   const refresh = useLibrary((s) => s.refreshCollections);
   const navigate = useNavigate();
@@ -65,8 +66,15 @@ export function CollectionDialog({ open, onOpenChange, collection, parentId, onC
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent title={collection ? "Edit collection" : "New collection"} description="Collections group documents. A document can live in many collections.">
-        <form onSubmit={submit} className="flex flex-col gap-4">
+      <DialogContent title={collection ? "Edit collection" : "New collection"} description="A book can belong to several collections." footer={
+          <DialogFooter className="mt-0">
+            <Button onClick={() => onOpenChange(false)}>Cancel</Button>
+            <Button variant="primary" type="submit" form={formId} disabled={!name.trim() || busy}>
+              {busy ? "Saving…" : collection ? "Save" : "Create collection"}
+            </Button>
+          </DialogFooter>
+      }>
+        <form id={formId} onSubmit={submit} className="flex flex-col gap-4">
           <Field label="Name">
             <Input dir="auto" autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Philosophy, Thesis research" maxLength={80} />
           </Field>
@@ -85,14 +93,15 @@ export function CollectionDialog({ open, onOpenChange, collection, parentId, onC
             </Select>
           </Field>
           <Field label="Colour">
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               {Object.entries(SWATCHES).map(([k, v]) => (
                 <button
                   type="button"
                   key={k}
                   onClick={() => setColor(k)}
                   aria-label={k}
-                  className={cn("grid size-7 place-items-center rounded-full ring-offset-2 ring-offset-surface transition", color === k && "ring-2 ring-fg/40")}
+                  aria-pressed={color === k}
+                  className={cn("grid size-7 max-md:size-11 place-items-center rounded-full ring-offset-2 ring-offset-surface transition", color === k && "ring-2 ring-fg/40")}
                   style={{ background: v }}
                 >
                   {color === k && <Check className="size-3.5 text-white" />}
@@ -100,12 +109,6 @@ export function CollectionDialog({ open, onOpenChange, collection, parentId, onC
               ))}
             </div>
           </Field>
-          <DialogFooter>
-            <Button onClick={() => onOpenChange(false)}>Cancel</Button>
-            <Button variant="primary" type="submit" disabled={!name.trim() || busy}>
-              {collection ? "Save" : "Create collection"}
-            </Button>
-          </DialogFooter>
         </form>
       </DialogContent>
     </Dialog>

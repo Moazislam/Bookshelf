@@ -47,7 +47,7 @@
     "clsx": "^2.1.1",
     "cmdk": "^1.1.1",
     "docx-preview": "^0.4.1",
-    "dompurify": "^3.4.18",
+    "dompurify": "^3.5.0",
     "epubjs": "^0.3.93",
     "idb-keyval": "^6.3.0",
     "lucide-react": "^1.75.0",
@@ -76,6 +76,11 @@
     "typescript": "~6.0.3",
     "vite": "^8.0.16",
     "vitest": "^5.1.2"
+  },
+  "pnpm": {
+    "overrides": {
+      "epubjs>@xmldom/xmldom": "^0.8.15"
+    }
   },
   "license": "MIT"
 }

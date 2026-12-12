@@ -28,9 +28,9 @@ export const buttonVariants = cva(
         link: "text-accent underline-offset-4 hover:underline px-0",
       },
       size: {
-        sm: "h-7 px-2.5 text-[13px] [&_svg]:size-3.5",
-        md: "h-8.5 px-3.5 text-[13px] [&_svg]:size-4",
-        lg: "h-10 px-5 text-sm [&_svg]:size-4",
+        sm: "h-7 max-md:min-h-11 px-2.5 text-[13px] [&_svg]:size-3.5",
+        md: "h-8.5 max-md:min-h-11 px-3.5 text-[13px] [&_svg]:size-4",
+        lg: "h-10 max-md:min-h-12 px-5 text-sm [&_svg]:size-4",
         icon: "size-8 max-md:size-11 [&_svg]:size-4",
         "icon-sm": "size-7 max-md:size-11 [&_svg]:size-3.5",
       },
@@ -49,7 +49,7 @@ Button.displayName = "Button";
 // Inputs ------------------------------------------------------------------------
 
 const fieldBase =
-  "w-full rounded-md border border-border bg-surface px-3 text-[13px] text-fg placeholder:text-subtle shadow-sm transition-colors focus:outline-none focus:border-accent/70 focus:ring-3 focus:ring-ring/40 disabled:opacity-50";
+  "w-full max-md:min-h-11 max-md:text-base rounded-md border border-border bg-surface px-3 text-[13px] text-fg placeholder:text-subtle shadow-sm transition-colors focus:outline-none focus:border-accent/70 focus:ring-3 focus:ring-ring/40 disabled:opacity-50";
 
 export const Input = React.forwardRef<HTMLInputElement, React.InputHTMLAttributes<HTMLInputElement>>(({ className, ...props }, ref) => (
   <input ref={ref} className={cn(fieldBase, "h-8.5", className)} {...props} />
@@ -171,11 +171,28 @@ export function Separator({ className, vertical }: { className?: string; vertica
 }
 
 export function SegmentedControl<T extends string>({ value, onChange, options, className, size = "md" }: { value: T; onChange: (v: T) => void; options: { value: T; label: React.ReactNode; title?: string }[]; className?: string; size?: "sm" | "md" }) {
+  const changeWithKey = (event: React.KeyboardEvent<HTMLButtonElement>, index: number) => {
+    const group = event.currentTarget.parentElement;
+    if (!group || event.altKey || event.metaKey || event.ctrlKey) return;
+    const forward = getComputedStyle(group).direction === "rtl" ? -1 : 1;
+    const steps: Record<string, number> = {
+      ArrowLeft: -forward, ArrowRight: forward, ArrowUp: -1, ArrowDown: 1,
+      Home: -index, End: options.length - 1 - index,
+    };
+    if (!Object.hasOwn(steps, event.key)) return;
+    event.preventDefault();
+    const next = (index + steps[event.key] + options.length) % options.length;
+    onChange(options[next].value);
+    group.querySelectorAll<HTMLButtonElement>(":scope > button")[next]?.focus();
+  };
   return (
     <div className={cn("inline-flex rounded-md border border-border bg-bg-subtle p-0.5", className)} role="radiogroup">
-      {options.map((o) => (
+      {options.map((o, index) => (
         <button
           key={o.value}
+          type="button"
+          tabIndex={o.value === value ? 0 : -1}
+          onKeyDown={(event) => changeWithKey(event, index)}
           role="radio"
           aria-checked={value === o.value}
           title={o.title}
@@ -200,24 +217,50 @@ export const Dialog = DialogPrimitive.Root;
 export const DialogTrigger = DialogPrimitive.Trigger;
 export const DialogClose = DialogPrimitive.Close;
 
-export function DialogContent({ className, children, title, description, wide, ...props }: React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & { title: string; description?: string; wide?: boolean }) {
+// A WebView can resize only its visual viewport when the keyboard opens.
+function useDialogBounds() {
+  const [bounds, setBounds] = React.useState<React.CSSProperties>();
+  React.useLayoutEffect(() => {
+    const viewport = window.visualViewport;
+    if (!viewport) return;
+    const update = () => {
+      if (viewport.scale !== 1 || viewport.height >= window.innerHeight - 1) {
+        setBounds(undefined);
+        return;
+      }
+      setBounds({ top: viewport.offsetTop + viewport.height / 2, maxHeight: Math.max(0, viewport.height - 24) });
+    };
+    update();
+    viewport.addEventListener("resize", update);
+    viewport.addEventListener("scroll", update);
+    return () => {
+      viewport.removeEventListener("resize", update);
+      viewport.removeEventListener("scroll", update);
+    };
+  }, []);
+  return bounds;
+}
+
+export function DialogContent({ className, children, title, description, wide, footer, style, ...props }: React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & { title: string; description?: string; wide?: boolean; footer?: React.ReactNode }) {
+  const bounds = useDialogBounds();
   return (
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay className={cn("fixed inset-0 z-50 bg-black/30 backdrop-blur-[1px]", overlayMotion)} />
       <DialogPrimitive.Content
+        style={{ ...style, ...bounds }}
         className={cn(
-          "fixed left-1/2 top-1/2 z-50 flex max-h-[85vh] w-[calc(100vw-48px)] -translate-x-1/2 -translate-y-1/2 flex-col rounded-xl border border-border bg-surface shadow-lg focus:outline-none",
+          "fixed left-1/2 top-1/2 z-50 flex max-h-[85dvh] max-md:max-h-[calc(100dvh-2rem)] max-md:w-[calc(100vw-24px)] w-[calc(100vw-48px)] -translate-x-1/2 -translate-y-1/2 flex-col rounded-xl border border-border bg-surface shadow-lg focus:outline-none",
           surfaceMotion,
           wide ? "max-w-2xl" : "max-w-md",
           className,
         )}
         {...props}
       >
-        <div className="flex items-start justify-between gap-4 px-5 pt-5">
+        <div className="flex items-start justify-between gap-4 px-5 pt-5 max-md:pt-3 [@media(max-height:420px)]:pt-1">
           <div>
             <DialogPrimitive.Title className="font-serif text-[17px] font-medium">{title}</DialogPrimitive.Title>
             {description ? (
-              <DialogPrimitive.Description className="mt-1 text-[13px] text-muted">{description}</DialogPrimitive.Description>
+              <DialogPrimitive.Description className="mt-1 text-[13px] text-muted [@media(max-height:420px)]:sr-only">{description}</DialogPrimitive.Description>
             ) : (
               <DialogPrimitive.Description className="sr-only">{title}</DialogPrimitive.Description>
             )}
@@ -228,7 +271,8 @@ export function DialogContent({ className, children, title, description, wide, .
             </Button>
           </DialogPrimitive.Close>
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-5 pt-4">{children}</div>
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-5 pt-4">{children}</div>
+        {footer && <div className="shrink-0 border-t border-border px-4 py-3">{footer}</div>}
       </DialogPrimitive.Content>
     </DialogPrimitive.Portal>
   );

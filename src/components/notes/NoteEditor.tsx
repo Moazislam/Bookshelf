@@ -20,8 +20,9 @@ function ToolbarButton({ label, active, onClick, children }: { label: string; ac
         type="button"
         onMouseDown={(e) => e.preventDefault()}
         onClick={onClick}
-        className={cn("grid size-7 place-items-center rounded-md text-muted transition-colors hover:bg-bg-subtle hover:text-fg [&_svg]:size-4", active && "bg-bg-subtle text-fg")}
+        className={cn("grid size-7 max-md:size-11 shrink-0 place-items-center rounded-md text-muted transition-colors hover:bg-bg-subtle hover:text-fg [&_svg]:size-4", active && "bg-bg-subtle text-fg")}
         aria-label={label}
+        aria-pressed={active}
       >
         {children}
       </button>
@@ -40,7 +41,7 @@ function Toolbar({ editor }: { editor: Editor }) {
   }, [editor]);
   const c = () => editor.chain().focus();
   return (
-    <div className="flex flex-wrap items-center gap-0.5">
+    <div role="group" aria-label="Format note" className="flex flex-wrap items-center gap-0.5 max-md:min-w-0 max-md:flex-nowrap max-md:overflow-x-auto">
       <ToolbarButton label="Heading 1" active={editor.isActive("heading", { level: 1 })} onClick={() => c().toggleHeading({ level: 1 }).run()}><Heading1 /></ToolbarButton>
       <ToolbarButton label="Heading 2" active={editor.isActive("heading", { level: 2 })} onClick={() => c().toggleHeading({ level: 2 }).run()}><Heading2 /></ToolbarButton>
       <span className="mx-1 h-4 w-px bg-border" />
@@ -73,7 +74,7 @@ function Toolbar({ editor }: { editor: Editor }) {
 export function SaveIndicator({ state }: { state: SaveState }) {
   const label = { saved: "Saved", saving: "Saving…", dirty: "Unsaved changes", error: "Could not save — retrying" }[state];
   return (
-    <span className={cn("flex items-center gap-1.5 text-[12px]", state === "error" ? "text-danger" : "text-subtle")}>
+    <span role="status" className={cn("flex items-center gap-1.5 text-[12px]", state === "error" ? "text-danger" : "text-subtle")}>
       <span className={cn("size-1.5 rounded-full", state === "saved" ? "bg-success" : state === "error" ? "bg-danger" : "bg-warning animate-pulse")} />
       {label}
     </span>
@@ -93,10 +94,13 @@ export function NoteEditor({ note, onSaved, compact, autoFocus }: { note: Note; 
   const onSavedRef = useRef(onSaved);
   onSavedRef.current = onSaved;
 
+  const saving = useRef(false);
   const flush = useRef(async () => {
+    if (saving.current) return;
     clearTimeout(timer.current);
     const patch = pending.current;
     if (patch.title === undefined && patch.body === undefined) return;
+    saving.current = true;
     pending.current = {};
     setState("saving");
     try {
@@ -108,7 +112,12 @@ export function NoteEditor({ note, onSaved, compact, autoFocus }: { note: Note; 
       pending.current = { ...patch, ...pending.current };
       setState("error");
       timer.current = setTimeout(() => void flush.current(), 3000);
+      return;
+    } finally {
+      saving.current = false;
     }
+    // Keep writes ordered even when backgrounding during a save.
+    if (Object.keys(pending.current).length) void flush.current();
   });
 
   const schedule = (patch: { title?: string; body?: string }) => {
@@ -126,6 +135,7 @@ export function NoteEditor({ note, onSaved, compact, autoFocus }: { note: Note; 
       Placeholder.configure({ placeholder: "Write your thoughts… Markdown shortcuts like #, -, [ ] and > work as you type." }),
       Markdown,
     ],
+    editorProps: { attributes: { "aria-label": "Note body", role: "textbox", "aria-multiline": "true" } },
     content: note.body,
     contentType: "markdown",
     autofocus: autoFocus ? "end" : false,
@@ -135,8 +145,13 @@ export function NoteEditor({ note, onSaved, compact, autoFocus }: { note: Note; 
   // Flush when switching notes / unmounting / closing the window.
   useEffect(() => {
     const before = () => void flush.current();
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") before();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("beforeunload", before);
     return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("beforeunload", before);
       void flush.current();
     };
@@ -152,6 +167,7 @@ export function NoteEditor({ note, onSaved, compact, autoFocus }: { note: Note; 
           setTitle(e.target.value);
           schedule({ title: e.target.value });
         }}
+        aria-label="Note title"
         placeholder="Untitled note"
         className={cn("w-full bg-transparent font-serif font-medium outline-none placeholder:text-subtle", compact ? "text-[16px]" : "text-[26px]")}
       />
