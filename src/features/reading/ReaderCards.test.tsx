@@ -211,19 +211,33 @@ describe("reader cards", () => {
     expect(document.activeElement).toBe(document.querySelector("[data-reader-surface]"));
   });
 
-  it("returns focus to the Define trigger after closing the phone sheet", async () => {
+  it.each(["Define", "Translate"])("releases native selection before showing %s on phones", async (action) => {
     phone = true;
-    useReader.getState().set({ selection });
-    await act(async () => root.render(<TooltipProvider><SelectionPopover /><DefineHost /></TooltipProvider>));
-    const trigger = document.querySelector<HTMLButtonElement>("button[data-define-trigger]")!;
+    const clearSelection = vi.fn();
+    useReader.getState().set({ selection, engine: { clearSelection, goTo: vi.fn(), goToHighlight: vi.fn(), next: vi.fn(), prev: vi.fn(), bookmarkTarget: () => null } });
+    await act(async () => root.render(
+      <TooltipProvider>
+        <main data-reader-surface="" tabIndex={-1}>house</main>
+        <SelectionPopover /><DefineHost /><TranslateCard />
+      </TooltipProvider>,
+    ));
+    const surface = document.querySelector<HTMLElement>("[data-reader-surface]")!;
+    window.getSelection()!.selectAllChildren(surface);
+    expect(window.getSelection()!.toString()).toBe("house");
+    const trigger = document.querySelector<HTMLButtonElement>('button[aria-label="' + action + '"]')!;
     await act(async () => {
       trigger.focus();
       trigger.click();
     });
+    expect(clearSelection).toHaveBeenCalledOnce();
+    expect(window.getSelection()!.isCollapsed).toBe(true);
+    expect(useReader.getState().selection).toBeNull();
+    expect(trigger.isConnected).toBe(false);
+    if (action === "Define") expect(useDefine.getState().request?.word).toBe("house");
     const card = document.querySelector<HTMLElement>('[role="dialog"]')!;
     expect(card.contains(document.activeElement)).toBe(true);
     await act(async () => escape(document.activeElement!));
     await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
-    expect(document.activeElement).toBe(document.querySelector("[data-define-trigger]"));
+    expect(document.activeElement).toBe(surface);
   });
 });

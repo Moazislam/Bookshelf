@@ -129,7 +129,8 @@ export function ThemeToggle() {
 }
 
 export function TopBar() {
-  const notes = useLocation().pathname === "/notes";
+  const { pathname } = useLocation();
+  const fullSearch = pathname === "/" || /^\/library\/?$/.test(pathname);
   const phone = usePhoneLayout();
   const toggleSidebar = useUI((s) => s.toggleSidebar);
   const setSearchOpen = useUI((s) => s.setSearchOpen);
@@ -157,10 +158,10 @@ export function TopBar() {
         ))}
       </nav>
 
-      {notes ? (
+      {!fullSearch ? (
         <>
-          {phone && <><h1 className="sr-only">Notes &amp; Highlights</h1><NotesTabs /></>}
-          <IconButton label="Search library" className="ms-auto" onClick={() => setSearchOpen(true)}><Search /></IconButton>
+          {phone && pathname === "/notes" && <><h1 className="sr-only">Notes &amp; Highlights</h1><NotesTabs /></>}
+          <IconButton data-tour="search" label="Search library" className="ms-auto" onClick={() => setSearchOpen(true)}><Search /></IconButton>
         </>
       ) : <button
         data-tour="search"

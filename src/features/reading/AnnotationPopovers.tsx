@@ -4,7 +4,7 @@ import { openTranslate } from "@/features/translate/TranslateCard";
 import { toast } from "sonner";
 import { reportAction } from "@/features/feedback/report";
 import { api, errorMessage } from "@/services/api";
-import { androidHaptic } from "@/services/androidSystem";
+import { androidHaptic, isAndroidApp } from "@/services/androidSystem";
 import { BackPriority, useBackHandler } from "@/hooks/useBackHandler";
 import { useReducedMotion } from "@/hooks/useReducedMotion";
 import { useReader, HIGHLIGHT_COLORS, isCustomColor, swatchOf, type PendingSelection } from "./store";
@@ -219,6 +219,9 @@ export function SelectionPopover({ onReadAloud }: { onReadAloud?: (selection: Pe
   const defining = useDefine((s) => s.request !== null);
   if (!selection || !doc || defining) return null;
   const word = singleWord(selection.text);
+  // Android's selection toolbar floats above the WebView, even over a modal.
+  // Keep the captured text and geometry, but release the range before opening.
+  const releaseForLookup = phone || isAndroidApp();
 
   const create = async (color: HighlightColor, withComment = false) => {
     try {
@@ -270,7 +273,10 @@ export function SelectionPopover({ onReadAloud }: { onReadAloud?: (selection: Pe
       </Tooltip>
       {word && (
         <Tooltip content="Define" side="top">
-          <Button variant="ghost" size="icon-sm" onClick={() => useDefine.getState().open({ word, rect: selection.rect })} data-define-trigger="" aria-label="Define">
+          <Button variant="ghost" size="icon-sm" onClick={() => {
+            if (releaseForLookup) dismiss();
+            useDefine.getState().open({ word, rect: selection.rect });
+          }} data-define-trigger="" aria-label="Define">
             <BookOpenText />
           </Button>
         </Tooltip>
@@ -282,9 +288,9 @@ export function SelectionPopover({ onReadAloud }: { onReadAloud?: (selection: Pe
             size="icon-sm"
             aria-label="Translate"
             onClick={() => {
-              openTranslate({ text: selection.text, rect: selection.rect, docId: doc.id, language: doc.language });
-              if (phone) dismiss();
+              if (releaseForLookup) dismiss();
               else set({ selection: null });
+              openTranslate({ text: selection.text, rect: selection.rect, docId: doc.id, language: doc.language });
             }}
           >
             <Languages />
