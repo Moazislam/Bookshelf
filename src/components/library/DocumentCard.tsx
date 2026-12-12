@@ -29,13 +29,20 @@ export const documentListColumns = (compact: boolean) =>
     "max-md:grid-cols-[44px_minmax(0,1fr)_44px] max-md:[&>*:nth-child(n+3):nth-child(-n+7)]:hidden",
   );
 
-export const DocumentCard = memo(function DocumentCard({ doc, selected, selecting, onSelect }: CardProps) {
+function useDocumentActivation({ doc, selected, selecting, onSelect }: CardProps, source: "library-grid" | "library-list") {
   const openBook = useOpenBook();
-  const open = (e: React.MouseEvent) => {
+  const activate = (e: React.MouseEvent) => {
+    if (!e.currentTarget.contains(e.target as Node)) return;
     if (selecting || e.ctrlKey || e.metaKey || e.shiftKey) return onSelect(doc.id, e);
     if (doc.missing) return void relinkDocument(doc);
-    openBook(`/read/${doc.id}`, "library-grid");
+    openBook(`/read/${doc.id}`, source);
   };
+  const action = selecting ? (selected ? "Deselect" : "Select") : doc.missing ? "Locate" : "Open";
+  return { activate, label: action + " " + doc.title };
+}
+
+export const DocumentCard = memo(function DocumentCard({ doc, selected, selecting, onSelect }: CardProps) {
+  const activation = useDocumentActivation({ doc, selected, selecting, onSelect }, "library-grid");
   return (
     <DocumentMenu
       doc={doc}
@@ -44,17 +51,10 @@ export const DocumentCard = memo(function DocumentCard({ doc, selected, selectin
       {(menu, sheetOpen) => (
         <div
           className={cn("group relative flex cursor-default flex-col rounded-lg p-2 transition-colors max-md:p-0 max-md:active:bg-accent-soft max-md:motion-reduce:transition-none", selected ? "bg-accent-soft ring-1 ring-accent/40" : "hover:bg-surface/70")}
-          onClick={(event) => { if (!sheetOpen && event.currentTarget.contains(event.target as Node)) open(event); }}
-          onKeyDown={(e) => e.target === e.currentTarget && e.key === "Enter" && openBook(`/read/${doc.id}`, "library-grid")}
-          tabIndex={0}
-          role="button"
-          aria-label={`Open ${doc.title}`}
+          onClick={sheetOpen ? undefined : activation.activate}
         >
           <div className="relative">
             <BookTransitionCover source="library-grid" doc={doc} className={cn("aspect-[2/3] w-full rounded-[5px] shadow-md transition-transform duration-(--motion-fast) ease-(--motion-ease) md:group-hover:shadow-lg motion-safe:md:group-hover:-translate-y-0.5 motion-safe:[@media(pointer:coarse)]:group-active:scale-[0.98]", doc.missing && "opacity-50 grayscale")} />
-            <span className="absolute bottom-1.5 start-1.5 rounded-[4px] bg-black/55 px-1.5 py-px text-[10px] font-medium text-white backdrop-blur-sm">
-              {FORMAT_LABEL[doc.format]}
-            </span>
             {doc.favorite && <Star className="absolute end-2 top-2 size-4 fill-amber-400 text-amber-400 drop-shadow max-md:bottom-2 max-md:top-auto" />}
             {doc.missing && (
               <span className="absolute inset-x-2 top-2 flex items-center justify-center gap-1 rounded bg-danger px-1.5 py-1 text-[11px] font-medium text-white max-md:bottom-7 max-md:top-auto">
@@ -82,13 +82,18 @@ export const DocumentCard = memo(function DocumentCard({ doc, selected, selectin
           </div>
           <div className="mt-2.5 flex items-start gap-1 px-0.5">
             <div className="min-w-0 flex-1">
-              <h3 className="line-clamp-2 text-[13px] font-semibold leading-snug" title={doc.title}>
-                <bdi dir="auto">{doc.title}</bdi>
+              <h3 className="text-[13px] font-semibold leading-snug" title={doc.title}>
+                <button type="button" aria-label={activation.label} className="line-clamp-2 w-full text-start focus-visible:outline-offset-0">
+                  <bdi dir="auto">{doc.title}</bdi>
+                </button>
               </h3>
               <p className="mt-0.5 truncate text-[12px] text-muted"><bdi dir="auto">{doc.author || "Unknown author"}</bdi></p>
-              <p className="mt-1 flex items-center gap-1.5 text-[11px] text-subtle">
-                <StatusDot status={doc.status} />
-                {doc.status === "reading" ? <bdi dir="ltr">{Math.round(doc.progress * 100)}%</bdi> : STATUS_LABEL[doc.status]}
+              <p className="mt-1 flex items-center gap-1.5 text-[11px] text-muted">
+                <span className="shrink-0 rounded bg-bg-subtle px-1.5 py-px text-[10px] font-medium">{FORMAT_LABEL[doc.format]}</span>
+                <span className="inline-flex min-w-0 items-center gap-1.5">
+                  <StatusDot status={doc.status} />
+                  {doc.status === "reading" ? <bdi dir="ltr">{Math.round(doc.progress * 100)}%</bdi> : <span className="truncate">{STATUS_LABEL[doc.status]}</span>}
+                </span>
               </p>
             </div>
             {menu}
@@ -100,18 +105,13 @@ export const DocumentCard = memo(function DocumentCard({ doc, selected, selectin
 });
 
 export const DocumentRow = memo(function DocumentRow({ doc, selected, selecting, onSelect, tagNames, style, compact }: CardProps & { tagNames: string; style?: React.CSSProperties; compact: boolean }) {
-  const openBook = useOpenBook();
+  const activation = useDocumentActivation({ doc, selected, selecting, onSelect }, "library-list");
   return (
     <DocumentMenu doc={doc} className="grid size-7 place-items-center rounded-md text-subtle opacity-0 hover:bg-bg-subtle hover:text-fg group-hover:opacity-100 group-focus-within:opacity-100 data-[state=open]:opacity-100 max-md:size-11 max-md:opacity-100 max-md:active:bg-bg-subtle">
       {(menu, sheetOpen) => (
         <div
           style={style}
-          onClick={(e) => {
-            if (sheetOpen || !e.currentTarget.contains(e.target as Node)) return;
-            if (selecting || e.ctrlKey || e.metaKey || e.shiftKey) return onSelect(doc.id, e);
-            if (doc.missing) return void relinkDocument(doc);
-            openBook(`/read/${doc.id}`, "library-list");
-          }}
+          onClick={sheetOpen ? undefined : activation.activate}
           className={cn(
             "group grid h-14 cursor-default items-center gap-3 border-b border-border/70 px-3 text-[13px] max-md:active:bg-accent-soft",
             documentListColumns(compact),
@@ -132,7 +132,7 @@ export const DocumentRow = memo(function DocumentRow({ doc, selected, selecting,
             <BookTransitionCover source="library-list" doc={doc} className={cn("h-10 w-7 shrink-0 rounded-[3px] shadow-sm", doc.missing && "opacity-50 grayscale")} small />
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
-                <span dir="auto" className="truncate font-medium">{doc.title}</span>
+                <button type="button" aria-label={activation.label} className="min-w-0 truncate text-start font-medium"><bdi dir="auto">{doc.title}</bdi></button>
                 {doc.favorite && <Star className="size-3 shrink-0 fill-amber-400 text-amber-400" />}
                 {doc.missing && <Unlink className="size-3 shrink-0 text-danger" />}
               </div>

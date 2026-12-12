@@ -41,8 +41,8 @@ function ContinueHero({ doc }: { doc: Document }) {
   const fresh = doc.openedAt === null;
 
   return (
-    <article className="resume-card flex items-center gap-5 rounded-2xl border border-border p-5 shadow-sm max-[340px]:flex-col md:gap-7 md:p-6">
-      <BookTransitionCover source="dashboard-continue" doc={doc} className="aspect-[2/3] w-[30%] max-[340px]:w-20 shrink-0 rounded-[4px] shadow-md md:w-[136px]" />
+    <article className="resume-card flex items-center gap-5 rounded-2xl border border-border p-5 shadow-sm max-[340px]:gap-3 max-[340px]:p-3 md:gap-7 md:p-6">
+      <BookTransitionCover source="dashboard-continue" doc={doc} className="aspect-[2/3] w-[30%] max-[340px]:w-16 shrink-0 rounded-[4px] shadow-md md:w-[136px]" />
       <div className="w-full min-w-0 flex-1">
         <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-accent">
           {fresh ? "Ready to read" : "In progress"}
