@@ -12,6 +12,7 @@ import { useSettings } from "@/stores/settings";
 import { cn } from "@/utils";
 import { overlayMotion, surfaceMotion } from "./motion";
 import { Sheet, usePhoneLayout } from "./Sheet";
+import { useOverlayBounds } from "./useOverlayBounds";
 
 // Button ------------------------------------------------------------------------
 
@@ -207,32 +208,8 @@ export const Dialog = DialogPrimitive.Root;
 export const DialogTrigger = DialogPrimitive.Trigger;
 export const DialogClose = DialogPrimitive.Close;
 
-// A WebView can resize only its visual viewport when the keyboard opens.
-function useDialogBounds() {
-  const [bounds, setBounds] = React.useState<React.CSSProperties>();
-  React.useLayoutEffect(() => {
-    const viewport = window.visualViewport;
-    if (!viewport) return;
-    const update = () => {
-      if (viewport.scale !== 1 || viewport.height >= window.innerHeight - 1) {
-        setBounds(undefined);
-        return;
-      }
-      setBounds({ top: viewport.offsetTop + viewport.height / 2, maxHeight: Math.max(0, viewport.height - 24) });
-    };
-    update();
-    viewport.addEventListener("resize", update);
-    viewport.addEventListener("scroll", update);
-    return () => {
-      viewport.removeEventListener("resize", update);
-      viewport.removeEventListener("scroll", update);
-    };
-  }, []);
-  return bounds;
-}
-
 export function DialogContent({ className, children, title, description, wide, footer, style, ...props }: React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & { title: string; description?: string; wide?: boolean; footer?: React.ReactNode }) {
-  const bounds = useDialogBounds();
+  const bounds = useOverlayBounds("dialog");
   return (
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay className={cn("fixed inset-0 z-50 bg-black/30 backdrop-blur-[1px]", overlayMotion)} />

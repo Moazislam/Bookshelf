@@ -86,3 +86,28 @@ it("keeps multi-choice menus open and respects disabled controls", async () => {
   expect(change).toHaveBeenCalledWith("stats");
   expect(trigger.getAttribute("aria-expanded")).toBe("true");
 });
+
+it("keeps the search and results above a keyboard that resizes only the visual viewport", async () => {
+  const viewport = Object.assign(new EventTarget(), { scale: 1, height: 800, offsetTop: 0 });
+  vi.stubGlobal("innerHeight", 800);
+  vi.stubGlobal("visualViewport", viewport);
+  const options = Array.from({ length: 17 }, (_, id) => ({ id, label: "Voice " + id }));
+  await act(async () => root.render(<Picker title="Voice" value={0} onChange={vi.fn()} options={options} />));
+  await act(async () => host.querySelector("button")!.click());
+  const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+  expect(dialog.querySelector("input")).toBeTruthy();
+  act(() => {
+    viewport.height = 500;
+    viewport.offsetTop = 12;
+    viewport.dispatchEvent(new Event("resize"));
+  });
+  expect(dialog.style.bottom).toBe("288px");
+  expect(dialog.style.maxHeight).toBe("476px");
+  act(() => {
+    viewport.height = 800;
+    viewport.offsetTop = 0;
+    viewport.dispatchEvent(new Event("resize"));
+  });
+  expect(dialog.style.bottom).toBe("");
+  expect(dialog.style.maxHeight).toBe("");
+});

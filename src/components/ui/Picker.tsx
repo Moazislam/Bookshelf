@@ -97,7 +97,7 @@ export function Picker<const T extends string | number>({
   const visible = needle ? options.filter((o) => o.label.toLocaleLowerCase().includes(needle)) : options;
   return (
     <Sheet title={title} trigger={control} open={open} onOpenChange={changeOpen}
-      backPriority={BackPriority.selection + 1} bodyClassName="pt-2" className="mx-auto max-w-xl">
+      backPriority={BackPriority.selection + 1} bodyClassName="pt-2" className={cn("mx-auto max-w-xl", searchable && "h-[85dvh]")}>
       {open && <div className="space-y-1">
         {searchable && <div className="sticky top-0 z-10 bg-surface px-1 pb-2 pt-1">
           <Input type="search" aria-label={`Search ${title}`} placeholder="Search options…" dir="auto"

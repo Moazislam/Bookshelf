@@ -4,6 +4,7 @@ import { X } from "lucide-react";
 import { BackPriority, useBackHandler } from "@/hooks/useBackHandler";
 import { cn } from "@/utils";
 import { overlayMotion } from "./motion";
+import { useOverlayBounds } from "./useOverlayBounds";
 
 let phoneLayout: MediaQueryList | undefined;
 const phoneQuery = () => phoneLayout ??= window.matchMedia("not all and (min-width: 48rem)");
@@ -31,6 +32,7 @@ interface SheetProps {
 }
 
 export function Sheet({ open, onOpenChange, title, trigger, children, className, bodyClassName, backPriority = BackPriority.overlay, onCloseAutoFocus, onEscapeKeyDown }: SheetProps) {
+  const bounds = useOverlayBounds("sheet", open);
   const drag = useRef<{ id: number; y: number } | null>(null);
   const [offset, setOffset] = useState(0);
   const exitContent = useRef({ title, children, onCloseAutoFocus });
@@ -94,7 +96,7 @@ export function Sheet({ open, onOpenChange, title, trigger, children, className,
             !offset && "transition-[translate] duration-(--motion-normal) ease-(--motion-ease)",
             className,
           )}
-          style={offset ? { "--sheet-drag-offset": `${offset}px`, translate: open ? `0 ${offset}px` : undefined } as CSSProperties : undefined}
+          style={offset ? { ...bounds, "--sheet-drag-offset": `${offset}px`, translate: open ? `0 ${offset}px` : undefined } as CSSProperties : bounds}
         >
           <div
             aria-hidden="true"
