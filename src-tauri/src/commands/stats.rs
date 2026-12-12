@@ -265,3 +265,27 @@ pub async fn get_resume_details(state: State<'_, AppState>, document_id: String)
     };
     Ok(ResumeDetails { section, active_seconds, pages_read })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn streak_counts_active_local_days_without_a_cutoff() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            "CREATE TABLE reading_sessions (started_at INTEGER, active_seconds INTEGER);
+             INSERT INTO reading_sessions VALUES (unixepoch('now') * 1000, 0),
+                                               (unixepoch('now', '+2 days') * 1000, 60);",
+        ).unwrap();
+        assert_eq!(streak(&db), 0);
+        db.execute_batch(
+            "WITH RECURSIVE days(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM days WHERE n < 401)
+             INSERT INTO reading_sessions
+             SELECT unixepoch(date('now','localtime', '-' || n || ' days') || ' 12:00', 'utc') * 1000, 30 FROM days;",
+        ).unwrap();
+        assert_eq!(streak(&db), 401);
+        db.execute_batch("INSERT INTO reading_sessions VALUES (unixepoch('now') * 1000, 15);").unwrap();
+        assert_eq!(streak(&db), 402);
+    }
+}

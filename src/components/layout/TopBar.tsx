@@ -1,3 +1,4 @@
+import { NotesTabs } from "./NotesTabs";
 import { Picker } from "@/components/ui/Picker";
 import { useEffect, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
@@ -158,7 +159,7 @@ export function TopBar() {
 
       {notes ? (
         <>
-          {phone && <h1 className="min-w-0 flex-1 truncate font-serif text-xl font-medium">Notes &amp; Highlights</h1>}
+          {phone && <><h1 className="sr-only">Notes &amp; Highlights</h1><NotesTabs /></>}
           <IconButton label="Search library" className="ms-auto" onClick={() => setSearchOpen(true)}><Search /></IconButton>
         </>
       ) : <button

@@ -1,3 +1,4 @@
+import { NotesTabs } from "@/components/layout/NotesTabs";
 import { Picker } from "@/components/ui/Picker";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
@@ -7,7 +8,7 @@ import { toast } from "sonner";
 import { api, errorMessage } from "@/services/api";
 import { useBreadcrumbs, useAsync } from "@/hooks";
 import { useLibrary } from "@/stores/library";
-import { Button, EmptyState, Input, ResponsivePopover, SegmentedControl, Skeleton, Tooltip } from "@/components/ui";
+import { Button, EmptyState, Input, ResponsivePopover, Skeleton, Tooltip } from "@/components/ui";
 import { NoteEditor } from "@/components/notes/NoteEditor";
 import { TagPicker } from "@/components/library/TagPicker";
 import { HIGHLIGHT_COLORS, isCustomColor, swatchOf } from "@/features/reading/store";
@@ -237,7 +238,7 @@ function HighlightsWorkspace() {
         <div className="mx-auto flex max-w-4xl items-center gap-2">
           <div className="relative min-w-0 flex-1">
             <Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-subtle" />
-            <Input type="search" aria-label="Search highlights, comments and titles" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search highlights" className="h-11 rounded-xl ps-9" />
+            <Input type="search" aria-label="Search highlights, comments and titles" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search" className="h-11 rounded-xl ps-9" />
           </div>
           <ResponsivePopover title="Filter highlights" open={filtersOpen} onOpenChange={setFiltersOpen} className="w-80 p-4" trigger={
             <Button size="icon" className={cn("relative size-11 rounded-xl", filterCount > 0 && "bg-accent-soft text-accent")} aria-label={filterCount ? "Filters applied, " + filterCount : "Filter highlights"}>
@@ -307,24 +308,17 @@ function HighlightsWorkspace() {
 }
 
 export function NotesPage() {
-  const [params, setParams] = useSearchParams();
+  const [params] = useSearchParams();
   const view = params.get("view") === "highlights" ? "highlights" : "notes";
   useBreadcrumbs([{ label: "Notes & Highlights" }]);
   useEffect(() => () => { void flushUndoRemovals(); }, [view]);
   return (
     <div className="flex h-full flex-col">
-      <div className="flex items-center justify-between gap-3 px-4 py-2 md:px-8 md:py-5">
+      <div className="hidden items-center justify-between gap-3 px-8 py-5 md:flex">
         <h1 className="hidden font-serif text-[28px] font-medium md:block">Notes &amp; Highlights</h1>
-        <SegmentedControl className="max-md:w-full max-md:[&_button]:flex-1 max-md:[&_button]:px-1"
-          value={view}
-          onChange={(v) => setParams(v === "highlights" ? { view: v } : {})}
-          options={[
-            { value: "notes", label: <><StickyNote /> Notes</> },
-            { value: "highlights", label: <><Highlighter /> Highlights</> },
-          ]}
-        />
+        <NotesTabs />
       </div>
-      <div className="flex min-h-0 flex-1 flex-col border-t border-border">{view === "notes" ? <NotesWorkspace /> : <HighlightsWorkspace />}</div>
+      <div className="flex min-h-0 flex-1 flex-col md:border-t border-border">{view === "notes" ? <NotesWorkspace /> : <HighlightsWorkspace />}</div>
     </div>
   );
 }

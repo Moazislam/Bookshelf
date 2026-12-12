@@ -99,9 +99,9 @@ export function StatisticsPage() {
         <p className="mt-2 font-serif text-4xl font-medium tabular-nums"><bdi>{formatDuration(sum("seconds"))}</bdi></p>
         <p className="mt-1 text-sm text-muted">{active} active {active === 1 ? "day" : "days"} · {sum("sessions")} {sum("sessions") === 1 ? "session" : "sessions"}</p>
         <Activity key={range} days={days} />
-        <dl className="mt-4 grid grid-cols-[repeat(auto-fit,minmax(7rem,1fr))] gap-3">
+        <dl className="mt-4 grid grid-cols-3 gap-2 [overflow-wrap:anywhere]">
           {([["Pages read", "pages"], ["Finished", "completed"], ["Highlights", "highlights"]] as const).map(([label, field]) => (
-            <div key={field}><dt className="text-sm text-muted">{label}</dt><dd className="text-xl font-semibold">{sum(field).toLocaleString()}</dd></div>
+            <div key={field}><dt className="text-[13px] text-muted">{label}</dt><dd className="text-xl font-semibold">{sum(field).toLocaleString()}</dd></div>
           ))}
         </dl>
         <p className="mt-3 text-xs text-muted">Pages include screens viewed for at least 4 seconds.</p>
