@@ -106,7 +106,7 @@ fn rootfile_path(container: &str) -> Option<String> {
     let mut reader = Reader::from_str(container);
     loop {
         match reader.read_event() {
-            Ok(Event::Start(e)) | Ok(Event::Empty(e)) if e.local_name().as_ref() == b"rootfile" => {
+            Ok(Event::Start(e)) | Ok(Event::Empty(e)) if e.local_name().as_ref() == "rootfile" => {
                 return attr(&e, "full-path");
             }
             Ok(Event::Eof) | Err(_) => return None,
@@ -123,7 +123,7 @@ fn parse_opf(xml: &str) -> Opf {
     loop {
         match reader.read_event() {
             Ok(Event::Start(e)) => {
-                let name = String::from_utf8_lossy(e.local_name().as_ref()).to_string();
+                let name = e.local_name().as_ref().to_string();
                 handle_element(&mut opf, &name, &e);
                 if matches!(name.as_str(), "title" | "creator" | "description" | "publisher" | "date" | "language") {
                     current = Some(name);
@@ -131,20 +131,13 @@ fn parse_opf(xml: &str) -> Opf {
                 }
             }
             Ok(Event::Empty(e)) => {
-                let name = String::from_utf8_lossy(e.local_name().as_ref()).to_string();
+                let name = e.local_name().as_ref().to_string();
                 handle_element(&mut opf, &name, &e);
             }
-            Ok(Event::Text(t)) => {
-                if current.is_some() {
-                    if let Ok(s) = t.unescape() {
-                        text.push_str(&s);
-                    }
-                }
-            }
-            Ok(Event::CData(t)) => {
-                if current.is_some() {
-                    text.push_str(&String::from_utf8_lossy(&t));
-                }
+            Ok(Event::Text(t)) if current.is_some() => text.push_str(&t.xml10_content()),
+            Ok(Event::CData(t)) if current.is_some() => text.push_str(&t.xml10_content()),
+            Ok(Event::GeneralRef(r)) if current.is_some() => {
+                let _ = super::zip_util::append_reference(&mut text, &r);
             }
             Ok(Event::End(_)) => {
                 if let Some(name) = current.take() {
@@ -221,6 +214,11 @@ mod tests {
         assert_eq!(resolve("OEBPS/", "Text/ch1.xhtml#a"), "OEBPS/Text/ch1.xhtml");
         assert_eq!(resolve("OEBPS/Text/", "../Images/c.jpg"), "OEBPS/Images/c.jpg");
         assert_eq!(resolve("", "c.jpg"), "c.jpg");
+    }
+    #[test]
+    fn keeps_xml_references_and_mixed_scripts_in_titles() {
+        let opf = parse_opf("<package><metadata><title>Art &amp; &#x643;تاب</title></metadata></package>");
+        assert_eq!(opf.title.as_deref(), Some("Art & كتاب"));
     }
     #[test]
     fn parses_opf() {

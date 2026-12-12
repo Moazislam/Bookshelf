@@ -10,17 +10,17 @@ use std::io::{BufRead, BufReader, Read};
 use std::path::Path;
 use zip::ZipArchive;
 
-const WORD: &[u8] = b"http://schemas.openxmlformats.org/wordprocessingml/2006/main";
-const STRICT_WORD: &[u8] = b"http://purl.oclc.org/ooxml/wordprocessingml/main";
-const DRAWING: &[u8] = b"http://schemas.openxmlformats.org/drawingml/2006/main";
-const STRICT_DRAWING: &[u8] = b"http://purl.oclc.org/ooxml/drawingml/main";
-const PRESENTATION: &[u8] = b"http://schemas.openxmlformats.org/presentationml/2006/main";
-const STRICT_PRESENTATION: &[u8] = b"http://purl.oclc.org/ooxml/presentationml/main";
-const REL: &[u8] = b"http://schemas.openxmlformats.org/officeDocument/2006/relationships";
-const STRICT_REL: &[u8] = b"http://purl.oclc.org/ooxml/officeDocument/relationships";
-const COMPATIBILITY: &[u8] = b"http://schemas.openxmlformats.org/markup-compatibility/2006";
-const DC: &[u8] = b"http://purl.org/dc/elements/1.1/";
-const DC_TERMS: &[u8] = b"http://purl.org/dc/terms/";
+const WORD: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+const STRICT_WORD: &str = "http://purl.oclc.org/ooxml/wordprocessingml/main";
+const DRAWING: &str = "http://schemas.openxmlformats.org/drawingml/2006/main";
+const STRICT_DRAWING: &str = "http://purl.oclc.org/ooxml/drawingml/main";
+const PRESENTATION: &str = "http://schemas.openxmlformats.org/presentationml/2006/main";
+const STRICT_PRESENTATION: &str = "http://purl.oclc.org/ooxml/presentationml/main";
+const REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+const STRICT_REL: &str = "http://purl.oclc.org/ooxml/officeDocument/relationships";
+const COMPATIBILITY: &str = "http://schemas.openxmlformats.org/markup-compatibility/2006";
+const DC: &str = "http://purl.org/dc/elements/1.1/";
+const DC_TERMS: &str = "http://purl.org/dc/terms/";
 const CHUNK_TARGET: usize = 3000;
 
 type Zip = ZipArchive<BufReader<File>>;
@@ -77,10 +77,10 @@ fn xml_error(error: impl std::fmt::Display) -> AppError {
     AppError::Invalid(format!("Invalid Office document XML: {error}"))
 }
 
-fn namespace(result: ResolveResult<'_>) -> &[u8] {
+fn namespace(result: ResolveResult<'_>) -> &str {
     match result {
         ResolveResult::Bound(Namespace(uri)) => uri,
-        _ => b"",
+        _ => "",
     }
 }
 
@@ -99,12 +99,12 @@ fn core_metadata(xml: &str) -> AppResult<Extracted> {
     loop {
         match reader.read_event().map_err(xml_error)? {
             Event::Start(e) => {
-                let field = match (namespace(reader.resolve_element(e.name()).0), e.local_name().as_ref()) {
-                    (DC, b"title") => &mut extracted.title,
-                    (DC, b"creator") => &mut extracted.author,
-                    (DC, b"description") => &mut extracted.description,
-                    (DC_TERMS, b"created") => &mut extracted.published,
-                    (DC, b"language") => &mut extracted.language,
+                let field = match (namespace(reader.resolver().resolve_element(e.name()).0), e.local_name().as_ref()) {
+                    (DC, "title") => &mut extracted.title,
+                    (DC, "creator") => &mut extracted.author,
+                    (DC, "description") => &mut extracted.description,
+                    (DC_TERMS, "created") => &mut extracted.published,
+                    (DC, "language") => &mut extracted.language,
                     _ => continue,
                 };
                 *field = clean_meta(Some(element_text(&mut reader, e.name())?));
@@ -119,8 +119,9 @@ fn element_text(reader: &mut NsReader<&[u8]>, end: QName<'_>) -> AppResult<Strin
     let mut text = String::new();
     loop {
         match reader.read_event().map_err(xml_error)? {
-            Event::Text(value) => text.push_str(&value.unescape().map_err(xml_error)?),
-            Event::CData(value) => text.push_str(&value.decode().map_err(xml_error)?),
+            Event::Text(value) => text.push_str(&value.xml10_content()),
+            Event::GeneralRef(r) => super::zip_util::append_reference(&mut text, &r)?,
+            Event::CData(value) => text.push_str(&value.xml10_content()),
             Event::End(e) if e.name() == end => return Ok(text),
             Event::Eof => return Err(xml_error("unexpected end of text element")),
             _ => {}
@@ -156,10 +157,10 @@ fn word_paragraphs(document: impl BufRead) -> AppResult<Vec<Paragraph>> {
             continue;
         }
         match event {
-            Event::Start(e) => match (namespace(reader.resolve_element(e.name()).0), e.local_name().as_ref()) {
-                (COMPATIBILITY, b"Fallback") => fallback_depth = 1,
-                (WORD | STRICT_WORD, b"body") => in_body = true,
-                (WORD | STRICT_WORD, b"p") if in_body => {
+            Event::Start(e) => match (namespace(reader.resolver().resolve_element(e.name()).0), e.local_name().as_ref()) {
+                (COMPATIBILITY, "Fallback") => fallback_depth = 1,
+                (WORD | STRICT_WORD, "body") => in_body = true,
+                (WORD | STRICT_WORD, "p") if in_body => {
                     // Reserve the paragraph at its start so nested text boxes follow their containing paragraph.
                     active.push(paragraphs.len());
                     paragraphs.push(Paragraph::default());
@@ -168,29 +169,38 @@ fn word_paragraphs(document: impl BufRead) -> AppResult<Vec<Paragraph>> {
                     if let Some(&i) = active.last() {
                         let paragraph = &mut paragraphs[i];
                         match name {
-                            b"t" => in_text = true,
-                            b"tab" => paragraph.text.push('\t'),
-                            b"br" | b"cr" => paragraph.text.push('\n'),
-                            b"pStyle" => paragraph.heading = attr(&e, "val").is_some_and(|style| is_heading(&style)),
+                            "t" => in_text = true,
+                            "tab" => paragraph.text.push('\t'),
+                            "br" | "cr" => paragraph.text.push('\n'),
+                            "pStyle" => paragraph.heading = attr(&e, "val").is_some_and(|style| is_heading(&style)),
                             _ => {}
                         }
                     }
                 }
                 _ => {}
             },
-            Event::End(e) => match (namespace(reader.resolve_element(e.name()).0), e.local_name().as_ref()) {
-                (WORD | STRICT_WORD, b"t") => in_text = false,
-                (WORD | STRICT_WORD, b"p") => {
+            Event::End(e) => match (namespace(reader.resolver().resolve_element(e.name()).0), e.local_name().as_ref()) {
+                (WORD | STRICT_WORD, "t") => in_text = false,
+                (WORD | STRICT_WORD, "p") => {
                     active.pop();
                 }
-                (WORD | STRICT_WORD, b"body") => in_body = false,
+                (WORD | STRICT_WORD, "body") => in_body = false,
                 _ => {}
             },
+            Event::GeneralRef(r) if in_text => {
+                if let Some(&i) = active.last() {
+                    super::zip_util::append_reference(&mut paragraphs[i].text, &r)?;
+                }
+            }
             Event::Text(value) if in_text => {
-                paragraphs[*active.last().unwrap()].text.push_str(&value.unescape().map_err(xml_error)?)
+                if let Some(&i) = active.last() {
+                    paragraphs[i].text.push_str(&value.xml10_content());
+                }
             }
             Event::CData(value) if in_text => {
-                paragraphs[*active.last().unwrap()].text.push_str(&value.decode().map_err(xml_error)?)
+                if let Some(&i) = active.last() {
+                    paragraphs[i].text.push_str(&value.xml10_content());
+                }
             }
             Event::Eof => return Ok(paragraphs),
             _ => {}
@@ -230,16 +240,16 @@ fn slide_order(xml: &str) -> AppResult<Vec<String>> {
     let mut in_list = false;
     loop {
         match reader.read_event().map_err(xml_error)? {
-            Event::Start(e) => match (namespace(reader.resolve_element(e.name()).0), e.local_name().as_ref()) {
-                (PRESENTATION | STRICT_PRESENTATION, b"sldIdLst") => in_list = true,
-                (PRESENTATION | STRICT_PRESENTATION, b"sldId") if in_list => {
+            Event::Start(e) => match (namespace(reader.resolver().resolve_element(e.name()).0), e.local_name().as_ref()) {
+                (PRESENTATION | STRICT_PRESENTATION, "sldIdLst") => in_list = true,
+                (PRESENTATION | STRICT_PRESENTATION, "sldId") if in_list => {
                     order.push(slide_id(&reader, &e).ok_or_else(|| xml_error("missing slide ID relationship"))?);
                 }
                 _ => {}
             },
             Event::End(e)
-                if matches!(namespace(reader.resolve_element(e.name()).0), PRESENTATION | STRICT_PRESENTATION)
-                    && e.local_name().as_ref() == b"sldIdLst" =>
+                if matches!(namespace(reader.resolver().resolve_element(e.name()).0), PRESENTATION | STRICT_PRESENTATION)
+                    && e.local_name().as_ref() == "sldIdLst" =>
             {
                 in_list = false
             }
@@ -251,9 +261,9 @@ fn slide_order(xml: &str) -> AppResult<Vec<String>> {
 
 fn slide_id(reader: &NsReader<&[u8]>, element: &BytesStart<'_>) -> Option<String> {
     element.attributes().flatten().find_map(|a| {
-        let (ns, name) = reader.resolve_attribute(a.key);
-        if matches!(namespace(ns), REL | STRICT_REL) && name.as_ref() == b"id" {
-            a.unescape_value().ok().map(|id| id.into_owned())
+        let (ns, name) = reader.resolver().resolve_attribute(a.key);
+        if matches!(namespace(ns), REL | STRICT_REL) && name.as_ref() == "id" {
+            a.normalized_value(quick_xml::XmlVersion::Implicit1_0).ok().map(|id| id.into_owned())
         } else {
             None
         }
@@ -270,7 +280,7 @@ fn relationships(xml: &str) -> AppResult<HashMap<String, Relationship>> {
     let mut relationships = HashMap::new();
     loop {
         match reader.read_event().map_err(xml_error)? {
-            Event::Start(e) | Event::Empty(e) if e.local_name().as_ref() == b"Relationship" => {
+            Event::Start(e) | Event::Empty(e) if e.local_name().as_ref() == "Relationship" => {
                 if attr(&e, "TargetMode").is_some_and(|mode| mode == "External") {
                     continue;
                 }
@@ -311,20 +321,20 @@ fn drawing_text(xml: &str, notes: bool) -> AppResult<String> {
     let mut skip_placeholder = false;
     loop {
         match reader.read_event().map_err(xml_error)? {
-            Event::Start(e) => match (namespace(reader.resolve_element(e.name()).0), e.local_name().as_ref()) {
-                (PRESENTATION | STRICT_PRESENTATION, b"ph") if notes => {
+            Event::Start(e) => match (namespace(reader.resolver().resolve_element(e.name()).0), e.local_name().as_ref()) {
+                (PRESENTATION | STRICT_PRESENTATION, "ph") if notes => {
                     skip_placeholder = attr(&e, "type").is_some_and(|v| matches!(v.as_str(), "dt" | "hdr" | "ftr" | "sldNum"));
                 }
-                (DRAWING | STRICT_DRAWING, b"p") => in_paragraph = true,
-                (DRAWING | STRICT_DRAWING, b"br") if in_paragraph && !skip_placeholder => paragraph.push('\n'),
-                (DRAWING | STRICT_DRAWING, b"t") if in_paragraph && !skip_placeholder => {
+                (DRAWING | STRICT_DRAWING, "p") => in_paragraph = true,
+                (DRAWING | STRICT_DRAWING, "br") if in_paragraph && !skip_placeholder => paragraph.push('\n'),
+                (DRAWING | STRICT_DRAWING, "t") if in_paragraph && !skip_placeholder => {
                     paragraph.push_str(&element_text(&mut reader, e.name())?);
                 }
                 _ => {}
             },
-            Event::End(e) => match (namespace(reader.resolve_element(e.name()).0), e.local_name().as_ref()) {
-                (PRESENTATION | STRICT_PRESENTATION, b"sp") => skip_placeholder = false,
-                (DRAWING | STRICT_DRAWING, b"p") => {
+            Event::End(e) => match (namespace(reader.resolver().resolve_element(e.name()).0), e.local_name().as_ref()) {
+                (PRESENTATION | STRICT_PRESENTATION, "sp") => skip_placeholder = false,
+                (DRAWING | STRICT_DRAWING, "p") => {
                     if !skip_placeholder {
                         paragraphs.push(std::mem::take(&mut paragraph));
                     }

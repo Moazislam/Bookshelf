@@ -15,9 +15,12 @@ pub(crate) fn open_entry<'a, R: Read + Seek>(zip: &'a mut ZipArchive<R>, name: &
 }
 
 pub(crate) fn read_entry_bytes<R: Read + Seek>(zip: &mut ZipArchive<R>, name: &str) -> AppResult<Vec<u8>> {
-    let mut file = open_entry(zip, name)?;
-    let mut buf = Vec::with_capacity(file.size() as usize);
-    file.read_to_end(&mut buf)?;
+    let file = open_entry(zip, name)?;
+    let mut buf = Vec::with_capacity(file.size().min(256 * 1024) as usize);
+    file.take(64 * 1024 * 1024 + 1).read_to_end(&mut buf)?;
+    if buf.len() > 64 * 1024 * 1024 {
+        return Err(AppError::Invalid(format!("Entry {name} is too large")));
+    }
     Ok(buf)
 }
 
@@ -38,6 +41,15 @@ pub(crate) fn resolve(base_dir: &str, href: &str) -> String {
 
 pub(crate) fn attr(e: &BytesStart, key: &str) -> Option<String> {
     e.attributes().flatten().find_map(|a| {
-        (a.key.local_name().as_ref() == key.as_bytes()).then(|| a.unescape_value().ok().map(|v| v.into_owned())).flatten()
+        (a.key.local_name().as_ref() == key).then(|| a.normalized_value(quick_xml::XmlVersion::Implicit1_0).ok().map(|v| v.into_owned())).flatten()
     })
+}
+
+/// XML readers emit character and predefined entity references separately from text.
+pub(crate) fn append_reference(text: &mut String, name: &str) -> AppResult<()> {
+    let reference = format!("&{name};");
+    let value = quick_xml::escape::unescape(&reference)
+        .map_err(|_| AppError::Invalid("Invalid XML character reference".into()))?;
+    text.push_str(&value);
+    Ok(())
 }

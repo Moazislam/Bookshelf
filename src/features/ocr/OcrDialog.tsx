@@ -52,7 +52,7 @@ export function OcrDialog() {
             <div className="min-w-0 flex-1">
               <div className="line-clamp-2 font-medium"><bdi dir="auto">{doc.title}</bdi></div>
               {doc.author && <div className="truncate text-[13px] text-muted"><bdi dir="auto">{doc.author}</bdi></div>}
-              {doc.pageCount ? <div className="mt-0.5 text-[12px] text-subtle">{doc.pageCount} pages</div> : null}
+              {doc.pageCount ? <div className="mt-0.5 text-[12px] text-subtle">{doc.pageCount} {doc.pageCount === 1 ? "page" : "pages"}</div> : null}
             </div>
           </div>
           {job ? <OcrProgress job={job} onBackground={close} /> : <OcrSetup docId={doc.id} pages={doc.pageCount ?? 0} />}
@@ -170,7 +170,7 @@ function OcrSetup({ docId, pages }: { docId: string; pages: number }) {
       <LanguagePicker selected={langs} onChange={setLangs} />
       <p className="mt-2 text-[12px] text-subtle">
         Pick only the languages the book is written in: each extra one makes recognition slower. Numbers are always recognised.
-        {pages > 0 && ` ${capitalize(estimate(pages * perPage * Math.max(1, ready.length * 0.7)))} for ${pages} pages.`}
+        {pages > 0 && ` ${capitalize(estimate(pages * perPage * Math.max(1, ready.length * 0.7)))} for ${pages} ${pages === 1 ? "page" : "pages"}.`}
       </p>
       {missing.length > 0 && (
         <div className="mt-4 rounded-lg border border-border bg-bg-subtle p-3">

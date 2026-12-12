@@ -200,7 +200,8 @@ fn restore_from(state: &AppState, src: &Path) -> AppResult<()> {
     let mut images = Vec::new();
     for i in 0..zip.len() {
         let mut entry = zip.by_index(i)?;
-        if let Some(file) = entry.name().strip_prefix("covers/")
+        let name = entry.name()?.into_owned();
+        if let Some(file) = name.strip_prefix("covers/")
             && cover_names.contains(file)
             && entry.is_file()
         {

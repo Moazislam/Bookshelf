@@ -231,6 +231,25 @@ jobs:
             --out "$RUNNER_TEMP/BookShelf.apk" "$RUNNER_TEMP/aligned.apk"
           "$BT/zipalign" -c -P 16 4 "$RUNNER_TEMP/BookShelf.apk"
           "$BT/apksigner" verify --verbose "$RUNNER_TEMP/BookShelf.apk"
+          "$BT/aapt" dump badging "$RUNNER_TEMP/BookShelf.apk" > "$RUNNER_TEMP/badging"
+          grep "^package: name='app.bookshelf.desktop'" "$RUNNER_TEMP/badging"
+          if grep -q '^application-debuggable' "$RUNNER_TEMP/badging"; then
+            echo "::error::Release APK is debuggable"
+            exit 1
+          fi
+          # ZIP alignment and ELF segment alignment are independent checks.
+          unzip -q "$RUNNER_TEMP/BookShelf.apk" 'lib/arm64-v8a/*.so' -d "$RUNNER_TEMP/native"
+          for lib in "$RUNNER_TEMP/native/lib/arm64-v8a/"*.so; do
+            echo "Checking $(basename "$lib")"
+            readelf -lW "$lib" > "$RUNNER_TEMP/headers"
+            grep -q '^  LOAD ' "$RUNNER_TEMP/headers"
+            while read -r alignment; do
+              if (( alignment < 16384 )); then
+                echo "::error::$(basename "$lib") needs 16 KB page alignment"
+                exit 1
+              fi
+            done < <(awk '$1 == "LOAD" {print $NF}' "$RUNNER_TEMP/headers")
+          done
 
       - name: Collect APK
         run: |
@@ -242,7 +261,7 @@ jobs:
           fi
 
       - name: Record APK checksum
-        run: cd dist-android && sha256sum *.apk > SHA256SUMS
+        run: cd dist-android && sha256sum *.apk | tee SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
           name: BookShelf-Android
