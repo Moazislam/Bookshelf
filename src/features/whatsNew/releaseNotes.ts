@@ -15,6 +15,16 @@ export interface ReleaseNotes {
 /** Shipped with the app, newest first. Add an entry for every release that users should hear about. */
 export const RELEASE_NOTES: ReleaseNotes[] = [
   {
+    version: "0.7.0",
+    highlights: [
+      { title: "Add books on Android", body: "On Home and My Library, tap the floating + button to add more books. It shrinks as you scroll down and expands as you scroll up." },
+      { title: "Find your highlights", body: "Search passages, comments and book titles in one place. Filter by book and colour together." },
+      { title: "Explore your reading time", body: "Choose 7, 30, 90 or 365 days and tap a bar to see reading time and pages. Short sessions now show seconds." },
+      { title: "More room on small screens", body: "Collection names have more space. Menus and dialogs use themed sheets, and library search is an icon outside Home and My Library." },
+      { title: "Smoother reading on Android", body: "The selection toolbar clears when you open Define or Translate. Pinch to zoom a PDF without magnifying the controls." },
+    ],
+  },
+  {
     version: "0.6.0",
     highlights: [
       { title: "Send feedback", body: "Settings > Help > Send feedback writes an email to the developer for you. Nothing is sent until you press Send in your email app." },
