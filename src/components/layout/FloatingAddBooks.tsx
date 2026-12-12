@@ -7,7 +7,7 @@ export function showFloatingAdd(phone: boolean, pathname: string, populated: boo
   return phone && populated && (pathname === "/" || pathname === "/library");
 }
 
-export function FloatingAddBooks() {
+export function FloatingAddBooks({ docked = false }: { docked?: boolean }) {
   const [compact, setCompact] = useState(false);
   const [keyboard, setKeyboard] = useState(false);
 
@@ -53,7 +53,9 @@ export function FloatingAddBooks() {
 
   if (keyboard) return null;
   return (
-    <div className="floating-import relative h-0 shrink-0">
+    // Home reserves a permanent row so neither button width can cover a card.
+    // The library grid keeps its overlay and end-of-list clearance.
+    <div className={cn("floating-import relative shrink-0", docked ? "h-[88px] border-t border-border bg-bg" : "h-0")}>
       <button
         type="button"
         aria-label="Add books"

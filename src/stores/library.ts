@@ -52,7 +52,7 @@ export const useLibrary = create<LibraryState>((set, get) => ({
   loadAll: async () => {
     try {
       const revision = removalRevision;
-      const [documents, collections, tags] = await Promise.all([api.listDocuments(), api.listCollections(), api.listTags()]);
+      const { documents, collections, tags } = await api.loadLibrary();
       if (revision === removalRevision) savedDocuments = documents;
       set({ ...visibleDocuments(), collections, tags, loaded: true, loadFailed: false });
     } catch (e) {

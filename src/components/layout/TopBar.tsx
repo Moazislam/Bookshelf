@@ -142,7 +142,7 @@ export function TopBar() {
   const setSearchOpen = useUI((s) => s.setSearchOpen);
   const crumbs = useUI((s) => s.breadcrumbs);
   return (
-    <header {...dragRegion()} className="shrink-0 border-b border-border bg-bg/80 pt-safe-t backdrop-blur">
+    <header {...dragRegion()} className="shrink-0 border-b border-border bg-bg pt-safe-t md:bg-bg/80 md:backdrop-blur">
      <div className={cn("flex h-13 items-center gap-2 px-3", ownTitleBar() && "pe-0")}>
       {!phone && (
         <IconButton label="Toggle sidebar" shortcut="Ctrl+B" onClick={toggleSidebar}>
@@ -203,10 +203,12 @@ export function TopBar() {
           </DropdownMenuContent>
         </DropdownMenu>}
         <TaskIndicator />
-        <span className="hidden md:contents">
-          <EyeComfortToggle />
-          <ThemeToggle />
-        </span>
+        {!phone && (
+          <>
+            <EyeComfortToggle />
+            <ThemeToggle />
+          </>
+        )}
       </div>
       <WindowControls className="ms-1" />
      </div>

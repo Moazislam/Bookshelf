@@ -75,6 +75,23 @@ pub(crate) fn require_document_hash(conn: &Connection, id: &str, content_hash: &
     Ok(())
 }
 
+#[derive(Serialize)]
+pub struct LibrarySnapshot {
+    documents: Vec<Document>,
+    collections: Vec<crate::models::Collection>,
+    tags: Vec<crate::models::Tag>,
+}
+
+// Initial loads use one IPC response. Keep SQLite work off the WebView thread.
+#[tauri::command(async)]
+pub fn load_library(state: State<AppState>) -> AppResult<LibrarySnapshot> {
+    Ok(LibrarySnapshot {
+        documents: list_documents(state.clone())?,
+        collections: super::collections::list_collections(state.clone())?,
+        tags: super::collections::list_tags(state)?,
+    })
+}
+
 #[tauri::command]
 pub fn list_documents(state: State<AppState>) -> AppResult<Vec<Document>> {
     let conn = state.db.conn();

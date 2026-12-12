@@ -1,4 +1,4 @@
-import { lazy, Suspense, useMemo } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowRight, BookOpen, Flame, Folder, Settings2, Upload } from "lucide-react";
 import { Button, DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuLabel, DropdownMenuTrigger, EmptyState, Progress, Skeleton } from "@/components/ui";
@@ -15,9 +15,28 @@ import { dashboardGreeting, estimateReadingTimeLeft, summarizeWeeks } from "./da
 
 const ActivityChart = lazy(() => import("./ActivityChart"));
 
+/** Keep the chart bundle and layout work off the startup path on short screens. */
+function ReadingActivity({ days }: { days: { date: string; seconds: number }[] }) {
+  const container = useRef<HTMLDivElement>(null);
+  const [visible, setVisible] = useState(() => typeof IntersectionObserver === "undefined");
+  useEffect(() => {
+    if (visible || !container.current) return;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) setVisible(true);
+    }, { root: document.getElementById("main-scroll"), rootMargin: "200px 0px" });
+    observer.observe(container.current);
+    return () => observer.disconnect();
+  }, [visible]);
+  return (
+    <div ref={container} className="h-full">
+      {visible && <Suspense fallback={<Skeleton className="h-full" />}><ActivityChart days={days} /></Suspense>}
+    </div>
+  );
+}
+
 function Section({ title, to, children, action }: { title: string; to?: string; children: React.ReactNode; action?: React.ReactNode }) {
   return (
-    <section className="animate-slide-up motion-reduce:animate-none">
+    <section className="md:motion-safe:animate-slide-up">
       <div className="mb-3 flex items-center justify-between gap-2">
         <h2 className="font-serif text-[19px] font-medium">{title}</h2>
         {action ?? (to && (
@@ -275,7 +294,7 @@ export function DashboardPage() {
             <div className="h-[200px] rounded-xl border border-border bg-surface p-4 shadow-sm">
               {stats.data ? (
                 stats.data.activity.some((d) => d.seconds > 0) ? (
-                  <Suspense fallback={<Skeleton className="h-full" />}><ActivityChart days={stats.data.activity} /></Suspense>
+                  <ReadingActivity days={stats.data.activity} />
                 ) : (
                   <div className="grid h-full place-items-center text-center text-[13px] text-muted">
                     <div>

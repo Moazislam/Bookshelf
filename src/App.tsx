@@ -49,7 +49,7 @@ const router = createHashRouter([
 const subscribePath = (cb: () => void) => router.subscribe(cb);
 const getPath = () => router.state.location.pathname;
 
-export default function App() {
+export default function App({ initialLoad }: { initialLoad: Promise<unknown> | null }) {
   const pathname = useSyncExternalStore(subscribePath, getPath);
   const direction = useSettings((s) => s.direction);
   const phone = usePhoneLayout();
@@ -68,14 +68,14 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!isTauri()) return;
+    if (!initialLoad) return;
+    let disposed = false;
     (async () => {
       await Promise.all([
-        useSettings.getState().load(),
-        useLibrary.getState().loadAll(),
+        initialLoad,
         initImportListeners().catch(error => console.warn("Import notifications unavailable", error)),
       ]);
-      startUpdateChecker();
+      if (disposed) return;
       initAndroidImportListeners((id) => {
         const path = `/read/${id}`;
         const currentPath = router.state.location.pathname;
@@ -83,6 +83,8 @@ export default function App() {
       });
       // Resume work that an earlier shutdown interrupted, and flag moved files.
       const resume = () => {
+        if (disposed) return;
+        startUpdateChecker();
         const { documents } = useLibrary.getState();
         if (!documents.length) return;
         resumePendingPdfWork(documents);
@@ -92,7 +94,8 @@ export default function App() {
       if ("requestIdleCallback" in window) requestIdleCallback(resume, { timeout: 1500 });
       else setTimeout(resume, 150);
     })();
-  }, []);
+    return () => { disposed = true; };
+  }, [initialLoad]);
 
   useEffect(() => {
     if (!isAndroidApp()) return;

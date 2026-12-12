@@ -42,6 +42,15 @@ it("limits the floating import action to populated phone Home and Library", () =
   }
 });
 
+it("reserves space above Home tabs and keeps the library overlay separate", () => {
+  act(() => root.render(<FloatingAddBooks docked />));
+  const container = host.querySelector(".floating-import")!;
+  expect(container.classList.contains("h-[88px]")).toBe(true);
+  expect(container.classList.contains("h-0")).toBe(false);
+  act(() => root.render(<FloatingAddBooks />));
+  expect(container.classList.contains("h-0")).toBe(true);
+});
+
 it("keeps the native import action and tour target when scrolling collapses its label", () => {
   act(() => root.render(<><main id="main-scroll" /><FloatingAddBooks /></>));
   const main = host.querySelector("main")!;

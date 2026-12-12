@@ -18,7 +18,7 @@ export function BottomNav() {
   const setNavOpen = useUI((s) => s.setMobileNavOpen);
   const item = "flex min-h-16 min-w-0 px-0.5 text-center [overflow-wrap:anywhere] flex-col items-center justify-center gap-1 text-[0.6875rem] font-medium motion-safe:transition-colors active:bg-bg-subtle";
   return (
-    <nav className="grid grid-cols-[1fr_1.15fr_1.65fr_1fr_1fr] shrink-0 border-t border-border bg-bg/95 pb-safe-b backdrop-blur md:hidden" aria-label="Main">
+    <nav className="grid grid-cols-[1fr_1.15fr_1.65fr_1fr_1fr] shrink-0 border-t border-border bg-bg pb-safe-b md:hidden" aria-label="Main">
       {TABS.map(({ to, label, icon: Icon, end, tour }) => (
         <NavLink key={to} to={to} end={end} data-tour={tour} className={({ isActive }) => cn(item, isActive ? "text-accent [&_span]:bg-accent-soft" : "text-muted")}>
           <span className="grid h-7 w-14 max-w-full place-items-center rounded-full motion-safe:transition-colors">
