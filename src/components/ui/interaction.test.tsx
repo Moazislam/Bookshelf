@@ -5,6 +5,8 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useUI } from "@/stores/ui";
 import { useLibrary } from "@/stores/library";
+import { FloatingAddBooks, showFloatingAdd } from "@/components/layout/FloatingAddBooks";
+import { pickAndImportFiles } from "@/features/documents/importer";
 import { FirstBookCard } from "@/components/library/FirstBookCard";
 import { EngineError, ReaderRetry } from "@/features/reading/engines/common";
 import { SegmentedControl } from "./index";
@@ -27,6 +29,65 @@ afterEach(() => {
   useUI.setState({ tasks: {} });
   useLibrary.setState({ loadFailed: false });
   vi.unstubAllGlobals();
+});
+
+it("limits the floating import action to populated phone Home and Library", () => {
+  for (const path of ["/", "/library"]) {
+    expect(showFloatingAdd(true, path, true)).toBe(true);
+    expect(showFloatingAdd(false, path, true)).toBe(false);
+    expect(showFloatingAdd(true, path, false)).toBe(false);
+  }
+  for (const path of ["/notes", "/collections", "/settings", "/read/1", "/favorites"]) {
+    expect(showFloatingAdd(true, path, true)).toBe(false);
+  }
+});
+
+it("keeps the native import action and tour target when scrolling collapses its label", () => {
+  act(() => root.render(<><main id="main-scroll" /><FloatingAddBooks /></>));
+  const main = host.querySelector("main")!;
+  Object.defineProperties(main, { clientHeight: { value: 400 }, scrollHeight: { value: 800 } });
+  const button = host.querySelector<HTMLButtonElement>('button[data-tour="add"]')!;
+  const scroll = (top: number) => act(() => {
+    main.scrollTop = top;
+    main.dispatchEvent(new Event("scroll"));
+  });
+  const compact = () => button.querySelector("span")!.classList.contains("max-w-0");
+  expect(compact()).toBe(false);
+  scroll(36);
+  expect(compact()).toBe(true);
+  expect(button.getAttribute("aria-label")).toBe("Add books");
+  act(() => button.click());
+  expect(pickAndImportFiles).toHaveBeenCalledOnce();
+  scroll(34);
+  expect(compact()).toBe(true);
+  scroll(20);
+  expect(compact()).toBe(false);
+  scroll(100);
+  scroll(0);
+  expect(compact()).toBe(false);
+});
+
+it("hides and restores import when Android resizes either viewport for the keyboard", () => {
+  const viewport = Object.assign(new EventTarget(), { scale: 1, height: 700 });
+  vi.stubGlobal("visualViewport", viewport);
+  vi.stubGlobal("innerHeight", 700);
+  act(() => root.render(<><input /><FloatingAddBooks /></>));
+  const button = () => host.querySelector("button");
+  host.querySelector("input")!.focus();
+  const resize = (height: number) => act(() => {
+    viewport.height = height;
+    viewport.dispatchEvent(new Event("resize"));
+  });
+  resize(390);
+  expect(button()).toBeNull();
+  resize(700);
+  expect(button()).not.toBeNull();
+  vi.stubGlobal("innerHeight", 390);
+  resize(390);
+  expect(button()).toBeNull();
+  vi.stubGlobal("innerHeight", 700);
+  resize(700);
+  expect(button()).not.toBeNull();
 });
 
 it("replaces the empty action while a single file is being imported", () => {

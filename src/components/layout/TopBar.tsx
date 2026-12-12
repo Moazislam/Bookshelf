@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
-import { Link, useLocation } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { Activity, ChevronRight, CircleCheck, CircleExclamationPoint, FolderPlus, LoaderCircle, Monitor, Moon, PanelLeft, Plus, Search, Sun, Upload } from "lucide-react";
-import { useLibrary } from "@/stores/library";
 import { useUI } from "@/stores/ui";
 import { useSettings, type ThemeMode } from "@/stores/settings";
 import {
@@ -139,8 +138,6 @@ export function ThemeToggle() {
 
 export function TopBar() {
   const phone = usePhoneLayout();
-  const { pathname } = useLocation();
-  const hasBooks = useLibrary(s => s.documents.length > 0 && !s.loadFailed);
   const toggleSidebar = useUI((s) => s.toggleSidebar);
   const setSearchOpen = useUI((s) => s.setSearchOpen);
   const crumbs = useUI((s) => s.breadcrumbs);
@@ -170,7 +167,7 @@ export function TopBar() {
       <button
         data-tour="search"
         onClick={() => setSearchOpen(true)}
-        className="mx-auto flex h-8.5 w-full min-w-0 max-w-[420px] flex-1 items-center sm:flex-initial gap-2 rounded-md border border-border bg-surface px-3 text-[13px] text-subtle shadow-sm transition-colors hover:border-border-strong max-md:h-11 max-md:active:bg-bg-subtle max-md:motion-reduce:transition-none"
+        className="mx-auto flex h-8.5 w-full min-w-0 md:max-w-[420px] flex-1 items-center md:flex-initial gap-2 rounded-md border border-border bg-surface px-3 text-[13px] text-subtle shadow-sm transition-colors hover:border-border-strong max-md:h-11 max-md:active:bg-bg-subtle max-md:motion-reduce:transition-none"
       >
         <Search className="size-4" />
         <span className="truncate">{phone ? "Search your library" : "Search documents, notes, highlights…"}</span>
@@ -182,12 +179,7 @@ export function TopBar() {
         </span>
       </button>
 
-      <div className="flex shrink-0 items-center gap-0.5">
-        {phone && hasBooks && (pathname === "/" || pathname === "/library") && (
-          <Button variant="primary" data-tour="add" className="rounded-full" onClick={() => void pickAndImportFiles()}>
-            <Plus /> Add books
-          </Button>
-        )}
+      <div className="flex shrink-0 items-center gap-0.5 max-md:contents">
         {!phone && !isMobile() && <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <IconButton label="Add books or create a note" shortcut="Ctrl+O">

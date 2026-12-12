@@ -6,6 +6,8 @@ import { Upload } from "lucide-react";
 import { overlayMotion } from "@/components/ui/motion";
 import { Sidebar } from "./Sidebar";
 import { TopBar } from "./TopBar";
+import { FloatingAddBooks, showFloatingAdd } from "./FloatingAddBooks";
+import { useLibrary } from "@/stores/library";
 import { BottomNav } from "./BottomNav";
 import { usePhoneLayout } from "@/components/ui/Sheet";
 import { SearchPalette } from "@/components/search/SearchPalette";
@@ -60,6 +62,8 @@ export function AppShell() {
   const location = useLocation();
   const returnedBook = useBookReturn();
   const phone = usePhoneLayout();
+  const populated = useLibrary(s => s.loaded && !s.loadFailed && s.documents.length > 0);
+  const showAdd = showFloatingAdd(phone, location.pathname, populated);
   const navOpen = useUI((s) => s.mobileNavOpen);
   const setNavOpen = useUI((s) => s.setMobileNavOpen);
   useBackHandler(phone && navOpen, () => setNavOpen(false), BackPriority.drawer);
@@ -97,9 +101,10 @@ export function AppShell() {
       </Dialog.Root>
       <div className="flex min-w-0 flex-1 flex-col">
         <TopBar />
-        <main className="min-h-0 flex-1 overflow-y-auto" id="main-scroll">
+        <main className={cn("min-h-0 flex-1 overflow-y-auto", showAdd && "pb-[88px] scroll-pb-[88px]")} id="main-scroll">
           <Outlet />
         </main>
+        {showAdd && <FloatingAddBooks key={location.pathname} />}
         <BottomNav />
       </div>
       <SearchPalette />

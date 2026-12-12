@@ -202,6 +202,13 @@
 @utility pt-safe-t { padding-top: env(safe-area-inset-top, 0px); }
 @utility pb-safe-b { padding-bottom: env(safe-area-inset-bottom, 0px); }
 
+/* Keep the import action out of bulk selection and portaled overlays, including
+   their exit animations. The non-modal tour still needs its Add books target. */
+#main-scroll:has([data-library-selecting]) + .floating-import,
+body:has([data-state]:is([role="dialog"], [role="alertdialog"], [role="menu"]), [aria-modal="true"]) .floating-import {
+  display: none;
+}
+
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes scale-in { from { opacity: 0; transform: scale(0.97); } to { opacity: 1; transform: scale(1); } }
 @keyframes slide-up { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }

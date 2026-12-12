@@ -256,7 +256,7 @@ export function LibraryView({ preset = {}, emptyTitle, emptyDescription, showFir
   );
 
   return (
-    <div className="flex flex-col">
+    <div className="flex flex-col" data-library-selecting={selected.size > 0 || undefined}>
       {/* Toolbar and bulk actions stick together on tablets/desktop so a wrapped toolbar is never covered.
           On phones the wrapper disappears: the toolbar sticks alone and the bulk bar scrolls. */}
       <div className="md:sticky md:top-0 md:z-10 max-md:contents">
