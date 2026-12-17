@@ -15,6 +15,37 @@ export interface ReleaseNotes {
 /** Shipped with the app, newest first. Add an entry for every release that users should hear about. */
 export const RELEASE_NOTES: ReleaseNotes[] = [
   {
+    version: "0.8.0",
+    highlights: [
+      {
+        title: "Text recognition offline",
+        body: "Scanned PDFs in English and Chinese can be made searchable without a download. Other scripts download once, about 8 MB each, in Settings > Library.",
+      },
+      {
+        title: "Reading queue",
+        body: "Line up the books you want to read next on Home. Drag to reorder on desktop, or use the row menu on a phone.",
+      },
+      {
+        title: "Smoother PDFs",
+        body: "Pages render sharper while you scroll, mixed page sizes fit the screen, and your place is kept when you resize the window.",
+      },
+      {
+        title: "A more consistent look",
+        body: "Checkboxes, sections and dialogs now share the app's theme across every screen.",
+      },
+      {
+        title: "Library tools",
+        body: "Preview a restore, review failed imports in Activity and import highlights from JSON. Try side trimming in PDF display settings.",
+      },
+      {
+        title: "Protect your library",
+        body: "Android backups are off. Save a ZIP in Settings > Data & backup and keep the original books separately.",
+      },
+      { title: "Page zoom", body: "Zoom changes the book only. Adjust app text in Settings > Appearance." },
+      { title: "Reading tools", body: "Select text to translate or look up words. Use the reader menu to read aloud." },
+    ],
+  },
+  {
     version: "0.7.0",
     highlights: [
       {
