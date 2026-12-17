@@ -17,10 +17,7 @@ type PackConnection = Arc<Mutex<Option<Connection>>>;
 type Cache = Mutex<HashMap<&'static str, PackConnection>>;
 static CONNECTIONS: LazyLock<Cache> = LazyLock::new(Default::default);
 
-fn with_pack_connection<T>(
-    pack_id: &'static str,
-    work: impl FnOnce(&mut Option<Connection>) -> AppResult<T>,
-) -> AppResult<T> {
+fn with_pack_connection<T>(pack_id: &'static str, work: impl FnOnce(&mut Option<Connection>) -> AppResult<T>) -> AppResult<T> {
     let slot = {
         let mut map = CONNECTIONS.lock().map_err(|_| AppError::Other("Dictionary lock failed".into()))?;
         map.entry(pack_id).or_default().clone()
@@ -74,12 +71,7 @@ mod tests {
 
     #[test]
     fn pack_changes_close_the_connection_and_keep_lookup_locked_out() {
-        const PACK: LanguagePack = LanguagePack {
-            id: "dict-test",
-            kind: PackKind::Dictionary,
-            label: "Test dictionary",
-            files: &[],
-        };
+        const PACK: LanguagePack = LanguagePack { id: "dict-test", kind: PackKind::Dictionary, label: "Test dictionary", files: &[] };
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("dictionary.sqlite");
         with_pack_connection(PACK.id, |conn| {

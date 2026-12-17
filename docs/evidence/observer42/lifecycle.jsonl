@@ -1,0 +1,249 @@
+{"case":"isolated-base","action":"open","time":0}
+{"case":"isolated-base","doc":"mdslm","main":true,"kind":"init","hidden":false,"time":1017,"t":978.1,"href":"/e2e/fixture.html"}
+{"case":"isolated-base","doc":"mdslm","main":true,"kind":"pageshow","hidden":false,"time":1735,"t":1696.7,"state":"visible","persisted":false,"live":[]}
+{"case":"isolated-base","doc":"mdslm","main":true,"kind":"observe","hidden":false,"time":3214,"t":3175.6,"id":1,"target":"header.z-20 flex min-h-12 shrink-0 items-center gap-1 border-b border-border bg-bg px-2","group":"other","foreign":false,"owner":"http://127.0.0.1:15442/e2e/fixture.html#/read/0","stack":["    at http://127.0.0.1:15442/src/pages/Reader/index.tsx:813:20"]}
+{"case":"isolated-base","doc":"mdslm","main":true,"kind":"observe","hidden":false,"time":3215,"t":3176.3,"id":2,"target":"div.relative flex min-h-0 flex-1","group":"other","foreign":false,"owner":"http://127.0.0.1:15442/e2e/fixture.html#/read/0","stack":["    at http://127.0.0.1:15442/src/features/reading/ReaderPanels.tsx:60:20"]}
+{"case":"isolated-base","doc":"mdslm","main":true,"kind":"observe","hidden":false,"time":3215,"t":3176.5,"id":3,"target":"div.shrink-0","group":"other","foreign":false,"owner":"http://127.0.0.1:15442/e2e/fixture.html#/read/0","stack":["    at http://127.0.0.1:15442/src/pages/Reader/index.tsx:813:20"]}
+{"case":"isolated-base","doc":"mdslm","main":true,"kind":"disconnect","hidden":false,"time":3221,"t":3182,"id":1}
+{"case":"isolated-base","doc":"mdslm","main":true,"kind":"observe","hidden":false,"time":3221,"t":3182.8,"id":4,"target":"header.z-20 flex min-h-12 shrink-0 items-center gap-1 border-b border-border bg-bg px-2","group":"other","foreign":false,"owner":"http://127.0.0.1:15442/e2e/fixture.html#/read/0","stack":["    at http://127.0.0.1:15442/src/pages/Reader/index.tsx:813:20"]}
+{"case":"isolated-base","doc":"mdslm","main":true,"kind":"disconnect","hidden":false,"time":3222,"t":3183.8,"id":3}
+{"case":"isolated-base","doc":"mdslm","main":true,"kind":"observe","hidden":false,"time":3223,"t":3184,"id":5,"target":"div.shrink-0","group":"other","foreign":false,"owner":"http://127.0.0.1:15442/e2e/fixture.html#/read/0","stack":["    at http://127.0.0.1:15442/src/pages/Reader/index.tsx:813:20"]}
+{"case":"isolated-base","doc":"mdslm","main":true,"kind":"delivery","hidden":false,"time":3312,"t":3273.9,"id":2,"targets":[["div",true,390,775]]}
+{"case":"isolated-base","doc":"mdslm","main":true,"kind":"delivery","hidden":false,"time":3313,"t":3274.1,"id":4,"targets":[["header",true,382,40]]}
+{"case":"isolated-base","doc":"mdslm","main":true,"kind":"delivery","hidden":false,"time":3313,"t":3274.2,"id":5,"targets":[["div",true,390,28]]}
+{"case":"isolated-base","doc":"0qfwz","main":false,"kind":"init","hidden":false,"time":3476,"t":3.6,"href":"blank"}
+{"case":"isolated-base","doc":"mdslm","main":true,"kind":"observe","hidden":false,"time":3481,"t":3442.8,"id":6,"target":"html.","group":"root","foreign":true,"owner":"about:srcdoc","stack":["    at Contents.resizeObservers (http://127.0.0.1:15442/node_modules/.vite/deps/epubjs.js?v=36576675:10323:19)","    at Contents.listeners (http://127.0.0.1:15442/node_modules/.vite/deps/epubjs.js?v=36576675:10230:15)","    at new Contents (http://127.0.0.1:15442/node_modules/.vite/deps/epubjs.js?v=36576675:10018:8)","    at IframeView.onLoad (http://127.0.0.1:15442/node_modules/.vite/deps/epubjs.js?v=36576675:11686:19)"]}
+{"case":"isolated-base","doc":"mdslm","main":true,"kind":"delivery","hidden":false,"time":3530,"t":3491,"id":6,"targets":[["html",true,2148,719]]}
+{"case":"isolated-base","doc":"mdslm","main":true,"kind":"observe","hidden":false,"time":3572,"t":3533.6,"id":7,"target":"div.relative h-full cursor-pointer","group":"other","foreign":false,"owner":"http://127.0.0.1:15442/e2e/fixture.html#/read/0","stack":["    at http://127.0.0.1:15442/src/features/reading/PageScrubber.tsx:212:14"]}
+{"case":"isolated-base","doc":"mdslm","main":true,"kind":"delivery","hidden":false,"time":3584,"t":3545.4,"id":6,"targets":[["html",true,4654,719]]}
+{"case":"isolated-base","doc":"mdslm","main":true,"kind":"delivery","hidden":false,"time":3584,"t":3545.5,"id":7,"targets":[["div",true,36,751]]}
+{"case":"isolated-base","action":"next","time":4874}
+{"case":"isolated-base","action":"reload","time":5904}
+{"case":"isolated-base","doc":"mdslm","main":true,"kind":"beforeunload","hidden":false,"time":5927,"t":5888.4,"state":"visible","live":[2,4,5,6,7]}
+{"case":"isolated-base","doc":"mdslm","main":true,"kind":"pagehide","hidden":true,"time":5993,"t":5954.3,"state":"visible","persisted":false,"live":[2,4,5,6,7]}
+{"case":"isolated-base","detach":true,"time":6032}
+{"case":"isolated-base","doc":"7zvxt","main":true,"kind":"init","hidden":false,"time":6036,"t":79.7,"href":"/e2e/fixture.html"}
+{"case":"isolated-base","doc":"7zvxt","main":true,"kind":"pageshow","hidden":false,"time":6095,"t":138.5,"state":"visible","persisted":false,"live":[]}
+{"case":"isolated-base","doc":"7zvxt","main":true,"kind":"observe","hidden":false,"time":6973,"t":1016.2,"id":1,"target":"header.z-20 flex min-h-12 shrink-0 items-center gap-1 border-b border-border bg-bg px-2","group":"other","foreign":false,"owner":"http://127.0.0.1:15442/e2e/fixture.html#/read/0","stack":["    at http://127.0.0.1:15442/src/pages/Reader/index.tsx:813:20"]}
+{"case":"isolated-base","doc":"7zvxt","main":true,"kind":"observe","hidden":false,"time":6973,"t":1016.6,"id":2,"target":"div.relative flex min-h-0 flex-1","group":"other","foreign":false,"owner":"http://127.0.0.1:15442/e2e/fixture.html#/read/0","stack":["    at http://127.0.0.1:15442/src/features/reading/ReaderPanels.tsx:60:20"]}
+{"case":"isolated-base","doc":"7zvxt","main":true,"kind":"observe","hidden":false,"time":6973,"t":1016.8,"id":3,"target":"div.shrink-0","group":"other","foreign":false,"owner":"http://127.0.0.1:15442/e2e/fixture.html#/read/0","stack":["    at http://127.0.0.1:15442/src/pages/Reader/index.tsx:813:20"]}
+{"case":"isolated-base","doc":"7zvxt","main":true,"kind":"disconnect","hidden":false,"time":6976,"t":1019.3,"id":1}
+{"case":"isolated-base","doc":"7zvxt","main":true,"kind":"observe","hidden":false,"time":6976,"t":1019.7,"id":4,"target":"header.z-20 flex min-h-12 shrink-0 items-center gap-1 border-b border-border bg-bg px-2","group":"other","foreign":false,"owner":"http://127.0.0.1:15442/e2e/fixture.html#/read/0","stack":["    at http://127.0.0.1:15442/src/pages/Reader/index.tsx:813:20"]}
+{"case":"isolated-base","doc":"7zvxt","main":true,"kind":"disconnect","hidden":false,"time":6977,"t":1020.9,"id":3}
+{"case":"isolated-base","doc":"7zvxt","main":true,"kind":"observe","hidden":false,"time":6978,"t":1021.2,"id":5,"target":"div.shrink-0","group":"other","foreign":false,"owner":"http://127.0.0.1:15442/e2e/fixture.html#/read/0","stack":["    at http://127.0.0.1:15442/src/pages/Reader/index.tsx:813:20"]}
+{"case":"isolated-base","doc":"7zvxt","main":true,"kind":"delivery","hidden":false,"time":7072,"t":1115.5,"id":2,"targets":[["div",true,390,775]]}
+{"case":"isolated-base","doc":"7zvxt","main":true,"kind":"delivery","hidden":false,"time":7072,"t":1115.6,"id":4,"targets":[["header",true,382,40]]}
+{"case":"isolated-base","doc":"7zvxt","main":true,"kind":"delivery","hidden":false,"time":7072,"t":1115.7,"id":5,"targets":[["div",true,390,28]]}
+{"case":"isolated-base","doc":"ptpvj","main":false,"kind":"init","hidden":false,"time":7183,"t":11.3,"href":"blank"}
+{"case":"isolated-base","doc":"7zvxt","main":true,"kind":"observe","hidden":false,"time":7199,"t":1242.4,"id":6,"target":"html.","group":"root","foreign":true,"owner":"about:srcdoc","stack":["    at Contents.resizeObservers (http://127.0.0.1:15442/node_modules/.vite/deps/epubjs.js?v=36576675:10323:19)","    at Contents.listeners (http://127.0.0.1:15442/node_modules/.vite/deps/epubjs.js?v=36576675:10230:15)","    at new Contents (http://127.0.0.1:15442/node_modules/.vite/deps/epubjs.js?v=36576675:10018:8)","    at IframeView.onLoad (http://127.0.0.1:15442/node_modules/.vite/deps/epubjs.js?v=36576675:11686:19)"]}
+{"case":"isolated-base","doc":"7zvxt","main":true,"kind":"delivery","hidden":false,"time":7225,"t":1269,"id":6,"targets":[["html",true,2148,719]]}
+{"case":"isolated-base","doc":"7zvxt","main":true,"kind":"delivery","hidden":false,"time":7232,"t":1275.1,"id":6,"targets":[["html",true,4654,719]]}
+{"case":"isolated-base","doc":"7zvxt","main":true,"kind":"observe","hidden":false,"time":7612,"t":1655.2,"id":7,"target":"div.relative h-full cursor-pointer","group":"other","foreign":false,"owner":"http://127.0.0.1:15442/e2e/fixture.html#/read/0","stack":["    at http://127.0.0.1:15442/src/features/reading/PageScrubber.tsx:212:14"]}
+{"case":"isolated-base","doc":"7zvxt","main":true,"kind":"delivery","hidden":false,"time":7616,"t":1659.5,"id":7,"targets":[["div",true,36,751]]}
+{"case":"isolated-base","action":"close","time":8650}
+{"case":"isolated-base","doc":"7zvxt","main":true,"kind":"pagehide","hidden":true,"time":8654,"t":2697.3,"state":"visible","persisted":false,"live":[2,4,5,6,7]}
+{"case":"isolated-base","doc":"7zvxt","main":true,"kind":"error","hidden":true,"time":8686,"t":2729.1,"message":"ResizeObserver loop completed with undelivered notifications.","trusted":true,"href":"http://127.0.0.1:15442/e2e/fixture.html#/read/0","live":[{"id":2,"target":"div.relative flex min-h-0 flex-1","group":"other"},{"id":4,"target":"header.z-20 flex min-h-12 shrink-0 items-center gap-1 border-b border-border bg-bg px-2","group":"other"},{"id":5,"target":"div.shrink-0","group":"other"},{"id":6,"target":"html.","group":"root"},{"id":7,"target":"div.relative h-full cursor-pointer","group":"other"}]}
+{"case":"isolated-base","action":"end","time":9425}
+{"case":"isolated-root","action":"open","time":0}
+{"case":"isolated-root","doc":"8hl9i","main":true,"kind":"init","hidden":false,"time":54,"t":33.2,"href":"/e2e/fixture.html"}
+{"case":"isolated-root","doc":"8hl9i","main":true,"kind":"pageshow","hidden":false,"time":105,"t":83.7,"state":"visible","persisted":false,"live":[]}
+{"case":"isolated-root","doc":"8hl9i","main":true,"kind":"disconnect","hidden":false,"time":1201,"t":1180.1,"id":1}
+{"case":"isolated-root","doc":"8hl9i","main":true,"kind":"disconnect","hidden":false,"time":1203,"t":1181.9,"id":3}
+{"case":"isolated-root","doc":"ef28r","main":false,"kind":"init","hidden":false,"time":1409,"t":4.9,"href":"blank"}
+{"case":"isolated-root","doc":"8hl9i","main":true,"kind":"observe","hidden":false,"time":1416,"t":1394.8,"id":6,"target":"html.","group":"root","foreign":true,"owner":"about:srcdoc","stack":["    at Contents.resizeObservers (http://127.0.0.1:15442/node_modules/.vite/deps/epubjs.js?v=36576675:10323:19)","    at Contents.listeners (http://127.0.0.1:15442/node_modules/.vite/deps/epubjs.js?v=36576675:10230:15)","    at new Contents (http://127.0.0.1:15442/node_modules/.vite/deps/epubjs.js?v=36576675:10018:8)","    at IframeView.onLoad (http://127.0.0.1:15442/node_modules/.vite/deps/epubjs.js?v=36576675:11686:19)"]}
+{"case":"isolated-root","doc":"8hl9i","main":true,"kind":"delivery","hidden":false,"time":1459,"t":1438,"id":6,"targets":[["html",true,2148,719]]}
+{"case":"isolated-root","doc":"8hl9i","main":true,"kind":"delivery","hidden":false,"time":1504,"t":1483.6,"id":6,"targets":[["html",true,4654,719]]}
+{"case":"isolated-root","action":"next","time":2824}
+{"case":"isolated-root","action":"reload","time":3851}
+{"case":"isolated-root","doc":"8hl9i","main":true,"kind":"beforeunload","hidden":false,"time":3867,"t":3846,"state":"visible","live":[2,4,5,6,7]}
+{"case":"isolated-root","doc":"8hl9i","main":true,"kind":"pagehide","hidden":true,"time":3925,"t":3904.5,"state":"visible","persisted":false,"live":[2,4,5,6,7]}
+{"case":"isolated-root","doc":"8hl9i","main":true,"kind":"disconnect","hidden":true,"time":3925,"t":3904.5,"id":6}
+{"case":"isolated-root","doc":"8hl9i","main":true,"kind":"intervention","hidden":true,"time":3925,"t":3904.5,"id":6,"target":"html.","group":"root"}
+{"case":"isolated-root","detach":true,"time":3962}
+{"case":"isolated-root","doc":"0f8wf","main":true,"kind":"init","hidden":false,"time":3965,"t":70.6,"href":"/e2e/fixture.html"}
+{"case":"isolated-root","doc":"0f8wf","main":true,"kind":"pageshow","hidden":false,"time":4010,"t":115.4,"state":"visible","persisted":false,"live":[]}
+{"case":"isolated-root","doc":"0f8wf","main":true,"kind":"disconnect","hidden":false,"time":4757,"t":862.7,"id":1}
+{"case":"isolated-root","doc":"0f8wf","main":true,"kind":"disconnect","hidden":false,"time":4759,"t":864.8,"id":3}
+{"case":"isolated-root","doc":"leaa6","main":false,"kind":"init","hidden":false,"time":4946,"t":3.6,"href":"blank"}
+{"case":"isolated-root","doc":"0f8wf","main":true,"kind":"observe","hidden":false,"time":4951,"t":1056.8,"id":6,"target":"html.","group":"root","foreign":true,"owner":"about:srcdoc","stack":["    at Contents.resizeObservers (http://127.0.0.1:15442/node_modules/.vite/deps/epubjs.js?v=36576675:10323:19)","    at Contents.listeners (http://127.0.0.1:15442/node_modules/.vite/deps/epubjs.js?v=36576675:10230:15)","    at new Contents (http://127.0.0.1:15442/node_modules/.vite/deps/epubjs.js?v=36576675:10018:8)","    at IframeView.onLoad (http://127.0.0.1:15442/node_modules/.vite/deps/epubjs.js?v=36576675:11686:19)"]}
+{"case":"isolated-root","doc":"0f8wf","main":true,"kind":"delivery","hidden":false,"time":4964,"t":1069.2,"id":6,"targets":[["html",true,2148,719]]}
+{"case":"isolated-root","doc":"0f8wf","main":true,"kind":"delivery","hidden":false,"time":4976,"t":1081.7,"id":6,"targets":[["html",true,4654,719]]}
+{"case":"isolated-root","action":"close","time":6444}
+{"case":"isolated-root","doc":"0f8wf","main":true,"kind":"pagehide","hidden":true,"time":6451,"t":2556.3,"state":"visible","persisted":false,"live":[2,4,5,6,7]}
+{"case":"isolated-root","doc":"0f8wf","main":true,"kind":"disconnect","hidden":true,"time":6451,"t":2556.4,"id":6}
+{"case":"isolated-root","doc":"0f8wf","main":true,"kind":"intervention","hidden":true,"time":6451,"t":2556.4,"id":6,"target":"html.","group":"root"}
+{"case":"isolated-root","action":"end","time":7213}
+{"case":"isolated-other","action":"open","time":0}
+{"case":"isolated-other","doc":"s5k33","main":true,"kind":"init","hidden":false,"time":45,"t":25,"href":"/e2e/fixture.html"}
+{"case":"isolated-other","doc":"s5k33","main":true,"kind":"pageshow","hidden":false,"time":92,"t":71.8,"state":"visible","persisted":false,"live":[]}
+{"case":"isolated-other","doc":"s5k33","main":true,"kind":"disconnect","hidden":false,"time":1167,"t":1146.6,"id":1}
+{"case":"isolated-other","doc":"s5k33","main":true,"kind":"disconnect","hidden":false,"time":1169,"t":1148.5,"id":3}
+{"case":"isolated-other","doc":"g632e","main":false,"kind":"init","hidden":false,"time":1371,"t":3.7,"href":"blank"}
+{"case":"isolated-other","doc":"s5k33","main":true,"kind":"observe","hidden":false,"time":1377,"t":1356.5,"id":6,"target":"html.","group":"root","foreign":true,"owner":"about:srcdoc","stack":["    at Contents.resizeObservers (http://127.0.0.1:15442/node_modules/.vite/deps/epubjs.js?v=36576675:10323:19)","    at Contents.listeners (http://127.0.0.1:15442/node_modules/.vite/deps/epubjs.js?v=36576675:10230:15)","    at new Contents (http://127.0.0.1:15442/node_modules/.vite/deps/epubjs.js?v=36576675:10018:8)","    at IframeView.onLoad (http://127.0.0.1:15442/node_modules/.vite/deps/epubjs.js?v=36576675:11686:19)"]}
+{"case":"isolated-other","doc":"s5k33","main":true,"kind":"delivery","hidden":false,"time":1419,"t":1399,"id":6,"targets":[["html",true,2148,719]]}
+{"case":"isolated-other","doc":"s5k33","main":true,"kind":"delivery","hidden":false,"time":1464,"t":1443.6,"id":6,"targets":[["html",true,4654,719]]}
+{"case":"isolated-other","action":"next","time":2795}
+{"case":"isolated-other","action":"reload","time":3828}
+{"case":"isolated-other","doc":"s5k33","main":true,"kind":"beforeunload","hidden":false,"time":3846,"t":3825.8,"state":"visible","live":[2,4,5,6,7]}
+{"case":"isolated-other","doc":"s5k33","main":true,"kind":"pagehide","hidden":true,"time":3904,"t":3884.1,"state":"visible","persisted":false,"live":[2,4,5,6,7]}
+{"case":"isolated-other","doc":"s5k33","main":true,"kind":"intervention","hidden":true,"time":3904,"t":3884.2,"id":2,"target":"div.relative flex min-h-0 flex-1","group":"other"}
+{"case":"isolated-other","doc":"s5k33","main":true,"kind":"disconnect","hidden":true,"time":3905,"t":3884.3,"id":5}
+{"case":"isolated-other","doc":"s5k33","main":true,"kind":"intervention","hidden":true,"time":3905,"t":3884.3,"id":5,"target":"div.shrink-0","group":"other"}
+{"case":"isolated-other","doc":"s5k33","main":true,"kind":"disconnect","hidden":true,"time":3905,"t":3884.3,"id":4}
+{"case":"isolated-other","doc":"s5k33","main":true,"kind":"disconnect","hidden":true,"time":3905,"t":3884.3,"id":2}
+{"case":"isolated-other","doc":"s5k33","main":true,"kind":"intervention","hidden":true,"time":3905,"t":3884.3,"id":4,"target":"header.z-20 flex min-h-12 shrink-0 items-center gap-1 border-b border-border bg-bg px-2","group":"other"}
+{"case":"isolated-other","doc":"s5k33","main":true,"kind":"intervention","hidden":true,"time":3905,"t":3884.4,"id":7,"target":"div.relative h-full cursor-pointer","group":"other"}
+{"case":"isolated-other","doc":"s5k33","main":true,"kind":"disconnect","hidden":true,"time":3905,"t":3884.5,"id":7}
+{"case":"isolated-other","detach":true,"time":3941}
+{"case":"isolated-other","doc":"mhp86","main":true,"kind":"init","hidden":false,"time":3946,"t":73.1,"href":"/e2e/fixture.html"}
+{"case":"isolated-other","doc":"mhp86","main":true,"kind":"pageshow","hidden":false,"time":3993,"t":119.2,"state":"visible","persisted":false,"live":[]}
+{"case":"isolated-other","doc":"mhp86","main":true,"kind":"disconnect","hidden":false,"time":4767,"t":894,"id":1}
+{"case":"isolated-other","doc":"mhp86","main":true,"kind":"disconnect","hidden":false,"time":4769,"t":895.6,"id":3}
+{"case":"isolated-other","doc":"jgmjx","main":false,"kind":"init","hidden":false,"time":4954,"t":4.5,"href":"blank"}
+{"case":"isolated-other","doc":"mhp86","main":true,"kind":"observe","hidden":false,"time":4961,"t":1087.5,"id":6,"target":"html.","group":"root","foreign":true,"owner":"about:srcdoc","stack":["    at Contents.resizeObservers (http://127.0.0.1:15442/node_modules/.vite/deps/epubjs.js?v=36576675:10323:19)","    at Contents.listeners (http://127.0.0.1:15442/node_modules/.vite/deps/epubjs.js?v=36576675:10230:15)","    at new Contents (http://127.0.0.1:15442/node_modules/.vite/deps/epubjs.js?v=36576675:10018:8)","    at IframeView.onLoad (http://127.0.0.1:15442/node_modules/.vite/deps/epubjs.js?v=36576675:11686:19)"]}
+{"case":"isolated-other","doc":"mhp86","main":true,"kind":"delivery","hidden":false,"time":4975,"t":1102.1,"id":6,"targets":[["html",true,2148,719]]}
+{"case":"isolated-other","doc":"mhp86","main":true,"kind":"delivery","hidden":false,"time":4995,"t":1121.4,"id":6,"targets":[["html",true,4654,719]]}
+{"case":"isolated-other","action":"close","time":6448}
+{"case":"isolated-other","doc":"mhp86","main":true,"kind":"pagehide","hidden":true,"time":6450,"t":2577,"state":"visible","persisted":false,"live":[2,4,5,6,7]}
+{"case":"isolated-other","doc":"mhp86","main":true,"kind":"intervention","hidden":true,"time":6450,"t":2577.1,"id":2,"target":"div.relative flex min-h-0 flex-1","group":"other"}
+{"case":"isolated-other","doc":"mhp86","main":true,"kind":"intervention","hidden":true,"time":6450,"t":2577.1,"id":5,"target":"div.shrink-0","group":"other"}
+{"case":"isolated-other","doc":"mhp86","main":true,"kind":"disconnect","hidden":true,"time":6450,"t":2577.1,"id":7}
+{"case":"isolated-other","doc":"mhp86","main":true,"kind":"disconnect","hidden":true,"time":6450,"t":2577.1,"id":4}
+{"case":"isolated-other","doc":"mhp86","main":true,"kind":"intervention","hidden":true,"time":6450,"t":2577.1,"id":4,"target":"header.z-20 flex min-h-12 shrink-0 items-center gap-1 border-b border-border bg-bg px-2","group":"other"}
+{"case":"isolated-other","doc":"mhp86","main":true,"kind":"disconnect","hidden":true,"time":6450,"t":2577.1,"id":2}
+{"case":"isolated-other","doc":"mhp86","main":true,"kind":"disconnect","hidden":true,"time":6450,"t":2577.1,"id":5}
+{"case":"isolated-other","doc":"mhp86","main":true,"kind":"intervention","hidden":true,"time":6450,"t":2577.1,"id":7,"target":"div.relative h-full cursor-pointer","group":"other"}
+{"case":"isolated-other","doc":"mhp86","main":true,"kind":"error","hidden":true,"time":6483,"t":2609.9,"message":"ResizeObserver loop completed with undelivered notifications.","trusted":true,"href":"http://127.0.0.1:15442/e2e/fixture.html#/read/0","live":[{"id":6,"target":"html.","group":"root"}]}
+{"case":"isolated-other","action":"end","time":7234}
+{"case":"isolated-native","action":"open","time":0}
+{"case":"isolated-native","doc":"6029r","main":true,"kind":"init","hidden":false,"time":49,"t":25.3,"href":"/e2e/fixture.html"}
+{"case":"isolated-native","doc":"6029r","main":true,"kind":"pageshow","hidden":false,"time":98,"t":73.5,"state":"visible","persisted":false,"live":[]}
+{"case":"isolated-native","doc":"le5li","main":false,"kind":"init","hidden":false,"time":1385,"t":4.1,"href":"blank"}
+{"case":"isolated-native","action":"next","time":2823}
+{"case":"isolated-native","action":"reload","time":3850}
+{"case":"isolated-native","doc":"6029r","main":true,"kind":"beforeunload","hidden":false,"time":3865,"t":3841.1,"state":"visible","live":[]}
+{"case":"isolated-native","doc":"6029r","main":true,"kind":"pagehide","hidden":true,"time":3923,"t":3899.3,"state":"visible","persisted":false,"live":[]}
+{"case":"isolated-native","detach":true,"time":3961}
+{"case":"isolated-native","doc":"t7179","main":true,"kind":"init","hidden":false,"time":3965,"t":71.6,"href":"/e2e/fixture.html"}
+{"case":"isolated-native","doc":"t7179","main":true,"kind":"pageshow","hidden":false,"time":4012,"t":118.8,"state":"visible","persisted":false,"live":[]}
+{"case":"isolated-native","doc":"fm4qy","main":false,"kind":"init","hidden":false,"time":5009,"t":8.6,"href":"blank"}
+{"case":"isolated-native","action":"close","time":6474}
+{"case":"isolated-native","doc":"t7179","main":true,"kind":"pagehide","hidden":true,"time":6476,"t":2583.2,"state":"visible","persisted":false,"live":[]}
+{"case":"isolated-native","doc":"t7179","main":true,"kind":"error","hidden":true,"time":6510,"t":2616.7,"message":"ResizeObserver loop completed with undelivered notifications.","trusted":true,"href":"http://127.0.0.1:15442/e2e/fixture.html#/read/0","live":[]}
+{"case":"isolated-native","action":"end","time":7232}
+{"case":"isolated-normal","action":"open","time":0}
+{"case":"isolated-normal","doc":"wz7wv","main":true,"kind":"init","hidden":false,"time":59,"t":34.4,"href":"/e2e/fixture.html"}
+{"case":"isolated-normal","doc":"wz7wv","main":true,"kind":"pageshow","hidden":false,"time":107,"t":82.6,"state":"visible","persisted":false,"live":[]}
+{"case":"isolated-normal","doc":"wz7wv","main":true,"kind":"disconnect","hidden":false,"time":1272,"t":1247.3,"id":1}
+{"case":"isolated-normal","doc":"wz7wv","main":true,"kind":"disconnect","hidden":false,"time":1273,"t":1249.1,"id":3}
+{"case":"isolated-normal","doc":"51fpn","main":false,"kind":"init","hidden":false,"time":1471,"t":3.6,"href":"blank"}
+{"case":"isolated-normal","doc":"wz7wv","main":true,"kind":"observe","hidden":false,"time":1476,"t":1452,"id":6,"target":"html.","group":"root","foreign":true,"owner":"about:srcdoc","stack":["    at Contents.resizeObservers (http://127.0.0.1:15442/node_modules/.vite/deps/epubjs.js?v=36576675:10323:19)","    at Contents.listeners (http://127.0.0.1:15442/node_modules/.vite/deps/epubjs.js?v=36576675:10230:15)","    at new Contents (http://127.0.0.1:15442/node_modules/.vite/deps/epubjs.js?v=36576675:10018:8)","    at IframeView.onLoad (http://127.0.0.1:15442/node_modules/.vite/deps/epubjs.js?v=36576675:11686:19)"]}
+{"case":"isolated-normal","doc":"wz7wv","main":true,"kind":"delivery","hidden":false,"time":1518,"t":1494.1,"id":6,"targets":[["html",true,2148,719]]}
+{"case":"isolated-normal","doc":"wz7wv","main":true,"kind":"delivery","hidden":false,"time":1564,"t":1539.4,"id":6,"targets":[["html",true,4654,719]]}
+{"case":"isolated-normal","action":"normal unmount","time":2909}
+{"case":"isolated-normal","doc":"wz7wv","main":true,"kind":"disconnect","hidden":false,"time":3025,"t":3000.5,"id":4}
+{"case":"isolated-normal","doc":"wz7wv","main":true,"kind":"disconnect","hidden":false,"time":3025,"t":3000.8,"id":7}
+{"case":"isolated-normal","doc":"wz7wv","main":true,"kind":"disconnect","hidden":false,"time":3025,"t":3000.8,"id":2}
+{"case":"isolated-normal","doc":"wz7wv","main":true,"kind":"disconnect","hidden":false,"time":3025,"t":3000.9,"id":5}
+{"case":"isolated-normal","doc":"wz7wv","main":true,"kind":"disconnect","hidden":false,"time":3057,"t":3032.3,"id":6}
+{"case":"isolated-normal","doc":"wz7wv","main":true,"kind":"disconnect","hidden":false,"time":3059,"t":3034.6,"id":8}
+{"case":"isolated-normal","doc":"wz7wv","main":true,"kind":"unobserve","hidden":false,"time":3059,"t":3034.7,"id":9}
+{"case":"isolated-normal","doc":"wz7wv","main":true,"kind":"disconnect","hidden":false,"time":3060,"t":3035.2,"id":10}
+{"case":"isolated-normal","detach":true,"time":3272}
+{"case":"isolated-normal","action":"close","time":4232}
+{"case":"isolated-normal","doc":"wz7wv","main":true,"kind":"pagehide","hidden":true,"time":4234,"t":4209.9,"state":"visible","persisted":false,"live":[11,12,13]}
+{"case":"isolated-normal","action":"end","time":4962}
+{"case":"fixed-base","action":"open","time":0}
+{"case":"fixed-base","doc":"d2gyc","main":true,"kind":"init","hidden":false,"time":693,"t":647.5,"href":"/e2e/fixture.html"}
+{"case":"fixed-base","doc":"d2gyc","main":true,"kind":"pageshow","hidden":false,"time":1406,"t":1360.7,"state":"visible","persisted":false,"live":[]}
+{"case":"fixed-base","doc":"d2gyc","main":true,"kind":"disconnect","hidden":false,"time":2877,"t":2830.9,"id":1}
+{"case":"fixed-base","doc":"d2gyc","main":true,"kind":"disconnect","hidden":false,"time":2879,"t":2833.1,"id":3}
+{"case":"fixed-base","doc":"ks0y6","main":false,"kind":"init","hidden":false,"time":3121,"t":4.1,"href":"blank"}
+{"case":"fixed-base","doc":"d2gyc","main":true,"kind":"observe","hidden":false,"time":3132,"t":3086,"id":6,"target":"html.","group":"root","foreign":true,"owner":"about:srcdoc","stack":["    at Contents.resizeObservers (http://127.0.0.1:15442/node_modules/.vite/deps/epubjs.js?v=36576675:10323:19)","    at Contents.listeners (http://127.0.0.1:15442/node_modules/.vite/deps/epubjs.js?v=36576675:10230:15)","    at new Contents (http://127.0.0.1:15442/node_modules/.vite/deps/epubjs.js?v=36576675:10018:8)","    at IframeView.onLoad (http://127.0.0.1:15442/node_modules/.vite/deps/epubjs.js?v=36576675:11686:19)"]}
+{"case":"fixed-base","doc":"d2gyc","main":true,"kind":"delivery","hidden":false,"time":3174,"t":3127.9,"id":6,"targets":[["html",true,2148,719]]}
+{"case":"fixed-base","doc":"d2gyc","main":true,"kind":"delivery","hidden":false,"time":3219,"t":3173.4,"id":6,"targets":[["html",true,4654,719]]}
+{"case":"fixed-base","action":"next","time":4516}
+{"case":"fixed-base","action":"reload","time":5546}
+{"case":"fixed-base","doc":"d2gyc","main":true,"kind":"beforeunload","hidden":false,"time":5565,"t":5519,"state":"visible","live":[2,4,5,6,7]}
+{"case":"fixed-base","doc":"d2gyc","main":true,"kind":"pagehide","hidden":true,"time":5625,"t":5579.1,"state":"visible","persisted":false,"live":[2,4,5,6,7]}
+{"case":"fixed-base","doc":"d2gyc","main":true,"kind":"disconnect","hidden":true,"time":5625,"t":5579.6,"id":6}
+{"case":"fixed-base","detach":true,"time":5665}
+{"case":"fixed-base","doc":"b5lbi","main":true,"kind":"init","hidden":false,"time":5670,"t":77.7,"href":"/e2e/fixture.html"}
+{"case":"fixed-base","doc":"b5lbi","main":true,"kind":"pageshow","hidden":false,"time":5725,"t":132.7,"state":"visible","persisted":false,"live":[]}
+{"case":"fixed-base","doc":"b5lbi","main":true,"kind":"disconnect","hidden":false,"time":6551,"t":958,"id":1}
+{"case":"fixed-base","doc":"b5lbi","main":true,"kind":"disconnect","hidden":false,"time":6552,"t":959.8,"id":3}
+{"case":"fixed-base","doc":"tpa9f","main":false,"kind":"init","hidden":false,"time":6766,"t":5.8,"href":"blank"}
+{"case":"fixed-base","doc":"b5lbi","main":true,"kind":"observe","hidden":false,"time":6772,"t":1179,"id":6,"target":"html.","group":"root","foreign":true,"owner":"about:srcdoc","stack":["    at Contents.resizeObservers (http://127.0.0.1:15442/node_modules/.vite/deps/epubjs.js?v=36576675:10323:19)","    at Contents.listeners (http://127.0.0.1:15442/node_modules/.vite/deps/epubjs.js?v=36576675:10230:15)","    at new Contents (http://127.0.0.1:15442/node_modules/.vite/deps/epubjs.js?v=36576675:10018:8)","    at IframeView.onLoad (http://127.0.0.1:15442/node_modules/.vite/deps/epubjs.js?v=36576675:11686:19)"]}
+{"case":"fixed-base","doc":"b5lbi","main":true,"kind":"delivery","hidden":false,"time":6786,"t":1193.9,"id":6,"targets":[["html",true,2148,719]]}
+{"case":"fixed-base","doc":"b5lbi","main":true,"kind":"delivery","hidden":false,"time":6793,"t":1200.4,"id":6,"targets":[["html",true,4654,719]]}
+{"case":"fixed-base","action":"close","time":8230}
+{"case":"fixed-base","doc":"b5lbi","main":true,"kind":"pagehide","hidden":true,"time":8233,"t":2640.5,"state":"visible","persisted":false,"live":[2,4,5,6,7]}
+{"case":"fixed-base","doc":"b5lbi","main":true,"kind":"disconnect","hidden":true,"time":8233,"t":2640.8,"id":6}
+{"case":"fixed-base","action":"end","time":9015}
+{"case":"fixed-native","action":"open","time":0}
+{"case":"fixed-native","doc":"y9dyl","main":true,"kind":"init","hidden":false,"time":53,"t":30.7,"href":"/e2e/fixture.html"}
+{"case":"fixed-native","doc":"y9dyl","main":true,"kind":"pageshow","hidden":false,"time":105,"t":83.3,"state":"visible","persisted":false,"live":[]}
+{"case":"fixed-native","doc":"srvec","main":false,"kind":"init","hidden":false,"time":1387,"t":3.6,"href":"blank"}
+{"case":"fixed-native","action":"next","time":2813}
+{"case":"fixed-native","action":"reload","time":3845}
+{"case":"fixed-native","doc":"y9dyl","main":true,"kind":"beforeunload","hidden":false,"time":3864,"t":3841.9,"state":"visible","live":[]}
+{"case":"fixed-native","doc":"y9dyl","main":true,"kind":"pagehide","hidden":true,"time":3923,"t":3901.5,"state":"visible","persisted":false,"live":[]}
+{"case":"fixed-native","detach":true,"time":3960}
+{"case":"fixed-native","doc":"vxyjf","main":true,"kind":"init","hidden":false,"time":3963,"t":71.7,"href":"/e2e/fixture.html"}
+{"case":"fixed-native","doc":"vxyjf","main":true,"kind":"pageshow","hidden":false,"time":4003,"t":111.2,"state":"visible","persisted":false,"live":[]}
+{"case":"fixed-native","doc":"r3bkt","main":false,"kind":"init","hidden":false,"time":4998,"t":3.5,"href":"blank"}
+{"case":"fixed-native","action":"close","time":6467}
+{"case":"fixed-native","doc":"vxyjf","main":true,"kind":"pagehide","hidden":true,"time":6470,"t":2578.9,"state":"visible","persisted":false,"live":[]}
+{"case":"fixed-native","action":"end","time":7206}
+{"case":"fixed-normal","action":"open","time":0}
+{"case":"fixed-normal","doc":"nxnjv","main":true,"kind":"init","hidden":false,"time":50,"t":26.5,"href":"/e2e/fixture.html"}
+{"case":"fixed-normal","doc":"nxnjv","main":true,"kind":"pageshow","hidden":false,"time":95,"t":71.7,"state":"visible","persisted":false,"live":[]}
+{"case":"fixed-normal","doc":"nxnjv","main":true,"kind":"disconnect","hidden":false,"time":1181,"t":1157.1,"id":1}
+{"case":"fixed-normal","doc":"nxnjv","main":true,"kind":"disconnect","hidden":false,"time":1183,"t":1158.9,"id":3}
+{"case":"fixed-normal","doc":"kzasi","main":false,"kind":"init","hidden":false,"time":1392,"t":3.7,"href":"blank"}
+{"case":"fixed-normal","doc":"nxnjv","main":true,"kind":"observe","hidden":false,"time":1398,"t":1374.1,"id":6,"target":"html.","group":"root","foreign":true,"owner":"about:srcdoc","stack":["    at Contents.resizeObservers (http://127.0.0.1:15442/node_modules/.vite/deps/epubjs.js?v=36576675:10323:19)","    at Contents.listeners (http://127.0.0.1:15442/node_modules/.vite/deps/epubjs.js?v=36576675:10230:15)","    at new Contents (http://127.0.0.1:15442/node_modules/.vite/deps/epubjs.js?v=36576675:10018:8)","    at IframeView.onLoad (http://127.0.0.1:15442/node_modules/.vite/deps/epubjs.js?v=36576675:11686:19)"]}
+{"case":"fixed-normal","doc":"nxnjv","main":true,"kind":"delivery","hidden":false,"time":1439,"t":1415.7,"id":6,"targets":[["html",true,2148,719]]}
+{"case":"fixed-normal","doc":"nxnjv","main":true,"kind":"delivery","hidden":false,"time":1486,"t":1462.5,"id":6,"targets":[["html",true,4654,719]]}
+{"case":"fixed-normal","action":"normal unmount","time":2822}
+{"case":"fixed-normal","doc":"nxnjv","main":true,"kind":"disconnect","hidden":false,"time":2938,"t":2914.7,"id":4}
+{"case":"fixed-normal","doc":"nxnjv","main":true,"kind":"disconnect","hidden":false,"time":2939,"t":2915,"id":2}
+{"case":"fixed-normal","doc":"nxnjv","main":true,"kind":"disconnect","hidden":false,"time":2939,"t":2915.1,"id":7}
+{"case":"fixed-normal","doc":"nxnjv","main":true,"kind":"disconnect","hidden":false,"time":2939,"t":2915.2,"id":5}
+{"case":"fixed-normal","doc":"nxnjv","main":true,"kind":"disconnect","hidden":false,"time":2970,"t":2946.4,"id":6}
+{"case":"fixed-normal","doc":"nxnjv","main":true,"kind":"disconnect","hidden":false,"time":2973,"t":2948.9,"id":8}
+{"case":"fixed-normal","doc":"nxnjv","main":true,"kind":"unobserve","hidden":false,"time":2973,"t":2949,"id":9}
+{"case":"fixed-normal","doc":"nxnjv","main":true,"kind":"disconnect","hidden":false,"time":2973,"t":2949.5,"id":10}
+{"case":"fixed-normal","detach":true,"time":3188}
+{"case":"fixed-normal","action":"close","time":4145}
+{"case":"fixed-normal","doc":"nxnjv","main":true,"kind":"pagehide","hidden":true,"time":4148,"t":4124.2,"state":"visible","persisted":false,"live":[11,12,13]}
+{"case":"fixed-normal","action":"end","time":4881}
+{"case":"fixed-cache","action":"open","time":0}
+{"case":"fixed-cache","doc":"u7uxh","main":true,"kind":"init","hidden":false,"time":46,"t":25.2,"href":"/e2e/fixture.html"}
+{"case":"fixed-cache","doc":"u7uxh","main":true,"kind":"pageshow","hidden":false,"time":93,"t":72.2,"state":"visible","persisted":false,"live":[]}
+{"case":"fixed-cache","doc":"u7uxh","main":true,"kind":"disconnect","hidden":false,"time":1188,"t":1167.2,"id":1}
+{"case":"fixed-cache","doc":"u7uxh","main":true,"kind":"disconnect","hidden":false,"time":1190,"t":1169.5,"id":3}
+{"case":"fixed-cache","doc":"nyjgc","main":false,"kind":"init","hidden":false,"time":1393,"t":4,"href":"blank"}
+{"case":"fixed-cache","doc":"u7uxh","main":true,"kind":"observe","hidden":false,"time":1399,"t":1377.8,"id":6,"target":"html.","group":"root","foreign":true,"owner":"about:srcdoc","stack":["    at Contents.resizeObservers (http://127.0.0.1:15442/node_modules/.vite/deps/epubjs.js?v=36576675:10323:19)","    at Contents.listeners (http://127.0.0.1:15442/node_modules/.vite/deps/epubjs.js?v=36576675:10230:15)","    at new Contents (http://127.0.0.1:15442/node_modules/.vite/deps/epubjs.js?v=36576675:10018:8)","    at IframeView.onLoad (http://127.0.0.1:15442/node_modules/.vite/deps/epubjs.js?v=36576675:11686:19)"]}
+{"case":"fixed-cache","doc":"u7uxh","main":true,"kind":"delivery","hidden":false,"time":1442,"t":1421.4,"id":6,"targets":[["html",true,2148,719]]}
+{"case":"fixed-cache","doc":"u7uxh","main":true,"kind":"delivery","hidden":false,"time":1488,"t":1467.3,"id":6,"targets":[["html",true,4654,719]]}
+{"case":"fixed-cache","action":"simulate persisted pagehide and pageshow","time":2821}
+{"case":"fixed-cache","doc":"u7uxh","main":true,"kind":"pagehide","hidden":true,"time":2826,"t":2805.2,"state":"visible","persisted":true,"live":[2,4,5,6,7]}
+{"case":"fixed-cache","doc":"u7uxh","main":true,"kind":"pageshow","hidden":true,"time":2826,"t":2805.4,"state":"visible","persisted":true,"live":[2,4,5,6,7]}
+{"case":"fixed-cache","action":"next","time":3787}
+{"case":"fixed-cache","action":"reload","time":4785}
+{"case":"fixed-cache","doc":"u7uxh","main":true,"kind":"beforeunload","hidden":true,"time":4803,"t":4781.9,"state":"visible","live":[2,4,5,6,7]}
+{"case":"fixed-cache","doc":"u7uxh","main":true,"kind":"pagehide","hidden":true,"time":4862,"t":4841.3,"state":"visible","persisted":false,"live":[2,4,5,6,7]}
+{"case":"fixed-cache","doc":"u7uxh","main":true,"kind":"disconnect","hidden":true,"time":4862,"t":4841.6,"id":6}
+{"case":"fixed-cache","detach":true,"time":4902}
+{"case":"fixed-cache","doc":"3pnuz","main":true,"kind":"init","hidden":false,"time":4905,"t":75.7,"href":"/e2e/fixture.html"}
+{"case":"fixed-cache","doc":"3pnuz","main":true,"kind":"pageshow","hidden":false,"time":4953,"t":123.7,"state":"visible","persisted":false,"live":[]}
+{"case":"fixed-cache","doc":"3pnuz","main":true,"kind":"disconnect","hidden":false,"time":5700,"t":870.8,"id":1}
+{"case":"fixed-cache","doc":"3pnuz","main":true,"kind":"disconnect","hidden":false,"time":5702,"t":872.3,"id":3}
+{"case":"fixed-cache","doc":"wjqxp","main":false,"kind":"init","hidden":false,"time":5886,"t":3.4,"href":"blank"}
+{"case":"fixed-cache","doc":"3pnuz","main":true,"kind":"observe","hidden":false,"time":5891,"t":1061.4,"id":6,"target":"html.","group":"root","foreign":true,"owner":"about:srcdoc","stack":["    at Contents.resizeObservers (http://127.0.0.1:15442/node_modules/.vite/deps/epubjs.js?v=36576675:10323:19)","    at Contents.listeners (http://127.0.0.1:15442/node_modules/.vite/deps/epubjs.js?v=36576675:10230:15)","    at new Contents (http://127.0.0.1:15442/node_modules/.vite/deps/epubjs.js?v=36576675:10018:8)","    at IframeView.onLoad (http://127.0.0.1:15442/node_modules/.vite/deps/epubjs.js?v=36576675:11686:19)"]}
+{"case":"fixed-cache","doc":"3pnuz","main":true,"kind":"delivery","hidden":false,"time":5903,"t":1073,"id":6,"targets":[["html",true,2148,719]]}
+{"case":"fixed-cache","doc":"3pnuz","main":true,"kind":"delivery","hidden":false,"time":5924,"t":1094.2,"id":6,"targets":[["html",true,4654,719]]}
+{"case":"fixed-cache","action":"close","time":7395}
+{"case":"fixed-cache","doc":"3pnuz","main":true,"kind":"pagehide","hidden":true,"time":7402,"t":2572.4,"state":"visible","persisted":false,"live":[2,4,5,6,7]}
+{"case":"fixed-cache","doc":"3pnuz","main":true,"kind":"disconnect","hidden":true,"time":7402,"t":2572.6,"id":6}
+{"case":"fixed-cache","action":"end","time":8179}

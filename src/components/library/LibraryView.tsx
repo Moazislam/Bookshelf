@@ -1,15 +1,22 @@
 import { Picker } from "@/components/ui/Picker";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { ArrowUpDown, BookOpen, CircleDot, FolderPlus, LayoutGrid, List, ListFilter, Search, Star, Tag, Trash, Upload, X } from "lucide-react";
 import {
-  Button,
-  EmptyState,
-  Input,
-  ResponsivePopover,
-  SegmentedControl,
-  Skeleton,
-} from "@/components/ui";
+  ArrowUpDown,
+  BookOpen,
+  CircleDot,
+  FolderPlus,
+  LayoutGrid,
+  List,
+  ListFilter,
+  Search,
+  Star,
+  Tag,
+  Trash,
+  Upload,
+  X,
+} from "lucide-react";
+import { Button, Checkbox, EmptyState, Input, ResponsivePopover, SegmentedControl, Skeleton } from "@/components/ui";
 import { FirstBookCard } from "./FirstBookCard";
 import { usePhoneLayout } from "@/components/ui/Sheet";
 import { DocumentCard, DocumentRow, documentListColumns } from "./DocumentCard";
@@ -54,12 +61,18 @@ const EMPTY: Filters = { formats: [], statuses: [], tagIds: [], collectionId: ""
 
 function compare(sort: SortKey, a: Document, b: Document) {
   switch (sort) {
-    case "added": return b.addedAt - a.addedAt;
-    case "opened": return (b.openedAt ?? 0) - (a.openedAt ?? 0);
-    case "title": return a.title.localeCompare(b.title, undefined, { numeric: true, sensitivity: "base" });
-    case "author": return (a.author ?? "￿").localeCompare(b.author ?? "￿", undefined, { sensitivity: "base" });
-    case "progress": return b.progress - a.progress;
-    case "size": return b.fileSize - a.fileSize;
+    case "added":
+      return b.addedAt - a.addedAt;
+    case "opened":
+      return (b.openedAt ?? 0) - (a.openedAt ?? 0);
+    case "title":
+      return a.title.localeCompare(b.title, undefined, { numeric: true, sensitivity: "base" });
+    case "author":
+      return (a.author ?? "￿").localeCompare(b.author ?? "￿", undefined, { sensitivity: "base" });
+    case "progress":
+      return b.progress - a.progress;
+    case "size":
+      return b.fileSize - a.fileSize;
   }
 }
 
@@ -68,13 +81,27 @@ function descendants(collections: { id: string; parentId: string | null }[], id:
   let grew = true;
   while (grew) {
     grew = false;
-    for (const c of collections) if (c.parentId && out.has(c.parentId) && !out.has(c.id)) { out.add(c.id); grew = true; }
+    for (const c of collections)
+      if (c.parentId && out.has(c.parentId) && !out.has(c.id)) {
+        out.add(c.id);
+        grew = true;
+      }
   }
   return out;
 }
 
-export function LibraryView({ preset = {}, emptyTitle, emptyDescription, showFirstBookCard }: { preset?: Preset; emptyTitle?: string; emptyDescription?: string; showFirstBookCard?: boolean }) {
-  const loadFailed = useLibrary(s => s.loadFailed);
+export function LibraryView({
+  preset = {},
+  emptyTitle,
+  emptyDescription,
+  showFirstBookCard,
+}: {
+  preset?: Preset;
+  emptyTitle?: string;
+  emptyDescription?: string;
+  showFirstBookCard?: boolean;
+}) {
+  const loadFailed = useLibrary((s) => s.loadFailed);
   const loaded = useLibrary((s) => s.loaded);
   const documents = useLibrary((s) => s.documents);
   const byId = useLibrary((s) => s.byId);
@@ -93,7 +120,10 @@ export function LibraryView({ preset = {}, emptyTitle, emptyDescription, showFir
   const sort = (SORTS.some((s) => s.key === sortSetting) ? sortSetting : "added") as SortKey;
 
   const tagName = useMemo(() => Object.fromEntries(tags.map((t) => [t.id, t.name])), [tags]);
-  const authors = useMemo(() => [...new Set(documents.map((d) => d.author).filter(Boolean) as string[])].sort((a, b) => a.localeCompare(b)), [documents]);
+  const authors = useMemo(
+    () => [...new Set(documents.map((d) => d.author).filter(Boolean) as string[])].sort((a, b) => a.localeCompare(b)),
+    [documents],
+  );
 
   // Everything this page shows before the tabs, search and filters apply.
   const inScope = useMemo(() => {
@@ -173,7 +203,11 @@ export function LibraryView({ preset = {}, emptyTitle, emptyDescription, showFir
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || (e.target instanceof Element && e.target.closest('[role="dialog"], [role="menu"]'))) return;
       if (e.key === "Escape") setSelected(new Set());
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a" && !(e.target as HTMLElement).closest("input,textarea,[contenteditable]")) {
+      if (
+        (e.ctrlKey || e.metaKey) &&
+        e.key.toLowerCase() === "a" &&
+        !(e.target as HTMLElement).closest("input,textarea,[contenteditable]")
+      ) {
         e.preventDefault();
         setSelected(new Set(filtered.map((d) => d.id)));
       }
@@ -187,15 +221,25 @@ export function LibraryView({ preset = {}, emptyTitle, emptyDescription, showFir
   }, [filtered, selected]);
 
   const activeFilters =
-    filters.formats.length + filters.statuses.length + filters.tagIds.length + (filters.collectionId ? 1 : 0) + (filters.author ? 1 : 0) + (filters.added !== "any" ? 1 : 0) + (filters.favorites ? 1 : 0);
+    filters.formats.length +
+    filters.statuses.length +
+    filters.tagIds.length +
+    (filters.collectionId ? 1 : 0) +
+    (filters.author ? 1 : 0) +
+    (filters.added !== "any" ? 1 : 0) +
+    (filters.favorites ? 1 : 0);
   const toggle = <K extends "formats" | "statuses" | "tagIds">(k: K, v: Filters[K][number]) =>
-    setFilters((f) => ({ ...f, [k]: (f[k] as string[]).includes(v as string) ? (f[k] as string[]).filter((x) => x !== v) : [...(f[k] as string[]), v] }));
+    setFilters((f) => ({
+      ...f,
+      [k]: (f[k] as string[]).includes(v as string) ? (f[k] as string[]).filter((x) => x !== v) : [...(f[k] as string[]), v],
+    }));
 
   const ids = [...selected];
   const firstStatus = byId[ids[0]]?.status;
   const sharedStatus = ids.every((id) => byId[id]?.status === firstStatus) ? firstStatus : undefined;
   const collectionId = preset.collectionId;
-  const selectedInCollection = collectionId && selected.size > 0 && documents.some((d) => selected.has(d.id) && d.collectionIds.includes(collectionId));
+  const selectedInCollection =
+    collectionId && selected.size > 0 && documents.some((d) => selected.has(d.id) && d.collectionIds.includes(collectionId));
   const selectedHasFiles = selected.size > 0 && documents.some((d) => selected.has(d.id) && !d.missing);
 
   if (!loaded) {
@@ -215,7 +259,11 @@ export function LibraryView({ preset = {}, emptyTitle, emptyDescription, showFir
       );
     }
     return (
-      <div role="status" aria-label="Loading library" className="mx-4 my-4 grid grid-cols-2 gap-3 min-[430px]:grid-cols-3 md:mx-8 md:grid-cols-[repeat(auto-fill,minmax(168px,1fr))]">
+      <div
+        role="status"
+        aria-label="Loading library"
+        className="mx-4 my-4 grid grid-cols-2 gap-3 min-[430px]:grid-cols-3 md:mx-8 md:grid-cols-[repeat(auto-fill,minmax(168px,1fr))]"
+      >
         {Array.from({ length: 12 }).map((_, i) => (
           <div key={i} className="md:p-2">
             <Skeleton className="aspect-[2/3] w-full rounded-[5px]" />
@@ -229,7 +277,11 @@ export function LibraryView({ preset = {}, emptyTitle, emptyDescription, showFir
   }
 
   if (loadFailed || (showFirstBookCard && documents.length === 0)) {
-    return <div className="mx-4 my-4"><FirstBookCard /></div>;
+    return (
+      <div className="mx-4 my-4">
+        <FirstBookCard />
+      </div>
+    );
   }
 
   if (!inScope.length && !selected.size) {
@@ -238,9 +290,17 @@ export function LibraryView({ preset = {}, emptyTitle, emptyDescription, showFir
         icon={preset.favorites ? Star : BookOpen}
         title={emptyTitle ?? "Nothing here yet"}
         description={emptyDescription}
-        action={preset.collectionId
-          ? <Button variant="primary" onClick={() => pickAndImportFiles(preset.collectionId)}><Upload /> Import into this collection</Button>
-          : documents.length === 0 ? <Button onClick={() => pickAndImportFiles()}><Upload /> Add books</Button> : undefined}
+        action={
+          preset.collectionId ? (
+            <Button variant="primary" onClick={() => pickAndImportFiles(preset.collectionId)}>
+              <Upload /> Import into this collection
+            </Button>
+          ) : documents.length === 0 ? (
+            <Button className="md:hidden" onClick={() => pickAndImportFiles()}>
+              <Upload /> Add books
+            </Button>
+          ) : undefined
+        }
       />
     );
   }
@@ -255,59 +315,90 @@ export function LibraryView({ preset = {}, emptyTitle, emptyDescription, showFir
   return (
     <div className="flex flex-col" data-library-selecting={selected.size > 0 || undefined}>
       {/* Toolbar and bulk actions stick together on tablets/desktop so a wrapped toolbar is never covered.
-          On phones the wrapper disappears: the toolbar sticks alone and the bulk bar scrolls. */}
+          On phones only the toolbar sticks. Let it scroll away on short screens so books stay reachable above Add books. */}
       <div className="md:sticky md:top-0 md:z-10 max-md:contents">
-      {shelves.length > 1 && (
-        <div role="group" aria-label="Document type" className="flex gap-1 overflow-x-auto border-b border-border/60 bg-bg/90 px-4 backdrop-blur [scrollbar-width:none] md:px-8">
-          {(["all", ...shelves] as const).map((s) => (
-            <button
-              key={s}
-              type="button"
-              aria-pressed={shelf === s}
-              onClick={() => chooseShelf(s)}
-              className={cn(
-                "-mb-px inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-t-md border-b-2 px-2.5 text-[13px] font-medium transition-colors md:min-h-9",
-                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent",
-                shelf === s ? "border-accent text-fg" : "border-transparent text-muted hover:text-fg",
-              )}
-            >
-              {s === "all" ? "All" : (
-                <>
-                  <span className="sm:hidden">{SHELF_SHORT_LABEL[s]}</span>
-                  <span className="max-sm:hidden">{SHELF_LABEL[s]}</span>
-                </>
-              )}
-              <span dir="ltr" className="text-[11px] tabular-nums text-subtle">{s === "all" ? inScope.length : shelfCounts[s]}</span>
-            </button>
-          ))}
-        </div>
-      )}
-      {/* Toolbar */}
-      <div className="flex flex-wrap items-center gap-2 border-b border-border/60 bg-bg/90 px-4 md:px-8 py-3 backdrop-blur max-md:sticky max-md:top-0 max-md:z-10">
-        <div className="relative w-full md:w-64">
-          <Search className="pointer-events-none absolute start-2.5 top-1/2 size-3.5 -translate-y-1/2 text-subtle" />
-          <Input value={text} onChange={(e) => setText(e.target.value)} placeholder="Filter by title, author, tag…" className="h-11 ps-8 md:h-8" />
-        </div>
-        <ResponsivePopover title="Filters" align="start" className="w-[440px] p-4" trigger={(
-            <Button size="md" className="h-11 md:h-8">
-              <ListFilter /> Filters
-              {activeFilters > 0 && <span dir="ltr" className="grid size-4.5 place-items-center rounded-full bg-accent text-[10px] font-semibold text-accent-fg">{activeFilters}</span>}
-            </Button>
-          )}>
+        {shelves.length > 1 && (
+          <div
+            role="group"
+            aria-label="Document type"
+            className="flex gap-1 overflow-x-auto border-b border-border/60 bg-bg/90 px-4 backdrop-blur [scrollbar-width:none] md:px-8"
+          >
+            {(["all", ...shelves] as const).map((s) => (
+              <button
+                key={s}
+                type="button"
+                aria-pressed={shelf === s}
+                onClick={() => chooseShelf(s)}
+                className={cn(
+                  "-mb-px inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-t-md border-b-2 px-2.5 text-[13px] font-medium transition-colors md:min-h-9",
+                  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent",
+                  shelf === s ? "border-accent text-fg" : "border-transparent text-muted hover:text-fg",
+                )}
+              >
+                {s === "all" ? (
+                  "All"
+                ) : (
+                  <>
+                    <span className="sm:hidden">{SHELF_SHORT_LABEL[s]}</span>
+                    <span className="max-sm:hidden">{SHELF_LABEL[s]}</span>
+                  </>
+                )}
+                <span dir="ltr" className="text-[11px] tabular-nums text-subtle">
+                  {s === "all" ? inScope.length : shelfCounts[s]}
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
+        {/* Toolbar */}
+        <div className="flex flex-wrap items-center gap-2 border-b border-border/60 bg-bg/90 px-4 md:px-8 py-3 backdrop-blur max-md:[@media(min-height:36rem)]:sticky max-md:top-0 max-md:z-10">
+          <div className="relative w-full md:w-64">
+            <Search className="pointer-events-none absolute start-2.5 top-1/2 size-3.5 -translate-y-1/2 text-subtle" />
+            <Input
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              placeholder="Filter by title, author, tag…"
+              className="h-11 ps-8 md:h-8"
+            />
+          </div>
+          <ResponsivePopover
+            title="Filters"
+            align="start"
+            className="w-[440px] p-4"
+            trigger={
+              <Button size="md" className="h-11 md:h-8">
+                <ListFilter /> Filters
+                {activeFilters > 0 && (
+                  <span
+                    dir="ltr"
+                    className="grid size-4.5 place-items-center rounded-full bg-accent text-[10px] font-semibold text-accent-fg"
+                  >
+                    {activeFilters}
+                  </span>
+                )}
+              </Button>
+            }
+          >
             <div className="grid grid-cols-2 gap-x-6 gap-y-4 text-[13px]">
               <div>
                 <div className="mb-2 text-[12px] font-medium text-subtle">Format</div>
                 <div className="flex flex-wrap gap-1.5">
-                  {(["pdf", "epub", "cbz", "docx", "pptx", "txt", "md"] as DocFormat[]).filter((f) => shelf === "all" || SHELF_OF[f] === shelf).map((f) => (
-                    <Chip key={f} on={filters.formats.includes(f)} onClick={() => toggle("formats", f)}>{FORMAT_LABEL[f]}</Chip>
-                  ))}
+                  {(["pdf", "epub", "cbz", "docx", "pptx", "txt", "md"] as DocFormat[])
+                    .filter((f) => shelf === "all" || SHELF_OF[f] === shelf)
+                    .map((f) => (
+                      <Chip key={f} on={filters.formats.includes(f)} onClick={() => toggle("formats", f)}>
+                        {FORMAT_LABEL[f]}
+                      </Chip>
+                    ))}
                 </div>
               </div>
               <div>
                 <div className="mb-2 text-[12px] font-medium text-subtle">Status</div>
                 <div className="flex flex-wrap gap-1.5">
                   {STATUSES.map((s) => (
-                    <Chip key={s} on={filters.statuses.includes(s)} onClick={() => toggle("statuses", s)}>{STATUS_LABEL[s]}</Chip>
+                    <Chip key={s} on={filters.statuses.includes(s)} onClick={() => toggle("statuses", s)}>
+                      {STATUS_LABEL[s]}
+                    </Chip>
                   ))}
                 </div>
               </div>
@@ -328,85 +419,152 @@ export function LibraryView({ preset = {}, emptyTitle, emptyDescription, showFir
               </div>
               <label className="flex min-w-0 flex-col gap-1.5 max-sm:col-span-2">
                 <span className="text-[12px] font-medium text-subtle">Author</span>
-                <Picker title="Author" value={filters.author} onChange={(author) => setFilters({ ...filters, author })} className="md:h-8"
-                  options={[{ id: "", label: "Any author" }, ...authors.map((id) => ({ id, label: id }))]} />
+                <Picker
+                  title="Author"
+                  value={filters.author}
+                  onChange={(author) => setFilters({ ...filters, author })}
+                  className="md:h-8"
+                  options={[{ id: "", label: "Any author" }, ...authors.map((id) => ({ id, label: id }))]}
+                />
               </label>
               {!preset.collectionId && (
                 <label className="flex min-w-0 flex-col gap-1.5 max-sm:col-span-2">
                   <span className="text-[12px] font-medium text-subtle">Collection</span>
-                  <Picker title="Collection" value={filters.collectionId} onChange={(collectionId) => setFilters({ ...filters, collectionId })} className="md:h-8"
-                    options={[{ id: "", label: "Any collection" }, ...collectionOptions(collections)]} />
+                  <Picker
+                    title="Collection"
+                    value={filters.collectionId}
+                    onChange={(collectionId) => setFilters({ ...filters, collectionId })}
+                    className="md:h-8"
+                    options={[{ id: "", label: "Any collection" }, ...collectionOptions(collections)]}
+                  />
                 </label>
               )}
               <label className="flex min-w-0 flex-col gap-1.5 max-sm:col-span-2">
                 <span className="text-[12px] font-medium text-subtle">Date added</span>
-                <Picker title="Date added" value={filters.added} onChange={(added) => setFilters({ ...filters, added })} className="md:h-8"
+                <Picker
+                  title="Date added"
+                  value={filters.added}
+                  onChange={(added) => setFilters({ ...filters, added })}
+                  className="md:h-8"
                   options={[
-                    { id: "any", label: "Any time" }, { id: "7", label: "Last 7 days" },
-                    { id: "30", label: "Last 30 days" }, { id: "365", label: "Last year" },
-                  ]} />
+                    { id: "any", label: "Any time" },
+                    { id: "7", label: "Last 7 days" },
+                    { id: "30", label: "Last 30 days" },
+                    { id: "365", label: "Last year" },
+                  ]}
+                />
               </label>
               {!preset.favorites && (
-                <label className="flex items-end gap-2 pb-1.5 max-sm:col-span-2 max-md:min-h-11 max-md:items-center">
-                  <input type="checkbox" checked={filters.favorites} onChange={(e) => setFilters({ ...filters, favorites: e.target.checked })} className="size-4 accent-[var(--accent)]" />
-                  <span>Favorites only</span>
-                </label>
+                <Checkbox
+                  className="pb-1.5 max-sm:col-span-2 md:items-end"
+                  checked={filters.favorites}
+                  onChange={(e) => setFilters({ ...filters, favorites: e.target.checked })}
+                  label="Favorites only"
+                />
               )}
             </div>
             {activeFilters > 0 && (
               <div className="mt-4 flex justify-end border-t border-border pt-3">
-                <Button variant="ghost" size="sm" className="max-md:min-h-11" onClick={() => setFilters(EMPTY)}>Clear all filters</Button>
+                <Button variant="ghost" size="sm" className="max-md:min-h-11" onClick={() => setFilters(EMPTY)}>
+                  Clear all filters
+                </Button>
               </div>
             )}
-        </ResponsivePopover>
-        <Picker title="Sort by" trigger={sortTrigger} value={sort}
-          options={SORTS.map(({ key, label }) => ({ id: key, label }))}
-          onChange={(key) => setSetting("library.sort", key)} />
-        <span className="text-[12px] text-subtle max-[390px]:hidden">
-          <bdi dir="ltr">{filtered.length} {filtered.length === 1 ? "document" : "documents"}</bdi>
-        </span>
-        <div className="ms-auto">
-          <SegmentedControl
-            size="sm"
-            value={view}
-            onChange={(v) => setSetting("library.view", v)}
-            options={[
-              { value: "grid", label: <LayoutGrid />, title: "Grid view" },
-              { value: "list", label: <List />, title: "List view" },
-            ]}
+          </ResponsivePopover>
+          <Picker
+            title="Sort by"
+            trigger={sortTrigger}
+            value={sort}
+            options={SORTS.map(({ key, label }) => ({ id: key, label }))}
+            onChange={(key) => setSetting("library.sort", key)}
           />
+          <span className="text-[12px] text-subtle max-[390px]:hidden">
+            <bdi dir="ltr">
+              {filtered.length} {filtered.length === 1 ? "document" : "documents"}
+            </bdi>
+          </span>
+          <div className="ms-auto">
+            <SegmentedControl
+              size="sm"
+              value={view}
+              onChange={(v) => setSetting("library.view", v)}
+              options={[
+                { value: "grid", label: <LayoutGrid />, title: "Grid view" },
+                { value: "list", label: <List />, title: "List view" },
+              ]}
+            />
+          </div>
         </div>
-      </div>
 
-      {/* Bulk actions */}
-      {selected.size > 0 && (
-        <div className="mx-4 md:mx-8 mt-3 flex items-center gap-1.5 rounded-lg border border-accent/30 bg-accent-soft px-3 py-1.5 shadow-sm animate-slide-up max-md:flex-wrap max-md:[&_button]:min-h-11 max-md:motion-reduce:animate-none">
-          <span className="me-2 text-[13px] font-medium"><bdi dir="ltr">{selected.size}</bdi> selected</span>
-          <Picker title="Reading status" value={sharedStatus} trigger={<Button variant="ghost" size="sm"><CircleDot /> Status</Button>}
-            options={STATUSES.map((id) => ({ id, label: STATUS_LABEL[id] }))} onChange={(status) => setStatus(ids, status)} />
-          <Button variant="ghost" size="sm" onClick={() => setFavorite(ids, !ids.every((i) => byId[i]?.favorite))}><Star /> Favorite</Button>
-          <Picker title="Add to collection" trigger={<Button variant="ghost" size="sm"><FolderPlus /> Add to collection</Button>}
-            options={collectionOptions(collections)} emptyLabel="No collections yet"
-            onChange={(id) => {
-              const collection = collections.find((c) => c.id === id);
-              if (collection) void addToCollection(ids, id, collection.name);
-            }} />
-          <Picker title="Add tag" trigger={<Button variant="ghost" size="sm"><Tag /> Tag</Button>}
-            options={tags.map((tag) => ({ id: tag.id, label: tag.name }))} emptyLabel="No tags yet"
-            onChange={(id) => addTag(ids, id)} />
-          <span className="mx-1 h-4 w-px bg-border-strong" />
-          {collectionId && selectedInCollection && (
-            <Button variant="ghost" size="sm" className="max-md:min-h-11" onClick={() => removeFromCollection(ids, collectionId)}>Remove from collection</Button>
-          )}
-          <Button variant="ghost" size="sm" className="text-danger hover:text-danger max-md:min-h-11" onClick={() => requestLibraryRemoval(ids)}>
-            <Trash /> {isMobile() ? "Remove from library…" : "Remove from library"}
-          </Button>
-          {!isMobile() && selectedHasFiles && (
-            <Button variant="ghost" size="sm" className="text-danger hover:text-danger max-md:min-h-11" onClick={() => openRemove(ids)}>Remove and delete files…</Button>
-          )}
-          <Button variant="ghost" size="icon-sm" className="ms-auto" onClick={() => setSelected(new Set())} aria-label="Clear selection"><X /></Button>
-        </div>
-      )}
+        {/* Bulk actions */}
+        {selected.size > 0 && (
+          <div className="mx-4 md:mx-8 mt-3 flex items-center gap-1.5 rounded-lg border border-accent/30 bg-accent-soft px-3 py-1.5 shadow-sm animate-slide-up max-md:flex-wrap max-md:[&_button]:min-h-11 max-md:motion-reduce:animate-none">
+            <span className="me-2 text-[13px] font-medium">
+              <bdi dir="ltr">{selected.size}</bdi> selected
+            </span>
+            <Picker
+              title="Reading status"
+              value={sharedStatus}
+              trigger={
+                <Button variant="ghost" size="sm">
+                  <CircleDot /> Status
+                </Button>
+              }
+              options={STATUSES.map((id) => ({ id, label: STATUS_LABEL[id] }))}
+              onChange={(status) => setStatus(ids, status)}
+            />
+            <Button variant="ghost" size="sm" onClick={() => setFavorite(ids, !ids.every((i) => byId[i]?.favorite))}>
+              <Star /> Favorite
+            </Button>
+            <Picker
+              title="Add to collection"
+              trigger={
+                <Button variant="ghost" size="sm">
+                  <FolderPlus /> Add to collection
+                </Button>
+              }
+              options={collectionOptions(collections)}
+              emptyLabel="No collections yet"
+              onChange={(id) => {
+                const collection = collections.find((c) => c.id === id);
+                if (collection) void addToCollection(ids, id, collection.name);
+              }}
+            />
+            <Picker
+              title="Add tag"
+              trigger={
+                <Button variant="ghost" size="sm">
+                  <Tag /> Tag
+                </Button>
+              }
+              options={tags.map((tag) => ({ id: tag.id, label: tag.name }))}
+              emptyLabel="No tags yet"
+              onChange={(id) => addTag(ids, id)}
+            />
+            <span className="mx-1 h-4 w-px bg-border-strong" />
+            {collectionId && selectedInCollection && (
+              <Button variant="ghost" size="sm" className="max-md:min-h-11" onClick={() => removeFromCollection(ids, collectionId)}>
+                Remove from collection
+              </Button>
+            )}
+            <Button
+              variant="ghost"
+              size="sm"
+              className="text-danger hover:text-danger max-md:min-h-11"
+              onClick={() => requestLibraryRemoval(ids)}
+            >
+              <Trash /> {isMobile() ? "Remove from library…" : "Remove from library"}
+            </Button>
+            {!isMobile() && selectedHasFiles && (
+              <Button variant="ghost" size="sm" className="text-danger hover:text-danger max-md:min-h-11" onClick={() => openRemove(ids)}>
+                Remove and delete files…
+              </Button>
+            )}
+            <Button variant="ghost" size="icon-sm" className="ms-auto" onClick={() => setSelected(new Set())} aria-label="Clear selection">
+              <X />
+            </Button>
+          </div>
+        )}
       </div>
 
       {/* Content */}
@@ -415,7 +573,17 @@ export function LibraryView({ preset = {}, emptyTitle, emptyDescription, showFir
           icon={preset.favorites ? Star : BookOpen}
           title="No matches"
           description="Try a different search or clear your filters."
-          action={<Button onClick={() => { setText(""); setFilters(EMPTY); chooseShelf("all"); }}>Clear filters</Button>}
+          action={
+            <Button
+              onClick={() => {
+                setText("");
+                setFilters(EMPTY);
+                chooseShelf("all");
+              }}
+            >
+              Clear filters
+            </Button>
+          }
         />
       ) : view === "grid" ? (
         <VirtualGrid docs={filtered} selected={selected} onSelect={onSelect} />
@@ -428,7 +596,13 @@ export function LibraryView({ preset = {}, emptyTitle, emptyDescription, showFir
 
 function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; children: React.ReactNode }) {
   return (
-    <button onClick={onClick} className={cn("inline-flex h-7 items-center gap-1.5 rounded-md border px-2.5 text-[13px] transition-colors max-md:min-h-11 max-md:active:bg-bg-subtle max-md:motion-reduce:transition-none", on ? "border-accent/40 bg-accent-soft text-fg" : "border-border text-muted hover:text-fg")}>
+    <button
+      onClick={onClick}
+      className={cn(
+        "inline-flex h-7 items-center gap-1.5 rounded-md border px-2.5 text-[13px] transition-colors max-md:min-h-11 max-md:active:bg-bg-subtle max-md:motion-reduce:transition-none",
+        on ? "border-accent/40 bg-accent-soft text-fg" : "border-border text-muted hover:text-fg",
+      )}
+    >
       {children}
     </button>
   );
@@ -451,7 +625,15 @@ function useContainerWidth(ref: React.RefObject<HTMLDivElement | null>) {
   return w;
 }
 
-function VirtualGrid({ docs, selected, onSelect }: { docs: Document[]; selected: Set<string>; onSelect: (id: string, e: React.MouseEvent) => void }) {
+function VirtualGrid({
+  docs,
+  selected,
+  onSelect,
+}: {
+  docs: Document[];
+  selected: Set<string>;
+  onSelect: (id: string, e: React.MouseEvent) => void;
+}) {
   const phone = usePhoneLayout();
   const returnPosition = useBookReturn()?.scrollTop ?? 0;
   const ref = useRef<HTMLDivElement>(null);
@@ -471,7 +653,8 @@ function VirtualGrid({ docs, selected, onSelect }: { docs: Document[]; selected:
     overscan: 3,
     scrollMargin: ref.current?.offsetTop ?? 0,
   });
-  useEffect(() => virtualizer.measure(), [rowH, virtualizer]);
+  // ResizeObserver tracks the real row heights. Clearing measured sizes after
+  // a resize would revert visible rows to the estimate until the next resize.
   const selecting = selected.size > 0;
   return (
     <div ref={ref} className="relative mx-4 md:mx-8 my-4" style={{ height: virtualizer.getTotalSize() }}>
@@ -479,8 +662,15 @@ function VirtualGrid({ docs, selected, onSelect }: { docs: Document[]; selected:
         virtualizer.getVirtualItems().map((row) => (
           <div
             key={row.key}
-            className="absolute inset-x-0 grid"
-            style={{ top: row.start - virtualizer.options.scrollMargin, height: rowH, gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, columnGap: gap }}
+            data-index={row.index}
+            ref={virtualizer.measureElement}
+            className="absolute inset-x-0 grid pb-3"
+            style={{
+              top: row.start - virtualizer.options.scrollMargin,
+              minHeight: rowH,
+              gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
+              columnGap: gap,
+            }}
           >
             {docs.slice(row.index * cols, row.index * cols + cols).map((d) => (
               <DocumentCard key={d.id} doc={d} selected={selected.has(d.id)} selecting={selecting} onSelect={onSelect} />
@@ -491,19 +681,41 @@ function VirtualGrid({ docs, selected, onSelect }: { docs: Document[]; selected:
   );
 }
 
-function VirtualList({ docs, selected, onSelect, tagName }: { docs: Document[]; selected: Set<string>; onSelect: (id: string, e: React.MouseEvent) => void; tagName: Record<string, string> }) {
+function VirtualList({
+  docs,
+  selected,
+  onSelect,
+  tagName,
+}: {
+  docs: Document[];
+  selected: Set<string>;
+  onSelect: (id: string, e: React.MouseEvent) => void;
+  tagName: Record<string, string>;
+}) {
   const returnPosition = useBookReturn()?.scrollTop ?? 0;
   const ref = useRef<HTMLDivElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
   const wrapWidth = useContainerWidth(wrapRef);
   const getScroll = useScrollParent();
-  const virtualizer = useVirtualizer({ count: docs.length, getScrollElement: getScroll, estimateSize: () => 56, initialOffset: returnPosition, overscan: 10, scrollMargin: ref.current?.offsetTop ?? 0 });
+  const virtualizer = useVirtualizer({
+    count: docs.length,
+    getScrollElement: getScroll,
+    estimateSize: () => 56,
+    initialOffset: returnPosition,
+    overscan: 10,
+    scrollMargin: ref.current?.offsetTop ?? 0,
+  });
   const selecting = selected.size > 0;
   // Below ~46rem the optional columns no longer fit next to a readable title.
   const compact = wrapWidth > 0 && wrapWidth < 736;
   return (
     <div ref={wrapRef} className="mx-4 md:mx-8 my-4 overflow-hidden rounded-lg border border-border bg-surface/50">
-      <div className={cn("grid h-9 items-center gap-3 border-b border-border bg-bg-subtle/60 px-3 text-[12px] font-medium text-subtle", documentListColumns(compact))}>
+      <div
+        className={cn(
+          "grid h-9 items-center gap-3 border-b border-border bg-bg-subtle/60 px-3 text-[12px] font-medium text-subtle",
+          documentListColumns(compact),
+        )}
+      >
         <span />
         <span>Title</span>
         <span>Author</span>
@@ -523,7 +735,10 @@ function VirtualList({ docs, selected, onSelect, tagName }: { docs: Document[]; 
               selected={selected.has(d.id)}
               selecting={selecting}
               onSelect={onSelect}
-              tagNames={d.tagIds.map((t) => tagName[t]).filter(Boolean).join(" · ")}
+              tagNames={d.tagIds
+                .map((t) => tagName[t])
+                .filter(Boolean)
+                .join(" · ")}
               compact={compact}
               style={{ position: "absolute", top: item.start - virtualizer.options.scrollMargin, insetInline: 0 }}
             />

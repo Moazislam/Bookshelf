@@ -39,8 +39,7 @@ pub fn open_pack(path: &Path) -> AppResult<Connection> {
             "This dictionary uses format {user_version}, but this version of BookShelf reads format {SCHEMA_VERSION}. Update the app or download the dictionary again."
         )));
     }
-    let normalize_version: Option<String> =
-        conn.query_row("SELECT value FROM meta WHERE key = 'normalize_version'", [], |r| r.get(0)).ok();
+    let normalize_version: Option<String> = conn.query_row("SELECT value FROM meta WHERE key = 'normalize_version'", [], |r| r.get(0)).ok();
     if normalize_version.as_deref() != Some(&NORMALIZE_VERSION.to_string()) {
         return Err(AppError::Invalid(format!(
             "This dictionary was built with word rules version {}, but this version of BookShelf uses version {NORMALIZE_VERSION}. Update the app or download the dictionary again.",
@@ -98,9 +97,8 @@ fn to_entries(conn: &Connection, hits: Vec<Hit>, section: &str, part: Option<&st
     let mut stmt = conn.prepare_cached("SELECT gloss FROM sense WHERE entry_id = ?1 ORDER BY ordinal LIMIT ?2")?;
     hits.into_iter()
         .map(|hit| {
-            let senses = stmt
-                .query_map(rusqlite::params![hit.id, MAX_SENSES as i64], |r| r.get::<_, String>(0))?
-                .collect::<Result<_, _>>()?;
+            let senses =
+                stmt.query_map(rusqlite::params![hit.id, MAX_SENSES as i64], |r| r.get::<_, String>(0))?.collect::<Result<_, _>>()?;
             Ok(Entry {
                 wiktionary_url: wiktionary_url(&hit.title, section),
                 headword: hit.headword,
@@ -127,8 +125,7 @@ pub fn lookup(conn: &Connection, lang: &str, word: &str) -> AppResult<Vec<Entry>
         return Ok(Vec::new());
     }
     let mut known = conn.prepare_cached("SELECT EXISTS(SELECT 1 FROM lookup WHERE key = ?1)")?;
-    let Some(parts) = normalize::split_compound(word, |part| known.query_row([part], |r| r.get::<_, bool>(0)).unwrap_or(false))
-    else {
+    let Some(parts) = normalize::split_compound(word, |part| known.query_row([part], |r| r.get::<_, bool>(0)).unwrap_or(false)) else {
         return Ok(Vec::new());
     };
     let mut entries = Vec::new();

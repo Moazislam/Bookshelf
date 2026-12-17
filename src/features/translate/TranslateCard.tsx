@@ -13,7 +13,16 @@ import { Button, Popover, PopoverAnchor, PopoverContent, Progress, Skeleton } fr
 import { Sheet, usePhoneLayout } from "@/components/ui/Sheet";
 import { formatBytes } from "@/utils";
 import { pickFrom, pickTo } from "./detectLanguage";
-import { LANGUAGES, MAX_CHARS, TranslateError, languageName, requiredPacks, splitParagraphs, translateParagraphs, type Lang } from "./translator";
+import {
+  LANGUAGES,
+  MAX_CHARS,
+  TranslateError,
+  languageName,
+  requiredPacks,
+  splitParagraphs,
+  translateParagraphs,
+  type Lang,
+} from "./translator";
 
 interface TranslateRequest {
   /** Changes with every request, so the card starts fresh. */
@@ -125,11 +134,12 @@ function TranslatePanel({ request }: { request: TranslateRequest }) {
     setResult({ key, paragraphs: [], done: false });
     translateParagraphs(paragraphs, from, to, {
       signal: controller.signal,
-      onParagraph: (index, text) => update((r) => {
-        const next = [...r.paragraphs];
-        next[index] = text;
-        return { ...r, paragraphs: next };
-      }),
+      onParagraph: (index, text) =>
+        update((r) => {
+          const next = [...r.paragraphs];
+          next[index] = text;
+          return { ...r, paragraphs: next };
+        }),
     }).then(
       (done) => update((r) => ({ ...r, paragraphs: done.paragraphs, done: true })),
       (error) => {
@@ -157,7 +167,11 @@ function TranslatePanel({ request }: { request: TranslateRequest }) {
         <LanguageSelect label="Translate to" value={to} onChange={setTo} />
       </div>
 
-      <div className="md:max-h-[min(45vh,20rem)] md:min-h-0 md:overflow-y-auto md:overscroll-contain" aria-live="polite" aria-busy={ready && !current?.done}>
+      <div
+        className="md:max-h-[min(45vh,20rem)] md:min-h-0 md:overflow-y-auto md:overscroll-contain"
+        aria-live="polite"
+        aria-busy={ready && !current?.done}
+      >
         <div className="min-h-24">
           {missing === null ? (
             <Placeholder />
@@ -166,11 +180,16 @@ function TranslatePanel({ request }: { request: TranslateRequest }) {
           ) : current?.error ? (
             <div className="flex flex-col items-start gap-2">
               <p className="text-[13px] text-danger">Could not translate. {current.error}</p>
-              <Button size="sm" variant="secondary" onClick={() => setAttempt((n) => n + 1)}><RotateCw />Try again</Button>
+              <Button size="sm" variant="secondary" onClick={() => setAttempt((n) => n + 1)}>
+                <RotateCw />
+                Try again
+              </Button>
             </div>
           ) : (
             <div dir={to === "ar" ? "rtl" : "ltr"} lang={to} className="space-y-2 text-[14px] leading-relaxed text-fg select-text">
-              {output.map((text, index) => <p key={index}>{text}</p>)}
+              {output.map((text, index) => (
+                <p key={index}>{text}</p>
+              ))}
               {!current?.done && (output.length ? <Skeleton className="h-3.5 w-2/3" /> : <Placeholder />)}
             </div>
           )}
@@ -182,7 +201,8 @@ function TranslatePanel({ request }: { request: TranslateRequest }) {
           Translated on this device{truncated && ` · first ${MAX_CHARS.toLocaleString()} characters`}
         </p>
         <Button variant="ghost" size="sm" onClick={copy} disabled={!current?.done || Boolean(current.error) || !output.length}>
-          <Copy />Copy
+          <Copy />
+          Copy
         </Button>
       </div>
     </div>
@@ -191,8 +211,13 @@ function TranslatePanel({ request }: { request: TranslateRequest }) {
 
 function LanguageSelect({ label, value, onChange }: { label: string; value: Lang; onChange: (value: Lang) => void }) {
   return (
-    <Picker title={label} value={value} onChange={onChange} className="flex-1 gap-1 px-2 text-[13px]"
-      options={LANGUAGES.map((language) => ({ id: language.code, label: language.name }))} />
+    <Picker
+      title={label}
+      value={value}
+      onChange={onChange}
+      className="flex-1 gap-1 px-2 text-[13px]"
+      options={LANGUAGES.map((language) => ({ id: language.code, label: language.name }))}
+    />
   );
 }
 
@@ -206,7 +231,17 @@ function Placeholder() {
   );
 }
 
-function PackOffer({ from, to, missing, downloads }: { from: Lang; to: Lang; missing: string[]; downloads: Record<string, { received: number; total: number }> }) {
+function PackOffer({
+  from,
+  to,
+  missing,
+  downloads,
+}: {
+  from: Lang;
+  to: Lang;
+  missing: string[];
+  downloads: Record<string, { received: number; total: number }>;
+}) {
   const packs = useLanguages((s) => s.packs) ?? [];
   const [error, setError] = useState<string | null>(null);
   const wanted = packs.filter((pack) => missing.includes(pack.id));
@@ -224,7 +259,8 @@ function PackOffer({ from, to, missing, downloads }: { from: Lang; to: Lang; mis
   return (
     <div className="flex flex-col items-start gap-2.5">
       <p className="text-[13px] leading-relaxed text-muted">
-        {languageName(from)} to {languageName(to)} needs the {names.join(" and ")} language {names.length > 1 ? "packs" : "pack"} ({formatBytes(wanted.reduce((sum, pack) => sum + pack.sizeBytes, 0))}). It stays on this device, so translation works offline.
+        {languageName(from)} to {languageName(to)} needs the {names.join(" and ")} language {names.length > 1 ? "packs" : "pack"} (
+        {formatBytes(wanted.reduce((sum, pack) => sum + pack.sizeBytes, 0))}). It stays on this device, so translation works offline.
       </p>
       {active ? (
         <div className="w-full space-y-1.5">
@@ -235,7 +271,10 @@ function PackOffer({ from, to, missing, downloads }: { from: Lang; to: Lang; mis
           </p>
         </div>
       ) : (
-        <Button size="sm" variant="primary" onClick={start}><Download />Download</Button>
+        <Button size="sm" variant="primary" onClick={start}>
+          <Download />
+          Download
+        </Button>
       )}
       {error && <p className="text-[12px] text-danger">{error}</p>}
     </div>

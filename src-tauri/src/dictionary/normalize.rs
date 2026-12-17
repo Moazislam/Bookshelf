@@ -49,9 +49,7 @@ pub const COMPOUND_MIN_PART: usize = 3;
 pub const COMPOUND_MAX_PARTS: usize = 3;
 
 /// French elision prefixes, longest first so `qu'` never shadows `jusqu'`.
-const FR_ELISIONS: [&str; 12] = [
-    "jusqu'", "lorsqu'", "puisqu'", "qu'", "l'", "d'", "j'", "m'", "n'", "s'", "t'", "c'",
-];
+const FR_ELISIONS: [&str; 12] = ["jusqu'", "lorsqu'", "puisqu'", "qu'", "l'", "d'", "j'", "m'", "n'", "s'", "t'", "c'"];
 
 /// Arabic conjunctions: none, wa-, fa-.
 const AR_CONJ: [&str; 3] = ["", "\u{0648}", "\u{0641}"];
@@ -76,12 +74,7 @@ const AR_MIN_STEM: usize = 2;
 /// hyphen, zero-width space/joiners, BOM) and trims leading/trailing punctuation, quotes, symbols
 /// and whitespace. Composes letters and combining marks into Unicode NFC.
 pub fn clean_token(token: &str) -> String {
-    let mapped: String = token
-        .chars()
-        .filter(|c| !is_invisible(*c))
-        .map(|c| if is_apostrophe(c) { '\'' } else { c })
-        .nfc()
-        .collect();
+    let mapped: String = token.chars().filter(|c| !is_invisible(*c)).map(|c| if is_apostrophe(c) { '\'' } else { c }).nfc().collect();
     mapped.trim_matches(|c: char| !is_word_char(c)).to_string()
 }
 
@@ -89,11 +82,7 @@ pub fn clean_token(token: &str) -> String {
 /// U+0670) and tatweel (U+0640).
 pub fn fold_case(lang: &str, word: &str) -> String {
     let lower = word.to_lowercase();
-    if lang == "ar" {
-        lower.chars().filter(|c| !is_harakah_or_tatweel(*c)).collect()
-    } else {
-        lower
-    }
+    if lang == "ar" { lower.chars().filter(|c| !is_harakah_or_tatweel(*c)).collect() } else { lower }
 }
 
 /// Spelling alias of a case-folded word (the output of [`fold_case`]).
@@ -255,12 +244,7 @@ pub fn split_compound<F: FnMut(&str) -> bool>(word: &str, mut is_known: F) -> Op
     (2..=COMPOUND_MAX_PARTS).find_map(|parts| split_into(&chars, 0, parts, &mut known))
 }
 
-fn split_into(
-    chars: &[char],
-    start: usize,
-    parts: usize,
-    known: &mut dyn FnMut(&str) -> bool,
-) -> Option<Vec<String>> {
+fn split_into(chars: &[char], start: usize, parts: usize, known: &mut dyn FnMut(&str) -> bool) -> Option<Vec<String>> {
     let rest = chars.len() - start;
     if parts == 1 {
         let part: String = chars[start..].iter().collect();
@@ -452,20 +436,15 @@ mod tests {
         assert_eq!(alias("ar", "على"), "علي");
         // Standalone hamza stays.
         assert_eq!(alias("ar", "ماء"), "ماء");
-        assert_eq!(index_keys("ar", "أَكَلَ"), vec![
-            ("أَكَلَ".into(), RANK_EXACT),
-            ("أكل".into(), RANK_FOLDED),
-            ("اكل".into(), RANK_ALIAS),
-        ]);
+        assert_eq!(index_keys("ar", "أَكَلَ"), vec![("أَكَلَ".into(), RANK_EXACT), ("أكل".into(), RANK_FOLDED), ("اكل".into(), RANK_ALIAS),]);
     }
 
     #[test]
     fn german_masse_and_masse_keep_their_exact_results_first() {
-        assert_eq!(index_keys("de", "Maße"), vec![
-            ("Maße".into(), RANK_EXACT),
-            ("maße".into(), RANK_FOLDED),
-            ("masse".into(), RANK_ALIAS),
-        ]);
+        assert_eq!(
+            index_keys("de", "Maße"),
+            vec![("Maße".into(), RANK_EXACT), ("maße".into(), RANK_FOLDED), ("masse".into(), RANK_ALIAS),]
+        );
         assert_eq!(index_keys("de", "Masse"), vec![("Masse".into(), RANK_EXACT), ("masse".into(), RANK_FOLDED)]);
         // Querying either spelling ranks its own exact key first; the other spelling is only
         // reachable through the alias key.
@@ -493,10 +472,7 @@ mod tests {
         let known = |w: &str| words.contains(&w);
         assert_eq!(split_compound("Bahnhofsuhr", known), Some(vec!["bahnhof".into(), "uhr".into()]));
         assert_eq!(split_compound("Tageslicht", known), Some(vec!["tag".into(), "licht".into()]));
-        assert_eq!(
-            split_compound("Haustürschlüssel", known),
-            Some(vec!["haus".into(), "tür".into(), "schlüssel".into()])
-        );
+        assert_eq!(split_compound("Haustürschlüssel", known), Some(vec!["haus".into(), "tür".into(), "schlüssel".into()]));
         // Unknown remainder, too short, or too many parts.
         assert_eq!(split_compound("Bahnhofsxyz", known), None);
         assert_eq!(split_compound("Hofuhr", known), Some(vec!["hof".into(), "uhr".into()]));
@@ -526,12 +502,10 @@ mod tests {
         assert_eq!(fold_accents("co\u{0302}te\u{0301}"), "cote");
         // Elided and accented: whole exact, split exact, then aliases.
         let k = lookup_keys("fr", "l'été");
-        assert_eq!(k, vec![
-            ("l'été".into(), Q_EXACT),
-            ("été".into(), Q_SPLIT_EXACT),
-            ("l'ete".into(), Q_ALIAS),
-            ("ete".into(), Q_SPLIT_ALIAS),
-        ]);
+        assert_eq!(
+            k,
+            vec![("l'été".into(), Q_EXACT), ("été".into(), Q_SPLIT_EXACT), ("l'ete".into(), Q_ALIAS), ("ete".into(), Q_SPLIT_ALIAS),]
+        );
     }
 
     #[test]

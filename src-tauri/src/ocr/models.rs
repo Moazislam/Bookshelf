@@ -18,7 +18,7 @@ pub const DETECTION: ModelFile = ModelFile {
     gzip: false,
 };
 
-const CORE_RECOGNITION: ModelFile = ModelFile {
+pub(crate) const CORE_RECOGNITION: ModelFile = ModelFile {
     id: "ppocrv5-mobile-rec.onnx",
     url: "https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_rec_onnx/resolve/ed152b8b495f84de93cda5709d768548a9127622/inference.onnx",
     sha256: "da72dc72ca4dc220df0dfde68c1dedc31c58d3e76a25871122e5056227d50092",
@@ -26,7 +26,7 @@ const CORE_RECOGNITION: ModelFile = ModelFile {
     gzip: false,
 };
 
-const CORE_DICTIONARY: ModelFile = ModelFile {
+pub(crate) const CORE_DICTIONARY: ModelFile = ModelFile {
     id: "ppocrv5-dict.txt",
     url: "https://raw.githubusercontent.com/PaddlePaddle/PaddleOCR/b03f46425e8ff4442b268ce449e3eef758146cd4/ppocr/utils/dict/ppocrv5_dict.txt",
     sha256: "d1979e9f794c464c0d2e0b70a7fe14dd978e9dc644c0e71f14158cdf8342af1b",
@@ -153,6 +153,27 @@ pub static PACKS: &[ModelPack] = &[
     },
 ];
 
+/// Packs compiled into the app with `--features bundled-ocr-models`. `pnpm ocr-models` downloads them
+/// into src-tauri/resources/ocr-models and checks them against the hashes above before such a build.
+pub const BUNDLED_PACKS: &[&str] = if cfg!(feature = "bundled-ocr-models") { &["core"] } else { &[] };
+
+#[cfg(feature = "bundled-ocr-models")]
+macro_rules! bundled_file {
+    ($file:expr, $name:literal) => {
+        ($file, include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/resources/ocr-models/", $name)).as_slice())
+    };
+}
+
+#[cfg(feature = "bundled-ocr-models")]
+pub static BUNDLED_FILES: &[(ModelFile, &[u8])] = &[
+    bundled_file!(DETECTION, "ppocrv5-mobile-det.onnx"),
+    bundled_file!(CORE_RECOGNITION, "ppocrv5-mobile-rec.onnx"),
+    bundled_file!(CORE_DICTIONARY, "ppocrv5-dict.txt"),
+];
+
+#[cfg(not(feature = "bundled-ocr-models"))]
+pub static BUNDLED_FILES: &[(ModelFile, &[u8])] = &[];
+
 // These codes mirror src/services/ocrLanguages.ts.
 pub fn pack_for_language(lang: &str) -> Option<&'static str> {
     match lang {
@@ -167,6 +188,7 @@ pub fn pack_for_language(lang: &str) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sha2::Digest;
     use std::collections::HashSet;
 
     #[test]
@@ -186,12 +208,27 @@ mod tests {
             }
         }
 
-        for lang in [
-            "eng", "fra", "deu", "spa", "por", "ita", "rus", "tur", "chi_sim", "ara", "urd", "fas",
-        ] {
+        for lang in ["eng", "fra", "deu", "spa", "por", "ita", "rus", "tur", "chi_sim", "ara", "urd", "fas"] {
             let pack = pack_for_language(lang).expect("missing pack for app language");
             assert!(packs.contains(pack), "unknown pack {pack} for {lang}");
         }
         assert_eq!(pack_for_language("unknown"), None);
+    }
+
+    #[test]
+    fn bundled_files_cover_their_packs_and_match_the_manifest() {
+        for id in BUNDLED_PACKS {
+            let pack = PACKS.iter().find(|pack| pack.id == *id).expect("unknown bundled pack");
+            for file in pack.files {
+                assert!(BUNDLED_FILES.iter().any(|(bundled, _)| bundled.id == file.id), "{} is not bundled", file.id);
+            }
+        }
+        for (file, bytes) in BUNDLED_FILES {
+            assert!(!file.gzip, "bundled files are stored unpacked");
+            assert_eq!(bytes.len() as u64, file.size, "size of bundled {}", file.id);
+            let hash = format!("{:x}", sha2::Sha256::digest(bytes));
+            assert_eq!(hash, file.sha256, "hash of bundled {}", file.id);
+        }
+        assert_eq!(BUNDLED_FILES.is_empty(), BUNDLED_PACKS.is_empty());
     }
 }

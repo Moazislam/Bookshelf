@@ -27,11 +27,21 @@ export function EngineError({ message, onRetry }: { message: string; onRetry?: (
           <FileWarning className="size-5 text-danger" />
         </div>
         <h3 className="font-serif text-lg font-medium">This document could not be opened</h3>
-        <p role="alert" dir="auto" className="mt-2 break-words text-sm text-muted">{message}</p>
-        <p className="mt-1 text-[12px] text-subtle">The file may be damaged, password-protected, or moved. If it moved, choose “Locate file…” from its library menu.</p>
+        <p role="alert" dir="auto" className="mt-2 break-words text-sm text-muted">
+          {message}
+        </p>
+        <p className="mt-1 text-[12px] text-subtle">
+          The file may be damaged, password-protected, or moved. If it moved, choose “Locate file…” from its library menu.
+        </p>
         <div className="mt-5 flex flex-wrap justify-center gap-2">
-          <Link to="/library" replace className={buttonVariants()}>Back to library</Link>
-          {retry && <Button variant="primary" onClick={retry}>Try again</Button>}
+          <Link to="/library" replace className={buttonVariants()}>
+            Back to library
+          </Link>
+          {retry && (
+            <Button variant="primary" onClick={retry}>
+              Try again
+            </Button>
+          )}
         </div>
       </div>
     </div>
@@ -54,7 +64,13 @@ export function readingPalette(theme: ReadingTheme): ReadingPalette {
     const v = (n: string, f: string) => css.getPropertyValue(n).trim() || f;
     const dark = root.classList.contains("dark");
     const fallback = readingPalette(dark ? "dark" : "light");
-    return { bg: v("--bg", fallback.bg), fg: v("--fg", fallback.fg), muted: v("--fg-muted", fallback.muted), link: v("--accent", fallback.link), dark };
+    return {
+      bg: v("--bg", fallback.bg),
+      fg: v("--fg", fallback.fg),
+      muted: v("--fg-muted", fallback.muted),
+      link: v("--accent", fallback.link),
+      dark,
+    };
   }
   switch (theme) {
     case "sepia":

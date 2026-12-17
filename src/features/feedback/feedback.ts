@@ -101,9 +101,10 @@ export function buildMailto(input: { kind: FeedbackKind; message: string; diagno
   if (url.length > MAILTO_LIMIT) throw new RangeError("Feedback details exceed the email link limit");
 
   // Segment offsets are safe to use with slice and include boundaries in languages without spaces.
-  const wordStarts = typeof Intl.Segmenter === "function"
-    ? Array.from(new Intl.Segmenter(undefined, { granularity: "word" }).segment(message), ({ index }) => index)
-    : Array.from(message.matchAll(/\S+/gu), ({ index }) => index);
+  const wordStarts =
+    typeof Intl.Segmenter === "function"
+      ? Array.from(new Intl.Segmenter(undefined, { granularity: "word" }).segment(message), ({ index }) => index)
+      : Array.from(message.matchAll(/\S+/gu), ({ index }) => index);
   let low = 1;
   let high = wordStarts.length - 1;
   while (low <= high) {

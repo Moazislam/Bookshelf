@@ -56,10 +56,23 @@ jobs:
           workspaces: ./src-tauri -> target
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
-      - run: pnpm test
+      - run: pnpm lint
+      - run: pnpm format:check
+      - run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
+      - run: cargo clippy --manifest-path src-tauri/Cargo.toml --locked -- -D warnings
+      - run: pnpm coverage
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm e2e
+      - run: pnpm release:check
       - name: Rust tests
         working-directory: src-tauri
-        run: cargo test
+        run: cargo test --locked
+      - name: Search the browser OCR result in SQLite
+        working-directory: src-tauri
+        run: |
+          batch=$(find ../test-results -name ocr-batch.json -print -quit)
+          test -s "$batch"
+          BOOKSHELF_OCR_BATCH="$batch" cargo test --locked --lib tests::browser_ocr_batch_is_searchable_on_page_three -- --ignored --exact
 
   build:
     if: github.ref != 'refs/heads/codex/android-release-candidate'
@@ -77,8 +90,10 @@ jobs:
         include:
           - name: Windows
             platform: windows-latest
-            args: "--bundles nsis"
+            # Ship the core PaddleOCR pack inside the installer so OCR works offline from the start.
+            args: "--bundles nsis --features bundled-ocr-models"
             rust_targets: ""
+            ocr_models: true
           # The Apple Silicon build is left out for 0.4.0: it fails at "Build installers". The Intel
           # build runs on Apple Silicon Macs through Rosetta. To bring it back:
           # - name: macOS (Apple Silicon)
@@ -125,6 +140,21 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
+      - name: Report updater artifact mode
+        shell: bash
+        run: |
+          if [ "$HAS_UPDATER_SIGNING_KEY" = true ]; then
+            echo "Updater artifacts ON (signed)"
+          else
+            echo "Updater artifacts OFF (no signing key)"
+          fi
+      - name: Read versioned release notes
+        id: release_notes
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: node scripts/check-release.mjs "$RELEASE_TAG"
       - name: Enable updater artifacts when the signing key is available
         if: env.HAS_UPDATER_SIGNING_KEY == 'true'
         run: >-
@@ -133,6 +163,17 @@ jobs:
           const config = JSON.parse(readFileSync(path, 'utf8'));
           config.bundle.createUpdaterArtifacts = true;
           writeFileSync(path, JSON.stringify(config, null, 2) + '\n');"
+
+      - name: Cache bundled OCR models
+        if: matrix.ocr_models
+        uses: actions/cache@v4
+        with:
+          path: src-tauri/resources/ocr-models
+          key: ocr-models-${{ hashFiles('src-tauri/src/ocr/models.rs') }}
+
+      - name: Fetch bundled OCR models
+        if: matrix.ocr_models
+        run: pnpm ocr-models
 
       - name: Build installers
         uses: tauri-apps/tauri-action@v0
@@ -146,7 +187,7 @@ jobs:
           # Only create a (draft) release when building a version tag.
           tagName: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '' }}
           releaseName: ${{ startsWith(github.ref, 'refs/tags/v') && format('BookShelf {0}', github.ref_name) || '' }}
-          releaseBody: "Download the installer for your system below. See the README for first-launch notes on unsigned builds."
+          releaseBody: ${{ steps.release_notes.outputs.body }}
           releaseDraft: true
           prerelease: false
 
@@ -204,12 +245,21 @@ jobs:
           echo "NDK_HOME=$ANDROID_NDK_LATEST_HOME" >> "$GITHUB_ENV"
           [ -d src-tauri/gen/android ] || NDK_HOME=$ANDROID_NDK_LATEST_HOME pnpm tauri android init --ci
 
+      - name: Cache bundled OCR models
+        uses: actions/cache@v4
+        with:
+          path: src-tauri/resources/ocr-models
+          key: ocr-models-${{ hashFiles('src-tauri/src/ocr/models.rs') }}
+
+      - name: Fetch bundled OCR models
+        run: pnpm ocr-models
+
       - name: Build APK (64-bit ARM, i.e. practically every phone from the last ~8 years)
         run: |
           if [ "$HAS_KEYSTORE" = "true" ]; then
-            pnpm tauri android build --apk --target aarch64
+            pnpm tauri android build --apk --target aarch64 --features bundled-ocr-models
           else
-            pnpm tauri android build --apk --target aarch64 --debug
+            pnpm tauri android build --apk --target aarch64 --debug --features bundled-ocr-models
           fi
 
       - name: Sign release APK

@@ -9,11 +9,7 @@ const COLORS: &[&str] = &["yellow", "green", "blue", "purple", "red"];
 /// A named colour, or a custom one picked on the colour wheel as "#rrggbb" (stored lowercase).
 fn highlight_color(c: &str) -> AppResult<String> {
     let custom = c.len() == 7 && c.starts_with('#') && c[1..].chars().all(|ch| ch.is_ascii_hexdigit());
-    if COLORS.contains(&c) || custom {
-        Ok(c.to_ascii_lowercase())
-    } else {
-        Err(AppError::Invalid("Unknown highlight colour".into()))
-    }
+    if COLORS.contains(&c) || custom { Ok(c.to_ascii_lowercase()) } else { Err(AppError::Invalid("Unknown highlight colour".into())) }
 }
 
 const HL_SELECT: &str = "SELECT h.id, h.document_id, d.title, d.format, h.locator, h.label, h.anchor, h.text,

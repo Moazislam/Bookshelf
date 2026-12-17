@@ -1,6 +1,6 @@
 # BookShelf
 
-A local-first desktop library for your PDFs, EPUBs, comics (CBZ), Word documents, PowerPoint presentations, text and Markdown files. You can import, organise, read, highlight, bookmark and take notes, with no account and no cloud.
+A local-first desktop and Android library for your PDFs, EPUBs, comics (CBZ), Word documents, PowerPoint presentations, text and Markdown files. You can import, organise, read, highlight, bookmark and take notes, with no account and no cloud.
 
 **[Download the latest release](https://github.com/Moazislam/Bookshelf/releases/latest)** for Windows, macOS or Android. Linux builds are paused from 0.4.0: the OCR engine needs a newer Linux than the build machine. You can still build BookShelf for Linux from source. The 0.4.0 Mac download is the Intel build, which runs on Apple Silicon Macs through Rosetta.
 
@@ -10,7 +10,7 @@ A local-first desktop library for your PDFs, EPUBs, comics (CBZ), Word documents
 
 ![Library](docs/screenshots/library.png)
 
-![Reading a PDF with the contents panel](docs/screenshots/reader.png)
+![Reading a highlighted sample with the contents panel](docs/screenshots/reader.png)
 
 ![Reading statistics](docs/screenshots/statistics.png)
 
@@ -29,17 +29,24 @@ A local-first desktop library for your PDFs, EPUBs, comics (CBZ), Word documents
   - **Word (.docx)** fits pages to the reader width and supports heading navigation, full-text search and highlights.
   - **PowerPoint (.pptx)** supports single-slide and scrolling layouts, with thumbnails, searchable speaker notes and full-screen presentation.
   - Every format remembers its exact position.
-- **Annotations:** highlights in 5 colours with comments.
+- **Reading queue** — Choose books on Home and drag or move them into order. Finished books drop out of the queue. Search results can be narrowed by book, format, collection, tag and result type.
+- **Getting started** — Open the optional sample from the welcome card, try a highlight and find it again in the reader. The tour is available from Settings > Help.
+- **Translation and offline dictionary** — Select text in a book or open Translate & dictionary in the reader. Download the required packs on first use or in Settings > Library. Installed packs work offline.
+- **Read aloud** — Use the headphones button or Reader controls on supported books. Offline speech requires an installed device voice.
+- **Annotations** support preset and custom colours with comments. Filter highlights by book and colour. Export highlights as JSON to merge them into another library containing the same book files.
   - PDF highlights use normalised page rects plus a text quote, EPUB highlights use a CFI, and Word and text highlights use offsets plus a quote.
   - Bookmarks, and a Markdown notes workspace with autosave, tags, highlight-linked notes and Markdown export.
 - **Search:** SQLite FTS5 across titles, authors, tags, collections, notes, highlights and the full text of every document. Ctrl+K opens it.
 - **OCR:** scanned PDFs and comics whose pages are only images become searchable and highlightable. Recognition runs fully on your device.
-  - **Enhanced (PaddleOCR):** on Windows, Linux, Apple-silicon Macs and Android phones (64-bit ARM), BookShelf can download PaddleOCR models once (21 MB for English and Chinese, about 8 MB more per extra script) for faster, more accurate recognition. On a phone, the download size is shown first and Wi-Fi is recommended.
-  - **Standard (Tesseract):** used everywhere else, and whenever enhanced models are missing or can't load. English is built in; other languages download once (from jsDelivr) on first use and then work offline.
-- **Insights:** a dashboard, reading history and statistics, all computed from measured reading sessions (active, visible time only).
+  - Recognition uses PaddleOCR on Windows, Linux, Apple-silicon Macs and Android phones (64-bit ARM). English and Chinese recognition is built into the app and works offline from the first launch. Other scripts download once on first use (about 8 MB each) and then work offline; on a phone, the download size is shown first and Wi-Fi is recommended.
+  - Where PaddleOCR can't run (Intel Macs, iOS), OCR is hidden.
+- **Insights** include 7, 30, 90 and 365 day ranges, a dashboard, reading history and statistics, all computed from measured reading sessions (active, visible time only).
 - **Themes:** four light themes (Paper, Snow, Sepia, Sage) and four dark ones (Charcoal, Midnight, True black, Mocha), plus five accent colours. Light, Dark or System mode picks which theme is active, and book pages follow the theme when the reading theme is set to Auto.
 - **Eye comfort:** a warm blue-light filter with adjustable warmth and screen dimming that covers the whole window, including book pages. Turn it on from the eye icon or with Ctrl+Shift+E, or schedule it (e.g. 21:00–07:00).
-- **Data:** zip backup and restore, Markdown/JSON export, database maintenance, and configurable keyboard shortcuts.
+- **Data** — Settings > Data & backup saves the database and covers to a ZIP. Preserve original book files separately. Android system backups are disabled. On desktop you can choose a private folder for weekly backups while the app is open. Check the preview before replacing a library. Settings > Help can save a local diagnostic ZIP for review.
+- **Accessibility** — Adjust interface text size and layout direction in Appearance. PDF zoom and margin trimming affect pages only.
+
+See the [release checklist](docs/RELEASE_CHECKS.md) before preparing a build.
 
 Original files are never modified. On desktop, removing a document only deletes files when you explicitly ask, and even then they go to the Recycle Bin.
 

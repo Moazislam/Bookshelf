@@ -16,8 +16,8 @@ pub fn validate_document_path(raw: &str) -> AppResult<(PathBuf, Format)> {
     if meta.len() == 0 {
         return Err(AppError::Invalid("File is empty".into()));
     }
-    let format = Format::from_path(&canonical)
-        .ok_or_else(|| AppError::Invalid(format!("Unsupported file type: {}", file_name(&canonical))))?;
+    let format =
+        Format::from_path(&canonical).ok_or_else(|| AppError::Invalid(format!("Unsupported file type: {}", file_name(&canonical))))?;
     Ok((canonical, format))
 }
 
@@ -48,10 +48,11 @@ pub fn dunce_canonicalize(p: &Path) -> AppResult<PathBuf> {
     #[cfg(windows)]
     {
         let s = c.to_string_lossy();
-        if let Some(rest) = s.strip_prefix(r"\\?\") {
-            if !rest.starts_with("UNC\\") && rest.len() < 260 {
-                return Ok(PathBuf::from(rest));
-            }
+        if let Some(rest) = s.strip_prefix(r"\\?\")
+            && !rest.starts_with("UNC\\")
+            && rest.len() < 260
+        {
+            return Ok(PathBuf::from(rest));
         }
     }
     Ok(c)
@@ -98,6 +99,7 @@ impl Drop for ReservedDestination {
             && meta.permissions().readonly()
         {
             let mut permissions = meta.permissions();
+            #[allow(clippy::permissions_set_readonly_false, reason = "Only runs on Windows for a file reserved by this import")]
             permissions.set_readonly(false);
             let _ = std::fs::set_permissions(&self.path, permissions);
         }
@@ -109,11 +111,7 @@ impl Drop for ReservedDestination {
 /// creating an empty file there. Creation is atomic (`create_new`), so two
 /// imports running at once can never be handed the same name; the caller then
 /// fills the claimed file (copy into it, or rename its own temp file over it).
-pub(crate) fn reserve_destination(
-    dir: &Path,
-    name: &str,
-    is_taken: impl Fn(&Path) -> bool,
-) -> std::io::Result<ReservedDestination> {
+pub(crate) fn reserve_destination(dir: &Path, name: &str, is_taken: impl Fn(&Path) -> bool) -> std::io::Result<ReservedDestination> {
     let p = Path::new(name);
     let stem = p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     let ext = p.extension().map(|s| format!(".{}", s.to_string_lossy())).unwrap_or_default();
@@ -135,9 +133,8 @@ pub(crate) fn reserve_destination(
 /// (see `cover::save_cover`). Anything else, such as a path with separators,
 /// `..` or a drive letter from a tampered backup, is rejected.
 pub fn is_cover_name(name: &str) -> bool {
-    name.strip_suffix(".jpg").is_some_and(|stem| {
-        !stem.is_empty() && stem.len() <= 64 && stem.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
-    })
+    name.strip_suffix(".jpg")
+        .is_some_and(|stem| !stem.is_empty() && stem.len() <= 64 && stem.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'))
 }
 
 pub(crate) fn is_document_cover(id: &str, name: &str) -> bool {

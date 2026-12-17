@@ -18,7 +18,10 @@ export function ComicEngine({ doc, initial }: { doc: Document; initial: string |
 
   // In spread mode the cover is shown alone, then pages pair up (2-3, 4-5, …).
   const pagesShown = useMemo(
-    () => (spread && page > 1 && page < total ? [page % 2 === 0 ? page : page - 1, page % 2 === 0 ? page + 1 : page].filter((p) => p <= total) : [page]),
+    () =>
+      spread && page > 1 && page < total
+        ? [page % 2 === 0 ? page : page - 1, page % 2 === 0 ? page + 1 : page].filter((p) => p <= total)
+        : [page],
     [spread, page, total],
   );
   const step = spread && page > 1 ? 2 : 1;
@@ -28,7 +31,16 @@ export function ComicEngine({ doc, initial }: { doc: Document; initial: string |
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: 0 });
     const last = pagesShown[pagesShown.length - 1];
-    set({ location: { locator: String(page), progress: total ? last / total : 0, label: `Page ${pagesShown.join("–")} of ${total}`, page, total, readKey: String(page) } });
+    set({
+      location: {
+        locator: String(page),
+        progress: total ? last / total : 0,
+        label: `Page ${pagesShown.join("–")} of ${total}`,
+        page,
+        total,
+        readKey: String(page),
+      },
+    });
     // Preload upcoming pages.
     for (let i = 1; i <= 3; i++) if (last + i <= total) new Image().src = fileUrl.cbzPage(doc.id, last + i - 1);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -96,9 +108,24 @@ export function ComicThumbnails({ doc, current, onPick }: { doc: Document; curre
     <div ref={ref} className="h-full overflow-y-auto px-3 py-2">
       <div style={{ height: v.getTotalSize(), position: "relative" }}>
         {v.getVirtualItems().map((it) => (
-          <button key={it.key} onClick={() => onPick(it.index + 1)} className="absolute inset-x-0 flex flex-col items-center gap-1 py-2" style={{ top: it.start, height: it.size }}>
-            <img src={fileUrl.cbzPage(doc.id, it.index)} loading="lazy" alt="" className={cn("h-[150px] w-auto max-w-[110px] rounded-[3px] object-cover shadow-sm ring-1 ring-border", current === it.index + 1 && "ring-2 ring-accent")} />
-            <span className={cn("text-[11px] tabular-nums", current === it.index + 1 ? "font-semibold text-accent" : "text-subtle")}>{it.index + 1}</span>
+          <button
+            key={it.key}
+            onClick={() => onPick(it.index + 1)}
+            className="absolute inset-x-0 flex flex-col items-center gap-1 py-2"
+            style={{ top: it.start, height: it.size }}
+          >
+            <img
+              src={fileUrl.cbzPage(doc.id, it.index)}
+              loading="lazy"
+              alt=""
+              className={cn(
+                "h-[150px] w-auto max-w-[110px] rounded-[3px] object-cover shadow-sm ring-1 ring-border",
+                current === it.index + 1 && "ring-2 ring-accent",
+              )}
+            />
+            <span className={cn("text-[11px] tabular-nums", current === it.index + 1 ? "font-semibold text-accent" : "text-subtle")}>
+              {it.index + 1}
+            </span>
           </button>
         ))}
       </div>

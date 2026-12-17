@@ -1,0 +1,6 @@
+Launch 1 PID 5611 version 0.7.0 first paint 7531 ms
+Launch 2 PID 5779 version 0.7.0 first paint 9209 ms
+Launch 3 PID 5968 version 0.7.0 first paint 9847 ms
+Launch 4 PID 6162 version 0.7.0 first paint 4863 ms
+Launch 5 PID 6333 version 0.7.0 first paint 8593 ms
+Series 7531,9209,9847,4863,8593 median 8593 ms

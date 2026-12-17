@@ -16,7 +16,11 @@ export function lockInterfaceZoom(win: Window) {
   // Portals can stop propagation before an event reaches the window. Cancel
   // browser defaults there in capture, without swallowing reader gestures.
   const popupZoom = (event: Event) => {
-    if (!(event.target instanceof Element) || !event.target.closest('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]')) return;
+    if (
+      !(event.target instanceof Element) ||
+      !event.target.closest('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]')
+    )
+      return;
     if (event instanceof WheelEvent) wheel(event);
     else if (event.type === "touchstart") {
       if ((event as TouchEvent).touches.length > 1) event.preventDefault();

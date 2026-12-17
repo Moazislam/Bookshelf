@@ -1,0 +1,68 @@
+API 37 x86_64 read-only guest. Airplane mode. Host WebView inspector on 127.0.0.1.
+Android System UI stalled at boot before installation. Selected Wait.
+Previous version, default network, schema, integrity, counts and selected library digest, then in-place install and APK SHA-256
+versionName=0.3.1
+Active default network: none
+4
+ok
+5|4|0|0|4
+afe771e5478097f72b0dd103d6ac278b03c363df64ee555516e5dc620c68e0ff
+0b7641d8331fbe2c80446dc3d219b99a881586294d2c0531c638a634b0323012
+b'Performing Streamed Install\r\nSuccess\r\n'
+Starting: Intent { cmp=app.bookshelf.desktop/.MainActivity }
+Status: ok
+LaunchState: COLD
+Activity: app.bookshelf.desktop/.MainActivity
+TotalTime: 5560
+WaitTime: 5562
+Complete
+1797470317147 BookShelf 0.7.0 library first paint 9134 ms
+1
+  mCurrentFocus=Window{a4895f6 u0 app.bookshelf.desktop/app.bookshelf.desktop.MainActivity}
+3787
+some avg10=69.81 avg60=70.03 avg300=34.37 total=138573657
+full avg10=32.40 avg60=34.24 avg300=14.15 total=55548027
+Thu Dec 17 03:18:38 EET 2026
+5
+ok
+5|4|0|0|4
+afe771e5478097f72b0dd103d6ac278b03c363df64ee555516e5dc620c68e0ff
+
+
+SHA-256 of installed WebView assets compared with dist and synthetic input compared with local fixture
+4c9a1284af354db13980370a40b5133d5244dd94a66a5f373c185415e9bd3f2b  index-C7tQk8Og.js
+2235af27725f9af26bb94f3b0f370e2cfa698812447283c334642a1d1ae3e2d8  Reader-BzM_iUHG.js
+edd533f4338163eb240a3c96d6a2753ec7aa9f13a5867f8099a41bb126973b28  Harbor40.epub
+
+Parent window events, captured from the open book through reload or return to library and re-entry.
+Each pagehide event includes the persisted flag. No error event was captured.
+{"key":"cp42-start","events":[["pagehide",false]]}
+{"key":"cp42-turn","events":[["pagehide",false]]}
+{"key":"cp42-route","events":[]}
+
+Zero-based columns, visible paragraph labels and native get_reading_position
+{"label":"start42","x":0,"w":358,"total":5012,"column":0,"dir":"ltr","chapter":"The Glass Tide","visible":["1","2"],"offset":"","shadow":null,"saved":"epubcfi(/6/2!/4/2/1:0)"}
+{"label":"reloaded42","x":0,"w":358,"total":5012,"column":0,"dir":"ltr","chapter":"The Glass Tide","visible":["1","2"],"offset":"","shadow":null,"saved":"epubcfi(/6/2!/4/2/1:0)"}
+{"label":"first42","x":358,"w":358,"total":5012,"column":1,"dir":"ltr","chapter":"The Glass Tide","visible":["3","4","5"],"offset":"","shadow":null,"saved":"epubcfi(/6/2!/4/8/2[entry-0-2]/1:0)"}
+{"label":"second42","x":716,"w":358,"total":5012,"column":2,"dir":"ltr","chapter":"The Glass Tide","visible":["5","6","7"],"offset":"","shadow":null,"saved":"epubcfi(/6/2!/4/12/1:107)"}
+{"label":"saved42","x":1074,"w":358,"total":5012,"column":3,"dir":"ltr","chapter":"The Glass Tide","visible":["7","8","9"],"offset":"","shadow":null,"saved":"epubcfi(/6/2!/4/16/1:223)"}
+{"label":"restored42","x":1074,"w":358,"total":5012,"column":3,"dir":"ltr","chapter":"The Glass Tide","visible":["7","8","9"],"offset":"","shadow":null,"saved":"epubcfi(/6/2!/4/16/1:223)"}
+{"label":"next42","x":1432,"w":358,"total":5012,"column":4,"dir":"ltr","chapter":"The Glass Tide","visible":["10","11","12"],"offset":"","shadow":null,"saved":"epubcfi(/6/2!/4/22/2[entry-0-9]/1:0)"}
+{"label":"reopen42","x":1432,"w":358,"total":5012,"column":4,"dir":"ltr","chapter":"The Glass Tide","visible":["10","11","12"],"offset":"","shadow":null,"saved":"epubcfi(/6/2!/4/22/2[entry-0-9]/1:0)"}
+
+Final focus, integrity, counts, selected digest including the synthetic EPUB, original records only, airplane mode, default network and BookShelf ANR/crash events
+1
+  mCurrentFocus=Window{a4895f6 u0 app.bookshelf.desktop/app.bookshelf.desktop.MainActivity}
+3787
+some avg10=0.34 avg60=24.18 avg300=28.77 total=147807342
+full avg10=0.23 avg60=11.31 avg300=11.72 total=58942652
+Thu Dec 17 03:19:57 EET 2026
+5
+ok
+6|4|0|0|5
+dea1a58154e6ef7d568df03a509b79afd988f4508a97f50f77b700f1c602636e
+Original records only afe771e5478097f72b0dd103d6ac278b03c363df64ee555516e5dc620c68e0ff
+1
+Active default network: none
+BookShelf ANR or crash entries in Android events
+

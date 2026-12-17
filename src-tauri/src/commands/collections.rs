@@ -105,10 +105,10 @@ pub fn update_collection(state: State<AppState>, id: String, patch: CollectionPa
         conn.execute("UPDATE collections SET color = ?1 WHERE id = ?2", params![c, id])?;
     }
     if let Some(parent) = &patch.parent_id {
-        if let Some(p) = parent {
-            if creates_cycle(&conn, &id, p)? {
-                return Err(AppError::Invalid("A collection cannot be moved inside itself".into()));
-            }
+        if let Some(p) = parent
+            && creates_cycle(&conn, &id, p)?
+        {
+            return Err(AppError::Invalid("A collection cannot be moved inside itself".into()));
         }
         conn.execute("UPDATE collections SET parent_id = ?1 WHERE id = ?2", params![parent, id])?;
     }
@@ -118,10 +118,7 @@ pub fn update_collection(state: State<AppState>, id: String, patch: CollectionPa
 /// Deleting a collection never deletes documents. Child collections move up one level.
 pub fn delete_collection_inner(conn: &mut Connection, id: &str) -> AppResult<()> {
     let tx = conn.transaction()?;
-    let parent: Option<String> = tx
-        .query_row("SELECT parent_id FROM collections WHERE id = ?1", [id], |r| r.get(0))
-        .optional()?
-        .flatten();
+    let parent: Option<String> = tx.query_row("SELECT parent_id FROM collections WHERE id = ?1", [id], |r| r.get(0)).optional()?.flatten();
     tx.execute("UPDATE collections SET parent_id = ?1 WHERE parent_id = ?2", params![parent, id])?;
     tx.execute("DELETE FROM collections WHERE id = ?1", [id])?;
     tx.commit()?;

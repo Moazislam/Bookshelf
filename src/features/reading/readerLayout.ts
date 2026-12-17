@@ -34,7 +34,14 @@ type Insets = { top: number; right: number; bottom: number; left: number };
  * below), otherwise below; then shift it so it stays inside the viewport minus safe areas.
  * Returns the shift from the natural centred position.
  */
-export function placeFloatingPanel(anchor: Box, size: { width: number; height: number }, viewport: { width: number; height: number }, insets: Insets, gap = 8, margin = 8) {
+export function placeFloatingPanel(
+  anchor: Box,
+  size: { width: number; height: number },
+  viewport: { width: number; height: number },
+  insets: Insets,
+  gap = 8,
+  margin = 8,
+) {
   const minTop = insets.top + margin;
   const maxBottom = viewport.height - insets.bottom - margin;
   const spaceAbove = anchor.top - gap - minTop;

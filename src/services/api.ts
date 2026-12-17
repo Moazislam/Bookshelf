@@ -34,6 +34,8 @@ export interface OcrModelPack {
   id: string;
   sizeBytes: number;
   installed: boolean;
+  /** Shipped inside the app: always installed and cannot be deleted. */
+  bundled?: boolean;
 }
 
 export interface OcrStatus {
@@ -91,7 +93,9 @@ let androidRequestId = 0;
 async function androidCall<T>(command: string, args?: Record<string, unknown>): Promise<T> {
   const id = ++androidRequestId;
   let settle!: (reply: { value?: T; error?: string }) => void;
-  const response = new Promise<{ value?: T; error?: string }>((done) => { settle = done; });
+  const response = new Promise<{ value?: T; error?: string }>((done) => {
+    settle = done;
+  });
   const unlisten = await listen<{ id: number; value?: T; error?: string }>("bookshelf-android://reply", ({ payload }) => {
     if (payload.id === id) settle(payload);
   });
@@ -105,7 +109,19 @@ async function androidCall<T>(command: string, args?: Record<string, unknown>): 
   }
 }
 
-const call = <T>(cmd: string, args?: Record<string, unknown>) => invoke<T>(cmd, args);
+export function logEvent(message: string) {
+  if (isTauri()) void invoke("log_event", { message }).catch(() => {});
+}
+
+async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  try {
+    return await invoke<T>(cmd, args);
+  } catch (e) {
+    const file = typeof args?.path === "string" ? args.path.split(/[\\/]/).pop() : "";
+    logEvent(`${cmd} ${file || ""} ${errorMessage(e)}`);
+    throw e;
+  }
+}
 
 export const isTauri = () => typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
@@ -116,28 +132,35 @@ export const isMobile = () => typeof navigator !== "undefined" && /Android|iPhon
 export const fileUrl = {
   document: (id: string) => convertFileSrc(`doc/${id}`, "bookfile").replace(/%2F/gi, "/"),
   cbzPage: (id: string, index: number) => convertFileSrc(`cbz/${id}/${index}`, "bookfile").replace(/%2F/gi, "/"),
-  cover: (id: string, version: number) =>
-    convertFileSrc(`cover/${id}`, "bookfile").replace(/%2F/gi, "/") + `?v=${version}`,
+  cover: (id: string, version: number) => convertFileSrc(`cover/${id}`, "bookfile").replace(/%2F/gi, "/") + `?v=${version}`,
   /** A file of a downloaded language pack, by the ids in `src-tauri/src/languages.rs`. */
   model: (pack: string, file: string) => convertFileSrc(`model/${pack}/${file}`, "bookfile").replace(/%2F/gi, "/"),
 };
 
 export const api = {
+  openSample: () => call<string>("open_sample"),
+  libraryPainted: () => call<void>("library_painted"),
+  saveDiagnostics: (path: string) => call<void>("save_diagnostics", { path }),
   // documents
   loadLibrary: () => call<{ documents: Document[]; collections: Collection[]; tags: Tag[] }>("load_library"),
   listDocuments: () => call<Document[]>("list_documents"),
   getDocument: (id: string) => call<Document>("get_document", { id }),
-  importPaths: (paths: string[], collectionId?: string | null) =>
-    call<{ jobId: string; total: number }>("import_paths", { paths, collectionId: collectionId ?? null }),
+  importPaths: (paths: string[], collectionId?: string | null, copyOnImport?: boolean) =>
+    call<{ jobId: string; total: number }>("import_paths", { paths, copyOnImport, collectionId: collectionId ?? null }),
   finalizePdfImport: (
     id: string,
     contentHash: string,
     meta: { title?: string; author?: string; description?: string; published?: string; pageCount: number },
     coverJpeg: number[] | null,
   ) => call<Document>("finalize_pdf_import", { id, contentHash, meta, coverJpeg }),
-  indexDocumentText: (id: string, contentHash: string, chunks: TextChunk[], reset: boolean, done: boolean,
-    ocr?: { pageTotal: number; next: number; found: number; langs: string[] }) =>
-    call<void>("index_document_text", { id, contentHash, chunks, reset, done, ocr }),
+  indexDocumentText: (
+    id: string,
+    contentHash: string,
+    chunks: TextChunk[],
+    reset: boolean,
+    done: boolean,
+    ocr?: { pageTotal: number; next: number; found: number; langs: string[] },
+  ) => call<void>("index_document_text", { id, contentHash, chunks, reset, done, ocr }),
   getIndexedPdfText: (id: string) => call<Array<[string, string]>>("get_indexed_pdf_text", { id }),
   updateDocuments: (ids: string[], patch: DocumentPatch) => call<Document[]>("update_documents", { ids, patch }),
   removeDocuments: (ids: string[], deleteFiles: boolean) =>
@@ -164,8 +187,7 @@ export const api = {
   ocrDeleteModels: (pack: string) => call<void>("ocr_delete_models", { pack }),
   ocrRecogniseImage: (bytes: Uint8Array, langs: string[]) =>
     invoke<OcrPage>("ocr_recognise_image", bytes, { headers: { "X-Ocr-Languages": langs.join(",") } }),
-  ocrRecogniseCbz: (id: string, page: number, langs: string[]) =>
-    call<OcrPage>("ocr_recognise_cbz", { id, page, langs }),
+  ocrRecogniseCbz: (id: string, page: number, langs: string[]) => call<OcrPage>("ocr_recognise_cbz", { id, page, langs }),
   ocrCbzPageCount: (id: string, contentHash: string) => call<number>("ocr_cbz_page_count", { id, contentHash }),
   onOcrModelProgress: (onProgress: (progress: OcrModelProgress) => void) =>
     listen<OcrModelProgress>("ocr-model-progress", ({ payload }) => onProgress(payload)),
@@ -174,10 +196,8 @@ export const api = {
   listCollections: () => call<Collection[]>("list_collections"),
   createCollection: (input: { name: string; parentId?: string | null; description?: string; icon?: string; color?: string }) =>
     call<Collection>("create_collection", { input: { parentId: null, ...input } }),
-  updateCollection: (
-    id: string,
-    patch: { name?: string; description?: string; icon?: string; color?: string; parentId?: string | null },
-  ) => call<Collection>("update_collection", { id, patch }),
+  updateCollection: (id: string, patch: { name?: string; description?: string; icon?: string; color?: string; parentId?: string | null }) =>
+    call<Collection>("update_collection", { id, patch }),
   deleteCollection: (id: string) => call<void>("delete_collection", { id }),
   setDocumentCollections: (documentId: string, collectionIds: string[]) =>
     call<void>("set_document_collections", { documentId, collectionIds }),
@@ -187,8 +207,7 @@ export const api = {
     call<void>("remove_documents_from_collection", { documentIds, collectionId }),
   listTags: () => call<Tag[]>("list_tags"),
   createTag: (name: string, color?: string) => call<Tag>("create_tag", { name, color: color ?? null }),
-  updateTag: (id: string, name?: string, color?: string) =>
-    call<Tag>("update_tag", { id, name: name ?? null, color: color ?? null }),
+  updateTag: (id: string, name?: string, color?: string) => call<Tag>("update_tag", { id, name: name ?? null, color: color ?? null }),
   deleteTag: (id: string) => call<void>("delete_tag", { id }),
   setDocumentTags: (documentId: string, tagIds: string[]) => call<void>("set_document_tags", { documentId, tagIds }),
   addTagToDocuments: (documentIds: string[], tagId: string) => call<void>("add_tag_to_documents", { documentIds, tagId }),
@@ -236,11 +255,12 @@ export const api = {
     call<void>("cache_set", { documentId, key, value, contentHash }),
 
   // search & stats
-  search: (query: string, limit = 20) => call<SearchResults>("search", { query, limit }),
+  search: (query: string, limit = 20, documentIds?: string[]) => call<SearchResults>("search", { query, limit, documentIds }),
   searchInDocument: (documentId: string, query: string) => call<ContentHit[]>("search_in_document", { documentId, query }),
   getStats: (days = 30) => call<Stats>("get_stats", { days }),
   readingHistory: (limit = 300, before?: number) => call<HistoryEntry[]>("reading_history", { limit, before: before ?? null }),
-  getResumeDetails: (documentId: string) => call<{ section: string | null; activeSeconds: number; pagesRead: number }>("get_resume_details", { documentId }),
+  getResumeDetails: (documentId: string) =>
+    call<{ section: string | null; activeSeconds: number; pagesRead: number }>("get_resume_details", { documentId }),
 
   // Android in-app updates (Kotlin bookshelf-android plugin)
   androidAppInfo: () => androidCall<AndroidAppInfo>("appInfo"),
@@ -257,9 +277,24 @@ export const api = {
   libraryInfo: () => call<LibraryInfo>("library_info"),
   writeExport: (path: string, contents: string) => call<void>("write_export", { path, contents }),
   createBackup: (path: string) => call<number>("create_backup", { path }),
-  restoreBackup: (path: string) => call<void>("restore_backup", { path }),
+  restoreBackup: (path: string, preview = false, expectedDatabase?: string) =>
+    call<{
+      current: number;
+      books: number;
+      highlights: number;
+      notes: number;
+      failedCovers: string[];
+      needsRelink: number;
+      databaseHash: string;
+    }>("restore_backup", {
+      path,
+      preview,
+      expectedDatabase,
+    }),
   runMaintenance: () =>
-    call<{ integrity: string; sizeBefore: number; sizeAfter: number; orphanCoversRemoved: number; orphanFilesRemoved: number }>("run_maintenance"),
+    call<{ integrity: string; sizeBefore: number; sizeAfter: number; orphanCoversRemoved: number; orphanFilesRemoved: number }>(
+      "run_maintenance",
+    ),
 };
 
 export function errorMessage(e: unknown): string {

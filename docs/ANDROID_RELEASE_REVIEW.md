@@ -1,6 +1,6 @@
 # BookShelf Android release review
 
-Target 0.6.0 working tree based on 1cf4728. The design review covers the shared UI and Android-specific interactions. These principles guide design decisions. They do not certify usability or production reliability.
+Current review target (13 December 2026) is 0.7.0 at local tag 2b0b20b. Historical observations below were recorded on the 0.6.0 working tree based on 1cf4728 and require a new device pass. The design review covers the shared UI and Android-specific interactions. These principles guide design decisions. They do not certify usability or production reliability.
 
 ## Design decisions and acceptance checks
 

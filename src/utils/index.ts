@@ -19,7 +19,9 @@ export function relativeTime(ms: number | null | undefined): string {
   if (!ms) return "Never";
   const diff = ms - Date.now();
   const abs = Math.abs(diff);
-  const min = 60_000, hour = 60 * min, day = 24 * hour;
+  const min = 60_000,
+    hour = 60 * min,
+    day = 24 * hour;
   if (abs < min) return "Just now";
   if (abs < hour) return rtf.format(Math.round(diff / min), "minute");
   if (abs < day) return rtf.format(Math.round(diff / hour), "hour");

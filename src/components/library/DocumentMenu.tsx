@@ -1,6 +1,21 @@
 import { createContext, useContext, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
-import { BookOpen, ChevronDown, CircleDot, Ellipsis, ExternalLink, FolderPlus, ImagePlus, Link, Pencil, ScanText, Star, Tag, Trash } from "lucide-react";
+import { toast } from "sonner";
+import {
+  BookOpen,
+  ChevronDown,
+  CircleDot,
+  Ellipsis,
+  ExternalLink,
+  FolderPlus,
+  ImagePlus,
+  Link,
+  Pencil,
+  ScanText,
+  Star,
+  Tag,
+  Trash,
+} from "lucide-react";
 import {
   ChoiceMark,
   sheetChoiceRow,
@@ -27,10 +42,9 @@ import { Sheet, usePhoneLayout } from "@/components/ui/Sheet";
 import { useLibrary } from "@/stores/library";
 import { requestLibraryRemoval, useDocDialogs } from "./DocumentDialogs";
 import { changeCover, relinkDocument, revealDocument, setStatus, toggleCollection, toggleFavorite } from "@/features/documents/actions";
-import { api, isMobile } from "@/services/api";
+import { api, errorMessage, isMobile } from "@/services/api";
 import { androidHaptic, isAndroidApp } from "@/services/androidSystem";
-import { needsOcr, useOcr } from "@/services/ocr";
-import { refreshLibrary } from "@/stores/library";
+import { needsOcr, useOcr, useOcrAvailability } from "@/services/ocr";
 import { collectionOptions } from "./CollectionDialog";
 import { cn, STATUSES, STATUS_LABEL, swatch } from "@/utils";
 import type { Document } from "@/types";
@@ -38,7 +52,42 @@ import type { Document } from "@/types";
 const CloseSheet = createContext(() => {});
 const sheetRow = cn(sheetChoiceRow, "[&>svg]:size-5 [&>svg]:shrink-0");
 
-function SheetItem({ children, onSelect, disabled, danger, checked }: { children: ReactNode; onSelect?: (event: Event) => void; disabled?: boolean; danger?: boolean; checked?: boolean }) {
+let pendingTagUpdate = Promise.resolve();
+
+function toggleTag(documentId: string, tagId: string) {
+  // Read committed tags for each tap, even if the preceding library refresh failed.
+  pendingTagUpdate = pendingTagUpdate
+    .then(async () => {
+      const { tagIds: savedTagIds } = await api.getDocument(documentId);
+      const tagIds = savedTagIds.includes(tagId) ? savedTagIds.filter((id) => id !== tagId) : [...savedTagIds, tagId];
+      await api.setDocumentTags(documentId, tagIds);
+
+      const library = useLibrary.getState();
+      try {
+        await library.refreshDocuments();
+        await library.refreshTags();
+      } catch (e) {
+        toast.error("Could not refresh tags", { description: errorMessage(e) });
+      }
+    })
+    .catch((e) => {
+      toast.error("Could not update tags", { description: errorMessage(e) });
+    });
+}
+
+function SheetItem({
+  children,
+  onSelect,
+  disabled,
+  danger,
+  checked,
+}: {
+  children: ReactNode;
+  onSelect?: (event: Event) => void;
+  disabled?: boolean;
+  danger?: boolean;
+  checked?: boolean;
+}) {
   const close = useContext(CloseSheet);
   return (
     <button
@@ -66,7 +115,15 @@ const SheetSubTrigger = ({ children }: { children: ReactNode }) => (
 const SheetSubContent = ({ children }: { children: ReactNode }) => <div className="ms-4 border-s border-border ps-2">{children}</div>;
 const SheetSeparator = () => <hr className="my-1 border-border" />;
 
-export function DocumentMenu({ doc, className, children }: { doc: Document; className: string; children: (trigger: ReactElement, sheetOpen: boolean) => ReactElement }) {
+export function DocumentMenu({
+  doc,
+  className,
+  children,
+}: {
+  doc: Document;
+  className: string;
+  children: (trigger: ReactElement, sheetOpen: boolean) => ReactElement;
+}) {
   const phone = usePhoneLayout() || isAndroidApp();
   const [sheetOpen, setSheetOpen] = useState(false);
   const [contextOpen, setContextOpen] = useState(false);
@@ -86,7 +143,9 @@ export function DocumentMenu({ doc, className, children }: { doc: Document; clas
       <Ellipsis className="size-4" />
     </button>
   );
-  const actions = phone ? trigger : (
+  const actions = phone ? (
+    trigger
+  ) : (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>{trigger}</DropdownMenuTrigger>
       <DropdownMenuContent onClick={(event) => event.stopPropagation()} className="w-56">
@@ -100,13 +159,21 @@ export function DocumentMenu({ doc, className, children }: { doc: Document; clas
       <ContextMenu
         open={phone ? sheetOpen : contextOpen}
         onOpenChange={(open) => {
-          if (!phone) { setContextOpen(open); return; }
+          if (!phone) {
+            setContextOpen(open);
+            return;
+          }
           if (open && touch.current) void androidHaptic("longPress");
           if (open) setSheetOpen(true);
         }}
         modal={!phone}
       >
-        <ContextMenuTrigger asChild onPointerDown={(event) => { touch.current = event.pointerType === "touch" || event.pointerType === "pen"; }}>
+        <ContextMenuTrigger
+          asChild
+          onPointerDown={(event) => {
+            touch.current = event.pointerType === "touch" || event.pointerType === "pen";
+          }}
+        >
           {children(actions, phone && sheetOpen)}
         </ContextMenuTrigger>
         {!phone && (
@@ -129,21 +196,38 @@ export function DocumentMenu({ doc, className, children }: { doc: Document; clas
 }
 
 function DocumentMenuItems({ doc, kind }: { doc: Document; kind: "context" | "dropdown" | "sheet" }) {
-  const C = kind === "context"
-    ? { Item: ContextMenuItem, Check: ContextMenuCheckboxItem, Sep: ContextMenuSeparator, Sub: ContextMenuSub, SubTrigger: ContextMenuSubTrigger, SubContent: ContextMenuSubContent }
-    : kind === "dropdown"
-      ? { Item: DropdownMenuItem, Check: DropdownMenuCheckboxItem, Sep: DropdownMenuSeparator, Sub: DropdownMenuSub, SubTrigger: DropdownMenuSubTrigger, SubContent: DropdownMenuSubContent }
-      : { Item: SheetItem, Check: SheetItem, Sep: SheetSeparator, Sub: SheetSub, SubTrigger: SheetSubTrigger, SubContent: SheetSubContent };
+  const ocr = useOcrAvailability();
+  const C =
+    kind === "context"
+      ? {
+          Item: ContextMenuItem,
+          Check: ContextMenuCheckboxItem,
+          Sep: ContextMenuSeparator,
+          Sub: ContextMenuSub,
+          SubTrigger: ContextMenuSubTrigger,
+          SubContent: ContextMenuSubContent,
+        }
+      : kind === "dropdown"
+        ? {
+            Item: DropdownMenuItem,
+            Check: DropdownMenuCheckboxItem,
+            Sep: DropdownMenuSeparator,
+            Sub: DropdownMenuSub,
+            SubTrigger: DropdownMenuSubTrigger,
+            SubContent: DropdownMenuSubContent,
+          }
+        : {
+            Item: SheetItem,
+            Check: SheetItem,
+            Sep: SheetSeparator,
+            Sub: SheetSub,
+            SubTrigger: SheetSubTrigger,
+            SubContent: SheetSubContent,
+          };
   const navigate = useNavigate();
   const collections = useLibrary((s) => s.collections);
   const tags = useLibrary((s) => s.tags);
   const { openEdit, openRemove } = useDocDialogs();
-
-  const toggleTag = async (tagId: string) => {
-    const next = doc.tagIds.includes(tagId) ? doc.tagIds.filter((t) => t !== tagId) : [...doc.tagIds, tagId];
-    await api.setDocumentTags(doc.id, next);
-    await refreshLibrary();
-  };
 
   return (
     <>
@@ -151,7 +235,8 @@ function DocumentMenuItems({ doc, kind }: { doc: Document; kind: "context" | "dr
         <BookOpen /> {doc.progress > 0 ? "Continue reading" : "Open"}
       </C.Item>
       <C.Item onSelect={() => toggleFavorite(doc)}>
-        <Star className={doc.favorite ? "fill-current text-amber-500!" : ""} /> {doc.favorite ? "Remove from favorites" : "Add to favorites"}
+        <Star className={doc.favorite ? "fill-current text-warning!" : ""} />{" "}
+        {doc.favorite ? "Remove from favorites" : "Add to favorites"}
       </C.Item>
       <C.Sub>
         <C.SubTrigger>
@@ -172,7 +257,14 @@ function DocumentMenuItems({ doc, kind }: { doc: Document; kind: "context" | "dr
         <C.SubContent>
           {collections.length === 0 && <C.Item disabled>No collections yet</C.Item>}
           {collectionOptions(collections).map((c) => (
-            <C.Check key={c.id} checked={doc.collectionIds.includes(c.id)} onSelect={(e: Event) => { e.preventDefault(); void toggleCollection(doc, c.id); }}>
+            <C.Check
+              key={c.id}
+              checked={doc.collectionIds.includes(c.id)}
+              onSelect={(e: Event) => {
+                e.preventDefault();
+                void toggleCollection(doc, c.id);
+              }}
+            >
               <span style={{ paddingInlineStart: c.depth * 12 }} className="flex items-center gap-2">
                 <span className="size-2 rounded-full" style={{ background: swatch(collections.find((x) => x.id === c.id)!.color) }} />
                 <bdi dir="auto">{c.label}</bdi>
@@ -188,7 +280,14 @@ function DocumentMenuItems({ doc, kind }: { doc: Document; kind: "context" | "dr
         <C.SubContent>
           {tags.length === 0 && <C.Item disabled>No tags yet — add them in Edit details</C.Item>}
           {tags.map((t) => (
-            <C.Check key={t.id} checked={doc.tagIds.includes(t.id)} onSelect={(e: Event) => { e.preventDefault(); void toggleTag(t.id); }}>
+            <C.Check
+              key={t.id}
+              checked={doc.tagIds.includes(t.id)}
+              onSelect={(e: Event) => {
+                e.preventDefault();
+                toggleTag(doc.id, t.id);
+              }}
+            >
               <span className="flex items-center gap-2">
                 <span className="size-2 rounded-full" style={{ background: swatch(t.color) }} />
                 <bdi dir="auto">{t.name}</bdi>
@@ -201,7 +300,7 @@ function DocumentMenuItems({ doc, kind }: { doc: Document; kind: "context" | "dr
       <C.Item onSelect={() => openEdit(doc.id)}>
         <Pencil /> Edit details…
       </C.Item>
-      {needsOcr(doc) && (
+      {needsOcr(doc) && ocr.available && (
         <C.Item onSelect={() => useOcr.getState().openDialog(doc.id)}>
           <ScanText /> Recognise text (OCR)
         </C.Item>

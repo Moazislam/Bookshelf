@@ -1,0 +1,95 @@
+17 December 2026. Corrected EPUB reopen build, Windows and local Edge.
+SHA-256
+f0ef22ca248ca5df52e9607f51d4dc5a07776abd1cf413a52788b41ea80d3bc6  inputs41.txt
+f70b55e9323e5e5942e6e0cfd68d23e4f124923f3d34d1b81a91bdad2b3052ef  app-universal-debug.apk, x86_64
+a49f8d3654a45e69bdf33490381a279f938cd460f7ab27ea80b5732eb49ab9f8  ocr-batch.json
+edd533f4338163eb240a3c96d6a2753ec7aa9f13a5867f8099a41bb126973b28  Harbor40.epub
+
+ESLint and Prettier passed on src/features/reading/engines/EpubEngine.tsx and e2e/epub-position.spec.ts.
+pnpm tauri android build --debug --apk --target x86_64 --ci passed, including tsc and Vite.
+Full Rust tests were not repeated for the TypeScript changes.
+
+
+> bookshelf@0.7.0 coverage <workspace>
+> vitest run --coverage "--maxWorkers=1"
+
+
+ RUN  v5.1.2 <workspace>
+      Coverage enabled with v8
+
+
+ Test Files  66 passed (66)
+      Tests  420 passed (420)
+   Start at  02:50:35
+   Duration  126.63s (environment 71%, import 16%, tests 8%, worker 3%, transform 1%)
+
+    Isolate  66 workers spawned · ~1.33s startup each (spawn + environment, per file)
+             at least ~86.39s faster with isolate: false — reuses workers across files instead of one per file
+
+ % Coverage report from v8
+
+=============================== Coverage summary ===============================
+Statements   : 33.93% ( 4339/12786 )
+Branches     : 27.51% ( 2459/8938 )
+Functions    : 26.81% ( 931/3472 )
+Lines        : 36.16% ( 3798/10501 )
+================================================================================
+
+Edge, one worker, mocked IPC. Passing tests, one hydration example and all unhandled errors.
+[WebServer] 2:52:54 AM [vite] (client) [console.warn] No `HydrateFallback` element provided to render during initial hydration
+  ok  1 e2e\epub-position.spec.ts:109:3 › paginated LTR EPUB › returning to a saved position opens the same page (20.7s)
+[WebServer] 2:53:12 AM [vite] (client) [Unhandled error] Error: ResizeObserver loop completed with undelivered notifications.
+  ok  2 e2e\epub-position.spec.ts:161:5 › paginated LTR EPUB › touch paging with motion enabled › a turn during Slide lands two pages ahead, including across a chapter boundary (8.2s)
+[WebServer] 2:53:20 AM [vite] (client) [Unhandled error] Error: ResizeObserver loop completed with undelivered notifications.
+[WebServer] 2:53:23 AM [vite] (client) [Unhandled error] Error: ResizeObserver loop completed with undelivered notifications.
+  ok  3 e2e\epub-position.spec.ts:209:5 › paginated LTR EPUB › touch paging with motion enabled › the page follows a touch drag and advances one page on release (2.9s)
+  ok  4 e2e\journeys.spec.ts:14:3 › Android startup › fast loads mount the library directly and report its first paint once (1.8s)
+  ok  5 e2e\journeys.spec.ts:27:3 › Android startup › a stalled read shows the shell without signalling ready (1.9s)
+  ok  6 e2e\journeys.spec.ts:40:3 › Android startup › a failed read reports an error without recording a successful paint (1.5s)
+  ok  7 e2e\journeys.spec.ts:53:3 › floating Add books clears the weekly figures at 390 (2.2s)
+  ok  8 e2e\journeys.spec.ts:53:3 › floating Add books clears the weekly figures at 390 large RTL (2.0s)
+  ok  9 e2e\journeys.spec.ts:53:3 › floating Add books clears the weekly figures at 320 large RTL (1.9s)
+  ok 10 e2e\journeys.spec.ts:53:3 › floating Add books clears the weekly figures at 640 (1.9s)
+  ok 11 e2e\journeys.spec.ts:102:1 › short phone Library leaves books reachable above Add books (1.6s)
+  ok 12 e2e\journeys.spec.ts:112:1 › phone Add books stays out of sheets and selection (2.4s)
+  ok 13 e2e\journeys.spec.ts:132:1 › import shows per-file recovery and keeps phone content visible (3.6s)
+  ok 14 e2e\journeys.spec.ts:171:1 › phone import errors leave Activity reachable and retryable (2.5s)
+  ok 15 e2e\journeys.spec.ts:198:1 › read sample and locate its highlight (2.0s)
+  ok 16 e2e\journeys.spec.ts:210:3 › keyboard return restores the activated grid book without stealing pointer focus (3.3s)
+  ok 17 e2e\journeys.spec.ts:210:3 › keyboard return restores the activated list book without stealing pointer focus (3.8s)
+  ok 18 e2e\journeys.spec.ts:235:3 › Android accessibility navigation › Back restores a mouse click on the focused book but not a touchscreen tap (3.2s)
+  ok 19 e2e\journeys.spec.ts:256:1 › file drops only reach the mounted library shell (3.6s)
+  ok 20 e2e\journeys.spec.ts:286:1 › search and clear a book filter (2.5s)
+  ok 21 e2e\journeys.spec.ts:304:1 › backup and restore compare counts and show partial success (1.9s)
+  ok 22 e2e\journeys.spec.ts:316:1 › short desktop restore keeps the safety warning visible before confirmation (2.1s)
+  ok 23 e2e\journeys.spec.ts:330:1 › restore explains a reused book path and a missing cover together (1.8s)
+  ok 24 e2e\journeys.spec.ts:341:1 › settings and statistics (2.0s)
+  ok 25 e2e\journeys.spec.ts:352:1 › queue order survives a reload (4.1s)
+  ok 26 e2e\journeys.spec.ts:371:1 › welcome takes precedence over release notes and opens sample (6.4s)
+  ok 27 e2e\journeys.spec.ts:393:1 › skipping Welcome leaves the sample unopened and the reader tour off (1.8s)
+  ok 28 e2e\journeys.spec.ts:406:3 › PDF spread swipes › changing direction reverses both swipes only for spreads (5.9s)
+  ok 29 e2e\journeys.spec.ts:492:3 › PDF navigation at 1440 (4.9s)
+  ok 30 e2e\journeys.spec.ts:492:3 › PDF navigation at 1024 (3.5s)
+  ok 31 e2e\journeys.spec.ts:492:3 › PDF navigation at 390 (3.4s)
+  ok 32 e2e\journeys.spec.ts:523:1 › RTL large text clears the phone button and opens backup settings (2.0s)
+  ok 33 e2e\journeys.spec.ts:609:1 › a failed range on a sparse 210 MiB PDF can retry and index page three (3.7s)
+  ok 34 e2e\journeys.spec.ts:620:1 › offline OCR reads page three of a sparse 210 MiB raster PDF (4.8s)
+  ok 35 e2e\journeys.spec.ts:642:1 › phone PDF highlight stays aligned after trimming and reopening (7.6s)
+  ok 36 e2e\journeys.spec.ts:690:1 › trimmed PDF history restores the horizontal position in both directions (5.4s)
+  ok 37 e2e\journeys.spec.ts:742:1 › phone PDF trim protects the narrower margin on the next rendered page (4.2s)
+  ok 38 e2e\journeys.spec.ts:757:1 › PDF trim scans the unmounted last page and persists without navigating (8.1s)
+  ok 39 e2e\journeys.spec.ts:808:1 › PDF margin scan can be canceled and retried after a failed read (4.6s)
+  ok 40 e2e\journeys.spec.ts:859:3 › phone remembers PDF trim for single column (6.6s)
+  ok 41 e2e\journeys.spec.ts:859:3 › phone remembers PDF trim for double column (6.5s)
+  ok 42 e2e\journeys.spec.ts:882:1 › RTL sidebar, large card labels and bilingual highlights (2.8s)
+  ok 43 e2e\journeys.spec.ts:925:5 › RTL notes in en-US › keep the elapsed time in the language of the timestamp (1.6s)
+  ok 44 e2e\journeys.spec.ts:925:5 › RTL notes in ar-EG › keep the elapsed time in the language of the timestamp (1.5s)
+  ok 45 e2e\journeys.spec.ts:939:1 › offline reader translation with the installed German pack (5.2s)
+  ok 46 e2e\pdf-margin-find.spec.ts:55:3 › PDF search shows trimmed margins for a match hidden there at 1440 (4.4s)
+  ok 47 e2e\pdf-margin-find.spec.ts:55:3 › PDF search shows trimmed margins for a match hidden there at 390 (4.4s)
+  ok 48 e2e\search-filters.spec.ts:3:1 › Enter on Clear filters resets search without opening a book (2.3s)
+  ok 49 e2e\search-filters.spec.ts:23:3 › search results can be opened at 640 by 360 with large text (3.3s)
+  ok 50 e2e\search-filters.spec.ts:23:3 › search results can be opened at 390 by 420 with large text (3.2s)
+  ok 51 e2e\search-filters.spec.ts:23:3 › search results can be opened at 320 by 568 with large text (3.2s)
+  ok 52 e2e\weekly-backup.spec.ts:3:1 › weekly desktop backup records one dated ZIP and stays off after opting out (3.3s)
+  52 passed (3.5m)

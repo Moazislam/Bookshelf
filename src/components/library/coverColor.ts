@@ -24,7 +24,11 @@ export function dominantCoverColor(pixels: Uint8ClampedArray): string | null {
 
   if (!dominant) return null;
   const { red, green, blue, weight } = dominant;
-  const hex = [red, green, blue].map((channel) => Math.round(channel / weight).toString(16).padStart(2, "0"));
+  const hex = [red, green, blue].map((channel) =>
+    Math.round(channel / weight)
+      .toString(16)
+      .padStart(2, "0"),
+  );
   return `#${hex.join("")}`;
 }
 

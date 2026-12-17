@@ -10,7 +10,13 @@ export function hsvToHex({ h, s, v }: Hsv): `#${string}` {
     const k = (n + h / 60) % 6;
     return v - v * s * Math.max(0, Math.min(k, 4 - k, 1));
   };
-  return `#${[f(5), f(3), f(1)].map((x) => Math.round(x * 255).toString(16).padStart(2, "0")).join("")}`;
+  return `#${[f(5), f(3), f(1)]
+    .map((x) =>
+      Math.round(x * 255)
+        .toString(16)
+        .padStart(2, "0"),
+    )
+    .join("")}`;
 }
 
 export function hexToHsv(hex: string): Hsv {
@@ -27,10 +33,16 @@ const MIN_BRIGHTNESS = 0.35;
 
 function safeAreaInsets() {
   const probe = document.createElement("div");
-  probe.style.cssText = "position:fixed;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)";
+  probe.style.cssText =
+    "position:fixed;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)";
   document.body.append(probe);
   const style = getComputedStyle(probe);
-  const insets = { top: parseFloat(style.paddingTop) || 0, right: parseFloat(style.paddingRight) || 0, bottom: parseFloat(style.paddingBottom) || 0, left: parseFloat(style.paddingLeft) || 0 };
+  const insets = {
+    top: parseFloat(style.paddingTop) || 0,
+    right: parseFloat(style.paddingRight) || 0,
+    bottom: parseFloat(style.paddingBottom) || 0,
+    left: parseFloat(style.paddingLeft) || 0,
+  };
   probe.remove();
   return insets;
 }
@@ -53,7 +65,13 @@ function useDrag(update: (event: PointerEvent<HTMLDivElement>) => void) {
  * Hue and saturation on a wheel, brightness on a bar. The panel opens beside the colour
  * dots, above them when there is room, and never takes focus away from the text selection.
  */
-export function ColorWheel({ initial, inline = false, action = "Highlight", onPick, onClose }: {
+export function ColorWheel({
+  initial,
+  inline = false,
+  action = "Highlight",
+  onPick,
+  onClose,
+}: {
   initial: string;
   /** Label of the button that applies the colour. */
   action?: string;
@@ -114,17 +132,23 @@ export function ColorWheel({ initial, inline = false, action = "Highlight", onPi
       aria-label="Custom highlight colour"
       onKeyDown={(event) => event.key === "Escape" && (event.stopPropagation(), onClose())}
       onMouseDown={(event) => event.preventDefault()}
-      className={inline
-        ? "mx-auto mt-2 w-[212px] basis-full select-none rounded-xl border border-border p-3"
-        : "absolute left-1/2 z-10 max-h-[calc(100dvh-1rem-env(safe-area-inset-top,0px)-env(safe-area-inset-bottom,0px))] w-[212px] select-none overflow-y-auto overscroll-contain rounded-xl border border-border bg-surface p-3 motion-safe:animate-scale-in"}
-      style={inline ? undefined : {
-        visibility: place ? undefined : "hidden",
-        // The shadow falls away from the colour bar; a downward one would dim the dots below.
-        boxShadow: `0 ${place?.above === false ? 6 : -6}px 16px -6px rgb(0 0 0 / 0.3)`,
-        // `translate`, not `transform`: the entry animation sets transform.
-        translate: `calc(-50% + ${place?.dx ?? 0}px) ${place?.dy ?? 0}px`,
-        ...(place?.above === false ? { top: "calc(100% + 8px)" } : { bottom: "calc(100% + 8px)" }),
-      }}
+      className={
+        inline
+          ? "mx-auto mt-2 w-[212px] basis-full select-none rounded-xl border border-border p-3"
+          : "absolute left-1/2 z-10 max-h-[calc(100dvh-1rem-env(safe-area-inset-top,0px)-env(safe-area-inset-bottom,0px))] w-[212px] select-none overflow-y-auto overscroll-contain rounded-xl border border-border bg-surface p-3 motion-safe:animate-scale-in"
+      }
+      style={
+        inline
+          ? undefined
+          : {
+              visibility: place ? undefined : "hidden",
+              // The shadow falls away from the colour bar; a downward one would dim the dots below.
+              boxShadow: `0 ${place?.above === false ? 6 : -6}px 16px -6px rgb(0 0 0 / 0.3)`,
+              // `translate`, not `transform`: the entry animation sets transform.
+              translate: `calc(-50% + ${place?.dx ?? 0}px) ${place?.dy ?? 0}px`,
+              ...(place?.above === false ? { top: "calc(100% + 8px)" } : { bottom: "calc(100% + 8px)" }),
+            }
+      }
     >
       <div
         {...wheel}
@@ -134,7 +158,10 @@ export function ColorWheel({ initial, inline = false, action = "Highlight", onPi
         aria-valuetext={hex}
         onKeyDown={onWheelKey}
         className="relative mx-auto size-[186px] touch-none rounded-full outline-none focus-visible:ring-2 focus-visible:ring-accent"
-        style={{ background: "radial-gradient(closest-side, #fff, transparent), conic-gradient(from 90deg, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00)" }}
+        style={{
+          background:
+            "radial-gradient(closest-side, #fff, transparent), conic-gradient(from 90deg, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00)",
+        }}
       >
         <div className="pointer-events-none absolute inset-0 rounded-full bg-black" style={{ opacity: 1 - hsv.v }} />
         <span
@@ -152,7 +179,9 @@ export function ColorWheel({ initial, inline = false, action = "Highlight", onPi
         aria-valuenow={Math.round(hsv.v * 100)}
         onKeyDown={onBarKey}
         className="relative mt-3 h-6 touch-none rounded-full outline-none focus-visible:ring-2 focus-visible:ring-accent rtl:[--brightness-angle:270deg]"
-        style={{ background: `linear-gradient(var(--brightness-angle,90deg), ${hsvToHex({ ...hsv, v: MIN_BRIGHTNESS })}, ${hsvToHex({ ...hsv, v: 1 })})` }}
+        style={{
+          background: `linear-gradient(var(--brightness-angle,90deg), ${hsvToHex({ ...hsv, v: MIN_BRIGHTNESS })}, ${hsvToHex({ ...hsv, v: 1 })})`,
+        }}
       >
         <span
           className="pointer-events-none absolute top-1/2 size-5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white shadow-[0_0_0_1px_rgb(0_0_0/0.35)] rtl:translate-x-1/2"
@@ -161,8 +190,12 @@ export function ColorWheel({ initial, inline = false, action = "Highlight", onPi
       </div>
       <div className="mt-3 flex items-center gap-2">
         <span className="size-7 shrink-0 rounded-full border border-border" style={{ background: hex }} />
-        <span dir="ltr" className="font-mono text-[12px] text-muted">{hex}</span>
-        <Button size="sm" className="ms-auto" onClick={() => onPick(hex)}>{action}</Button>
+        <span dir="ltr" className="font-mono text-[12px] text-muted">
+          {hex}
+        </span>
+        <Button size="sm" className="ms-auto" onClick={() => onPick(hex)}>
+          {action}
+        </Button>
       </div>
     </div>
   );

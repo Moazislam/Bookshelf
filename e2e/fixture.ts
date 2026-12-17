@@ -1,0 +1,239 @@
+// Vite-only test entry. Production builds load src/main.tsx directly.
+import { mockIPC, mockWindows, mockConvertFileSrc } from "@tauri-apps/api/mocks";
+import { emit } from "@tauri-apps/api/event";
+import { version } from "../package.json";
+mockWindows("main");
+mockConvertFileSrc("windows");
+const titles = [
+  "The Night Library",
+  "A Room by the Sea",
+  "A Field Guide to Clouds",
+  "The Glass Orchard",
+  "Travels in Upper Egypt",
+  "Tidal Patterns",
+  "Under the Cedar",
+  "Notes on Architecture",
+  "The Map Room",
+  "Letters from Alexandria",
+  "Small Hours",
+  "The Blue Garden",
+];
+const authors = ["Mira Adel", "Clara Woods", "Karim Omar", "Evelyn Hart", "Tariq Nour", "Jo Park"];
+const now = Date.now();
+const books = titles.map((title, i) => ({
+  title,
+  id: String(i),
+  path: title + ".txt",
+  fileName: title + ".txt",
+  author: authors[i % authors.length],
+  contentHash: "fixture" + i,
+  format: "txt",
+  fileSize: 1024000 + i * 12000,
+  status: i < 3 ? "reading" : "unread",
+  progress: i < 3 ? 0.62 - i * 0.22 : 0,
+  addedAt: now - (i + 1) * 86400000,
+  updatedAt: now,
+  openedAt: i < 3 ? now - i * 7200000 : null,
+  textIndexed: true,
+  metadataReady: true,
+  collectionIds: [],
+  tagIds: [],
+  highlightCount: i === 0 ? 1 : 0,
+  noteCount: 0,
+}));
+if (location.search.includes("finished")) books[1].status = "completed";
+const fresh = location.search.includes("fresh");
+if (location.search.includes("pdf")) books[0].format = "pdf";
+if (location.search.includes("large")) books[0].addedAt = now - 15 * 86400000;
+if (location.search.includes("range"))
+  Object.assign(books[0], { format: "pdf", fileName: "range.pdf", fileSize: 210 * 1024 * 1024, textIndexed: false });
+const quote = "At dusk the library grew a second door.";
+const text =
+  quote +
+  "\n\nMira was shelving the last atlas when she heard a brass bell. Beyond the new door a little ferry waited, its lantern mirrored in the black water. The ferryman held out his hand for her library card.\n\n‘How long may I borrow the boat?’ she asked.\n\n‘Until the end of this chapter.’";
+const settings = { "app.tourState": "skipped", "app.lastSeenVersion": version, "appearance.theme": "light", "app.checkUpdates": false };
+mockIPC(
+  async (command, args: any) => {
+    switch (command) {
+      case "get_settings":
+        return {
+          ...settings,
+          ...(location.search.includes("translate") ? { "translate.books": { "0": { from: "en", to: "de" } } } : {}),
+          ...(location.search.includes("large") ? { "appearance.textSize": "larger", "appearance.direction": "rtl" } : {}),
+          ...(fresh ? { "app.tourState": sessionStorage.getItem("tour") ?? "new", "app.lastSeenVersion": "0.6.0" } : {}),
+          "app.readerTourSeen": sessionStorage.getItem("readerTourSeen") === "true",
+          "reading.sideTrim": JSON.parse(sessionStorage.getItem("trim") ?? "{}"),
+          "library.queue": JSON.parse(sessionStorage.getItem("queue") ?? "[]"),
+          lastBackupAt: Number(sessionStorage.getItem("lastBackupAt")),
+        };
+      case "set_setting":
+        if (args.key === "app.tourState") sessionStorage.setItem("tour", args.value);
+        if (args.key === "app.readerTourSeen") sessionStorage.setItem("readerTourSeen", String(args.value));
+        if (args.key === "reading.sideTrim") sessionStorage.setItem("trim", JSON.stringify(args.value));
+        if (args.key === "library.queue") sessionStorage.setItem("queue", JSON.stringify(args.value));
+        if (args.key === "lastBackupAt") sessionStorage.setItem("lastBackupAt", String(args.value));
+        return;
+      case "plugin:app|version":
+        return version;
+      case "open_sample":
+        sessionStorage.setItem("sample", "yes");
+        return "0";
+      case "library_painted":
+        document.body.dataset.paintCount = String(Number(document.body.dataset.paintCount ?? 0) + 1);
+        document.body.dataset.booksAtPaint = String(document.querySelectorAll('main a[href^="#/read/"]').length);
+        return;
+      case "load_library":
+        if (location.search.includes("stall"))
+          await new Promise<void>((resolve) => window.addEventListener("resume-library", () => resolve(), { once: true }));
+        if (location.search.includes("fail-load")) throw new Error("Fixture library unavailable");
+        return { documents: fresh && !sessionStorage.getItem("sample") ? [] : books, tags: [], collections: [] };
+      case "list_documents":
+        return books;
+      case "list_tags":
+      case "list_collections":
+        return [];
+      case "language_status":
+        if (location.search.includes("translate")) return [{ id: "en-de", installed: true }];
+        return [];
+      case "ocr_status":
+        // The OCR journey runs with PaddleOCR "installed"; everywhere else OCR is unavailable.
+        return location.search.includes("range")
+          ? { supported: true, installedPacks: ["core"], packs: [] }
+          : { supported: false, installedPacks: [], packs: [] };
+      case "ocr_recognise_image":
+        return { text: "Lantern Library", lines: [] };
+      case "index_document_text":
+        sessionStorage.setItem("indexed", JSON.stringify(args.chunks));
+        books[0].textIndexed = args.done;
+        Object.assign(books[0], { textSource: args.ocr ? "ocr" : args.chunks.length ? "native" : "none" });
+        if (args.ocr) sessionStorage.setItem("ocrBatch", JSON.stringify(args));
+        return;
+      case "get_document":
+        return books[Number(args.id)];
+      case "create_highlight": {
+        const saved = JSON.parse(sessionStorage.getItem("highlights") ?? "[]");
+        const highlight = { ...args.input, id: String(saved.length), createdAt: Date.now() };
+        sessionStorage.setItem("highlights", JSON.stringify([...saved, highlight]));
+        return highlight;
+      }
+      case "list_highlights":
+        if (books[0].format === "pdf") return JSON.parse(sessionStorage.getItem("highlights") ?? "[]");
+        return [
+          {
+            id: "sample",
+            documentId: "0",
+            documentTitle: "The Night Library",
+            label: location.search.includes("large") ? "Page 123" : "Start",
+            locator: "c0",
+            text: location.search.includes("large") ? "\u0643\u062a\u0627\u0628 Library 2026" : quote,
+            color: "yellow",
+            anchor: { kind: "text", start: 0, end: quote.length, quote: { exact: quote, prefix: "", suffix: "" } },
+            createdAt: now,
+          },
+        ];
+      case "read_text_document":
+        return text;
+      case "list_notes":
+        if (!location.search.includes("large")) return [];
+        return [
+          {
+            id: "note-rtl",
+            title: "Bilingual note",
+            body: "English / \u0645\u0643\u062a\u0628\u0629",
+            documentId: "0",
+            documentTitle: "The Night Library",
+            tagIds: [],
+            createdAt: now - 120000,
+            updatedAt: now - 120000,
+          },
+        ];
+      case "list_bookmarks":
+      case "list_languages":
+        return [];
+      case "search":
+        return {
+          documents: books.filter(
+            (b) => b.title.toLowerCase().includes(args.query.toLowerCase()) && (!args.documentIds || args.documentIds.includes(b.id)),
+          ),
+          notes: [],
+          content: [],
+          highlights: [],
+        };
+      case "plugin:dialog|open": {
+        const folder = "C:/Documents/Reading group/Shared reference library/December selections/";
+        if (args.options?.directory) return args.options.multiple ? [folder + "Books"] : "C:/Private backups";
+        return args.options?.multiple ? [folder + "sample.txt"] : "backup.zip";
+      }
+      case "plugin:dialog|save":
+        return "backup.zip";
+      case "create_backup": {
+        const paths = JSON.parse(sessionStorage.getItem("backupPaths") ?? "[]");
+        sessionStorage.setItem("backupPaths", JSON.stringify([...paths, args.path]));
+        return 1024;
+      }
+      case "restore_backup":
+        return {
+          databaseHash: "preview",
+          current: 12,
+          books: 3,
+          highlights: 2,
+          notes: 1,
+          needsRelink: !args.preview && location.search.includes("relink") ? 1 : 0,
+          failedCovers: args.preview ? [] : ["cover.jpg"],
+        };
+      case "import_paths": {
+        const attempt = Number(sessionStorage.getItem("importCount")) + 1;
+        const jobId = "import-" + attempt;
+        sessionStorage.setItem("importCount", String(attempt));
+        sessionStorage.setItem("importRequest", JSON.stringify(args));
+        setTimeout(
+          () =>
+            void emit("import-complete", {
+              jobId,
+              imported: attempt === 1 ? ["0"] : [],
+              relinked: [],
+              duplicates: [],
+              warnings: [],
+              pdfPending: [],
+              errors: [{ fileName: "broken.pdf", message: attempt === 1 ? "Invalid PDF" : "Still invalid", path: "broken.pdf" }],
+            }),
+          50,
+        );
+        return { jobId, total: attempt === 1 ? 2 : 1 };
+      }
+      case "get_stats":
+        return {
+          totals: {
+            documents: 12,
+            reading: 3,
+            sessions: 53,
+            pagesRead: 523,
+            readingSeconds: 72000,
+            highlights: 18,
+            bookmarks: 6,
+            notes: 9,
+          },
+          activity: Array.from({ length: args.days }, (_, i) => ({
+            date: new Date(now - (args.days - 1 - i) * 86400000).toISOString().slice(0, 10),
+            seconds: 600 + ((i * 701) % 2400),
+            pages: 5 + (i % 10),
+            highlights: i % 3,
+            completed: 0,
+            sessions: 2,
+          })),
+          byStatus: [
+            { key: "reading", count: 3 },
+            { key: "unread", count: 9 },
+          ],
+          byFormat: [{ key: "txt", count: 12, seconds: 72000 }],
+          byCollection: [],
+          addedPerMonth: [],
+          streakDays: 7,
+        };
+      default:
+        return null;
+    }
+  },
+  { shouldMockEvents: true },
+);
+await import("../src/main");

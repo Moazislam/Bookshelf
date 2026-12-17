@@ -11,7 +11,7 @@ import { api, isMobile } from "./api";
 import { canSelfUpdateOnAndroid, checkForUpdates, installUpdate } from "./updates";
 
 vi.mock("@tauri-apps/api/app", async (importOriginal) => ({
-  ...await importOriginal<typeof import("@tauri-apps/api/app")>(),
+  ...(await importOriginal<typeof import("@tauri-apps/api/app")>()),
   getBundleType: vi.fn(),
   getVersion: vi.fn(async () => "0.3.1"),
 }));
@@ -52,7 +52,9 @@ function releaseResponse(version: string, assets?: unknown) {
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
-  const promise = new Promise<T>((complete) => { resolve = complete; });
+  const promise = new Promise<T>((complete) => {
+    resolve = complete;
+  });
   return { promise, resolve };
 }
 
@@ -91,7 +93,12 @@ describe("Update flow", () => {
     const olderWrite = deferred<void>();
     const downloadEndWrite = deferred<void>();
     const newestWrite = deferred<void>();
-    const installer = { version: release.version, download: vi.fn(() => download.promise), install: vi.fn(async () => {}), close: vi.fn(async () => {}) };
+    const installer = {
+      version: release.version,
+      download: vi.fn(() => download.promise),
+      install: vi.fn(async () => {}),
+      close: vi.fn(async () => {}),
+    };
     vi.mocked(getBundleType).mockResolvedValue(BundleType.Nsis);
     vi.mocked(check).mockResolvedValue(installer as unknown as NonNullable<Awaited<ReturnType<typeof check>>>);
     vi.mocked(api.saveReadingPosition)
@@ -161,11 +168,15 @@ describe("Update flow", () => {
     vi.mocked(api.androidAppInfo).mockResolvedValue({ debuggable: false, canInstall: true });
     await canSelfUpdateOnAndroid();
     const fileName = "BookShelf_v0.4.0_android.apk";
-    fetch.mockResolvedValueOnce(releaseResponse(release.version, [{
-      name: fileName,
-      browser_download_url: `https://github.com/Moazislam/Bookshelf/releases/download/v0.4.0/${fileName}`,
-      digest: `sha256:${"a".repeat(64)}`,
-    }]));
+    fetch.mockResolvedValueOnce(
+      releaseResponse(release.version, [
+        {
+          name: fileName,
+          browser_download_url: `https://github.com/Moazislam/Bookshelf/releases/download/v0.4.0/${fileName}`,
+          digest: `sha256:${"a".repeat(64)}`,
+        },
+      ]),
+    );
     const download = deferred<{ path: string }>();
     const saved = deferred<void>();
     vi.mocked(api.androidDownloadApk).mockReturnValueOnce(download.promise);

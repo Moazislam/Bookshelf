@@ -2,14 +2,17 @@
 //! guarantees around never deleting documents implicitly.
 
 use crate::commands::collections::{creates_cycle, delete_collection_inner};
+use crate::commands::documents::{
+    ImportOptions, ImportOutcome, PdfMeta, finalize_pdf_import_inner, get_doc, get_ocr_lines_inner, import_one, index_document_text_inner,
+    relink_document_inner, require_document_hash,
+};
 use crate::commands::documents::{OCR_PROGRESS_KEY, OcrBatch, get_indexed_pdf_text_inner};
-use crate::commands::documents::{ImportOptions, ImportOutcome, PdfMeta, finalize_pdf_import_inner, get_doc, get_ocr_lines_inner, import_one, index_document_text_inner, relink_document_inner, require_document_hash};
-use crate::models::{OcrLine, TextChunk};
 use crate::commands::search::search_inner;
 use crate::database::Db;
 use crate::document_processing::{Format, extract};
 use crate::error::now_ms;
 use crate::filesystem::external::sniff_format;
+use crate::models::{OcrLine, TextChunk};
 use rusqlite::params;
 use std::io::Write;
 
@@ -61,7 +64,8 @@ fn office_migration_preserves_document_references_and_search() {
          INSERT INTO reading_sessions (document_id, started_at, ended_at) VALUES ('d1',0,1);
          INSERT INTO document_cache VALUES ('d1','toc','[]');
          INSERT INTO doc_text VALUES ('d1','1','Page 1','Searchable text');",
-    ).unwrap();
+    )
+    .unwrap();
 
     crate::database::migrations::run(&mut conn).unwrap();
     let document = get_doc(&conn, "d1").unwrap();
@@ -83,14 +87,27 @@ fn office_migration_preserves_document_references_and_search() {
         assert_eq!(conn.query_row(query, [], |r| r.get::<_, i64>(0)).unwrap(), 1, "{query}");
     }
     for (kind, names) in [
-        ("index", &["idx_documents_added", "idx_documents_opened", "idx_documents_title", "idx_documents_author", "idx_documents_status", "idx_documents_path"][..]),
+        (
+            "index",
+            &[
+                "idx_documents_added",
+                "idx_documents_opened",
+                "idx_documents_title",
+                "idx_documents_author",
+                "idx_documents_status",
+                "idx_documents_path",
+            ][..],
+        ),
         ("trigger", &["documents_ai", "documents_au", "documents_ad"][..]),
     ] {
         for name in names {
-            let count: i64 = conn.query_row(
-                "SELECT count(*) FROM sqlite_master WHERE tbl_name='documents' AND type=?1 AND name=?2",
-                params![kind, name], |r| r.get(0),
-            ).unwrap();
+            let count: i64 = conn
+                .query_row(
+                    "SELECT count(*) FROM sqlite_master WHERE tbl_name='documents' AND type=?1 AND name=?2",
+                    params![kind, name],
+                    |r| r.get(0),
+                )
+                .unwrap();
             assert_eq!(count, 1, "{name}");
         }
     }
@@ -121,7 +138,8 @@ fn office_migration_rolls_back_and_restores_foreign_keys_on_violation() {
         "PRAGMA foreign_keys=OFF;
          INSERT INTO bookmarks (id, document_id, locator, label, created_at) VALUES ('b1','missing','1','p1',0);
          PRAGMA foreign_keys=ON;",
-    ).unwrap();
+    )
+    .unwrap();
     let err = crate::database::migrations::run(&mut conn).unwrap_err();
     assert!(err.to_string().contains("bookmarks to documents"));
     let version: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0)).unwrap();
@@ -145,13 +163,15 @@ fn ocr_lines_migration_preserves_documents_highlights_and_search() {
     conn.execute_batch(
         "UPDATE documents SET title='Original', text_indexed=1, text_source='ocr', page_count=17 WHERE id='d1';
          INSERT INTO doc_text VALUES ('d1','2','Page 2','Searchable text');",
-    ).unwrap();
+    )
+    .unwrap();
     let anchor = r#"{"kind":"pdf","page":2,"rects":[{"x":0.1,"y":0.2,"w":0.3,"h":0.04}]}"#;
     conn.execute(
         "INSERT INTO highlights (id, document_id, locator, anchor, text, created_at, updated_at)
          VALUES ('h1','d1','2',?1,'Searchable quote',0,0)",
         [anchor],
-    ).unwrap();
+    )
+    .unwrap();
 
     crate::database::migrations::run(&mut conn).unwrap();
     let version: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0)).unwrap();
@@ -161,10 +181,8 @@ fn ocr_lines_migration_preserves_documents_highlights_and_search() {
     assert_eq!(doc.page_count, Some(17));
     assert!(doc.text_indexed);
     assert_eq!(doc.text_source.as_deref(), Some("ocr"));
-    let saved_anchor: String = conn.query_row(
-        "SELECT anchor FROM highlights WHERE id='h1' AND document_id='d1' AND locator='2'",
-        [], |r| r.get(0),
-    ).unwrap();
+    let saved_anchor: String =
+        conn.query_row("SELECT anchor FROM highlights WHERE id='h1' AND document_id='d1' AND locator='2'", [], |r| r.get(0)).unwrap();
     assert_eq!(saved_anchor, anchor);
     for query in [
         "SELECT count(*) FROM doc_text WHERE document_id='d1' AND locator='2' AND doc_text MATCH 'searchable'",
@@ -187,7 +205,8 @@ fn large_library_keeps_metadata_search_bounded_and_multilingual() {
          INSERT INTO documents(id,path,hash,format,file_name,title,added_at,updated_at)
          SELECT i, i||'.txt', i, 'txt', i||'.txt',
                 CASE WHEN i=9999 THEN 'كتاب الرحلات' ELSE 'Field guide '||i END, i, i FROM n;",
-    ).unwrap();
+    )
+    .unwrap();
     let now = std::time::Instant::now();
     let mut stmt = conn.prepare(&format!("{DOC_SELECT} ORDER BY d.added_at DESC")).unwrap();
     let docs = stmt.query_map([], row_to_document).unwrap().collect::<Result<Vec<_>, _>>().unwrap();
@@ -195,6 +214,8 @@ fn large_library_keeps_metadata_search_bounded_and_multilingual() {
     eprintln!("10k library rows: {:?}", now.elapsed());
     let now = std::time::Instant::now();
     assert_eq!(search_inner(&conn, "guide", 20).unwrap().documents.len(), 20);
+    let scoped = crate::commands::search::search_filtered(&conn, "guide", 1, Some(vec!["400".into()])).unwrap();
+    assert_eq!(scoped.documents[0].id, "400");
     eprintln!("Common title search: {:?}", now.elapsed());
     let result = search_inner(&conn, "الرحلات", 20).unwrap();
     assert_eq!(result.documents.len(), 1);
@@ -314,9 +335,7 @@ fn forced_pdf_relink_clears_index_but_preserves_reading_state() {
     }
 
     let mut generated_cover = Vec::new();
-    image::codecs::jpeg::JpegEncoder::new(&mut generated_cover)
-        .encode(&[0, 0, 0], 1, 1, image::ExtendedColorType::Rgb8)
-        .unwrap();
+    image::codecs::jpeg::JpegEncoder::new(&mut generated_cover).encode(&[0, 0, 0], 1, 1, image::ExtendedColorType::Rgb8).unwrap();
     let meta = || PdfMeta { title: None, author: None, description: None, published: None, page_count: 3 };
     assert!(finalize_pdf_import_inner(&conn, dir.path(), &id, &matched_doc.content_hash, meta(), None).is_err());
     let processed = finalize_pdf_import_inner(&conn, dir.path(), &id, &doc.content_hash, meta(), Some(&generated_cover)).unwrap();
@@ -503,10 +522,7 @@ fn ocr_line(text: &str) -> OcrLine {
 }
 
 fn ocr_chunk(page: u32, text: &str) -> TextChunk {
-    TextChunk {
-        locator: page.to_string(), label: Some(format!("Page {page}")), text: text.into(),
-        lines: Some(vec![ocr_line(text)]),
-    }
+    TextChunk { locator: page.to_string(), label: Some(format!("Page {page}")), text: text.into(), lines: Some(vec![ocr_line(text)]) }
 }
 
 fn ocr_batch(page_total: u32, next: u32, found: u32) -> Option<OcrBatch> {
@@ -557,10 +573,7 @@ fn ocr_lines_clip_boxes_drop_invalid_lines_and_limit_page_size() {
     let db = Db::open_in_memory().unwrap();
     let mut conn = db.conn();
     seed_doc(&conn, "d1");
-    let clipped = OcrLine {
-        x: -0.125, y: 0.75, w: 0.875, h: 0.5, conf: 1.25,
-        text: format!("{}é", "a".repeat(1_023)),
-    };
+    let clipped = OcrLine { x: -0.125, y: 0.75, w: 0.875, h: 0.5, conf: 1.25, text: format!("{}é", "a".repeat(1_023)) };
     let mut lines = vec![ocr_line("  "), OcrLine { x: f32::NAN, ..ocr_line("invalid") }, clipped];
     lines.extend((0..2_001).map(|_| ocr_line("more text")));
     let chunk = TextChunk { lines: Some(lines), ..ocr_chunk(1, "Page body") };
@@ -595,7 +608,7 @@ fn corrupt_cover_is_reported_as_a_warning_not_swallowed() {
         z.start_file("META-INF/container.xml", opts).unwrap();
         z.write_all(br#"<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#).unwrap();
         z.start_file("OEBPS/content.opf", opts).unwrap();
-        z.write_all(br#"<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Broken Cover</dc:title></metadata><manifest><item id="c1" href="c1.xhtml" media-type="application/xhtml+xml"/><item id="img" href="cover.jpg" media-type="image/jpeg" properties="cover-image"/></manifest><spine><itemref idref="c1"/></spine></package>"#).unwrap();
+        z.write_all(br#"<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Broken &vendor; Cover</dc:title></metadata><manifest><item id="c1" href="c1.xhtml" media-type="application/xhtml+xml"/><item id="img" href="cover.jpg" media-type="image/jpeg" properties="cover-image"/></manifest><spine><itemref idref="c1"/></spine></package>"#).unwrap();
         z.start_file("OEBPS/c1.xhtml", opts).unwrap();
         z.write_all(b"<html><body><p>Some real chapter text to index.</p></body></html>").unwrap();
         z.start_file("OEBPS/cover.jpg", opts).unwrap();
@@ -606,7 +619,7 @@ fn corrupt_cover_is_reported_as_a_warning_not_swallowed() {
     let mut conn = db.conn();
     let ImportOutcome::Imported { id, warning, .. } = import_one(&mut conn, &covers, &epub, &no_copy()).unwrap() else { panic!() };
     let doc = get_doc(&conn, &id).unwrap();
-    assert_eq!(doc.title, "Broken Cover");
+    assert_eq!(doc.title, "Broken &vendor; Cover");
     assert!(!doc.has_cover, "no cover file should be stored for a corrupt image");
     let w = warning.expect("a corrupt cover must surface as a warning");
     assert!(w.contains("Cover image"), "unexpected warning: {w}");
@@ -634,11 +647,12 @@ const OFFICE_CORE: &[u8] = br#"
 fn docx_indexes_word_paragraphs_and_metadata() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("reader.DOCX");
-    let document = format!(r#"
+    let document = format!(
+        r#"
       <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
                   xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">
         <w:body>
-          <w:p><w:r><w:t>Prelude</w:t><w:tab/><w:t>tab</w:t><w:br/><w:t>break</w:t><w:cr/><w:t>return</w:t></w:r></w:p>
+          <w:p><w:r><w:t>Prelude</w:t><w:tab/><w:t>tab</w:t><w:br/><w:t>break</w:t><w:cr/><w:t>return &vendor;</w:t></w:r></w:p>
           <w:p/>
           <w:tbl><w:tr><w:tc><w:p><w:r><w:t>Inbox {}</w:t></w:r></w:p></w:tc></w:tr></w:tbl>
           <w:p><w:pPr><w:pStyle w:val="TITLE"/></w:pPr><w:r><w:t>Terms &amp; Limits</w:t></w:r></w:p>
@@ -648,16 +662,21 @@ fn docx_indexes_word_paragraphs_and_metadata() {
           </mc:AlternateContent></w:drawing></w:r></w:p>
           <w:p><w:pPr><w:pStyle w:val="heading 2"/></w:pPr><w:r><w:t>Next chapter</w:t></w:r></w:p>
         </w:body>
-      </w:document>"#, "a".repeat(2995));
+      </w:document>"#,
+        "a".repeat(2995)
+    );
     let mut png = std::io::Cursor::new(Vec::new());
     image::DynamicImage::new_rgb8(1, 1).write_to(&mut png, image::ImageFormat::Png).unwrap();
-    write_zip(&path, &[
-        ("[Content_Types].xml", OFFICE_CONTENT_TYPES),
-        ("docProps/core.xml", OFFICE_CORE),
-        ("docProps/thumbnail.jpeg", b"Corrupt image"),
-        ("docProps/thumbnail.png", png.get_ref()),
-        ("word/document.xml", document.as_bytes()),
-    ]);
+    write_zip(
+        &path,
+        &[
+            ("[Content_Types].xml", OFFICE_CONTENT_TYPES),
+            ("docProps/core.xml", OFFICE_CORE),
+            ("docProps/thumbnail.jpeg", b"Corrupt image"),
+            ("docProps/thumbnail.png", png.get_ref()),
+            ("word/document.xml", document.as_bytes()),
+        ],
+    );
     assert_eq!(Format::from_path(&path), Some(Format::Docx));
     assert_eq!(sniff_format(&path), Some("docx"));
     let extracted = extract(&path, Format::Docx).unwrap();
@@ -670,7 +689,7 @@ fn docx_indexes_word_paragraphs_and_metadata() {
     assert_eq!(extracted.page_count, Some(4));
     let chunks = extracted.chunks;
     assert_eq!(chunks[0].locator, "p0");
-    assert_eq!(chunks[0].text, "Prelude\ttab\nbreak\nreturn");
+    assert_eq!(chunks[0].text, "Prelude\ttab\nbreak\nreturn &vendor;");
     assert_eq!(chunks[1].locator, "p2");
     assert_eq!(chunks[1].label.as_deref(), Some("Section 2"));
     assert_eq!(chunks[2].locator, "p3");
@@ -681,7 +700,9 @@ fn docx_indexes_word_paragraphs_and_metadata() {
 
     let db = Db::open_in_memory().unwrap();
     let mut conn = db.conn();
-    let ImportOutcome::Imported { id, pdf_pending, warning } = import_one(&mut conn, dir.path(), &path, &no_copy()).unwrap() else { panic!() };
+    let ImportOutcome::Imported { id, pdf_pending, warning } = import_one(&mut conn, dir.path(), &path, &no_copy()).unwrap() else {
+        panic!()
+    };
     assert!(!pdf_pending);
     assert!(warning.is_none());
     let doc = get_doc(&conn, &id).unwrap();
@@ -710,13 +731,18 @@ fn pptx_indexes_relationship_order_and_speaker_notes() {
       <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
         <Relationship Id="rId3" Target="../notesSlides/notesSlide7.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesSlide"/>
       </Relationships>"#;
-    let slide = |text: &str| format!(r#"
+    let slide = |text: &str| {
+        format!(
+            r#"
       <p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"
              xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
         <p:cSld><p:spTree><p:sp><p:txBody>{text}</p:txBody></p:sp></p:spTree></p:cSld>
-      </p:sld>"#);
+      </p:sld>"#
+        )
+    };
     let slide_one = slide("<a:p><a:r><a:t>Second in the deck</a:t></a:r></a:p>");
-    let slide_two = slide("<a:p><a:r><a:t>First</a:t></a:r><a:r><a:t> in the deck</a:t></a:r></a:p><a:p><a:r><a:t>Another paragraph</a:t></a:r></a:p>");
+    let slide_two =
+        slide("<a:p><a:r><a:t>First</a:t></a:r><a:r><a:t> in the deck</a:t></a:r></a:p><a:p><a:r><a:t>Another paragraph</a:t></a:r></a:p>");
     let notes = br#"
       <p:notes xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"
                xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
@@ -727,17 +753,20 @@ fn pptx_indexes_relationship_order_and_speaker_notes() {
             <p:txBody><a:p><a:r><a:t>Remember &amp; explain the chart.</a:t></a:r></a:p></p:txBody></p:sp>
         </p:spTree></p:cSld>
       </p:notes>"#;
-    write_zip(&path, &[
-        ("[Content_Types].xml", OFFICE_CONTENT_TYPES),
-        ("docProps/core.xml", OFFICE_CORE),
-        ("docProps/thumbnail.wmf", b"Ignored metafile"),
-        ("ppt/presentation.xml", presentation),
-        ("ppt/_rels/presentation.xml.rels", relationships),
-        ("ppt/slides/slide1.xml", slide_one.as_bytes()),
-        ("ppt/slides/slide2.xml", slide_two.as_bytes()),
-        ("ppt/slides/_rels/slide2.xml.rels", slide_rels),
-        ("ppt/notesSlides/notesSlide7.xml", notes),
-    ]);
+    write_zip(
+        &path,
+        &[
+            ("[Content_Types].xml", OFFICE_CONTENT_TYPES),
+            ("docProps/core.xml", OFFICE_CORE),
+            ("docProps/thumbnail.wmf", b"Ignored metafile"),
+            ("ppt/presentation.xml", presentation),
+            ("ppt/_rels/presentation.xml.rels", relationships),
+            ("ppt/slides/slide1.xml", slide_one.as_bytes()),
+            ("ppt/slides/slide2.xml", slide_two.as_bytes()),
+            ("ppt/slides/_rels/slide2.xml.rels", slide_rels),
+            ("ppt/notesSlides/notesSlide7.xml", notes),
+        ],
+    );
     assert_eq!(Format::from_path(&path), Some(Format::Pptx));
     let extensionless = dir.path().join("picker-copy");
     std::fs::copy(&path, &extensionless).unwrap();
@@ -820,13 +849,9 @@ fn restore_keeps_only_cover_paths_owned_by_their_documents() {
          UPDATE documents SET cover_path = 'good.jpg' WHERE id = 'foreign';",
     )
     .unwrap();
-    assert_eq!(
-        crate::commands::settings::restored_cover_names(&conn).unwrap(),
-        ["good.jpg".to_string()].into(),
-    );
-    let cover = |id: &str| -> Option<String> {
-        conn.query_row("SELECT cover_path FROM documents WHERE id = ?1", [id], |r| r.get(0)).unwrap()
-    };
+    assert_eq!(crate::commands::settings::restored_cover_names(&conn).unwrap(), ["good.jpg".to_string()].into(),);
+    let cover =
+        |id: &str| -> Option<String> { conn.query_row("SELECT cover_path FROM documents WHERE id = ?1", [id], |r| r.get(0)).unwrap() };
     assert_eq!(cover("good").as_deref(), Some("good.jpg"));
     assert_eq!(cover("absolute"), None);
     assert_eq!(cover("parent"), None);
@@ -889,12 +914,13 @@ fn shorter_ocr_rerun_prunes_later_pages_and_clears_progress_only_on_completion()
     conn.execute("UPDATE documents SET page_count = 10 WHERE id = 'd1'", []).unwrap();
 
     // The replacement has six pages. Page 3 now reads as blank.
-    let batch: Vec<TextChunk> = (1..=5)
-        .map(|n| if n == 3 { TextChunk { lines: None, ..ocr_chunk(3, "") } } else { ocr_chunk(n, &new(n)) })
-        .collect();
+    let batch: Vec<TextChunk> =
+        (1..=5).map(|n| if n == 3 { TextChunk { lines: None, ..ocr_chunk(3, "") } } else { ocr_chunk(n, &new(n)) }).collect();
     index_document_text_inner(&mut conn, "d1", "d1", &batch, false, false, ocr_batch(6, 6, 4)).unwrap();
 
-    let hits = |conn: &rusqlite::Connection, q: &str| search_inner(conn, q, 10).unwrap().content.into_iter().map(|c| c.locator).collect::<Vec<_>>();
+    let hits = |conn: &rusqlite::Connection, q: &str| {
+        search_inner(conn, q, 10).unwrap().content.into_iter().map(|c| c.locator).collect::<Vec<_>>()
+    };
     for n in 6..=10 {
         assert_eq!(hits(&conn, &old(n)), vec![n.to_string()], "page {n} lost its text");
         assert_eq!(get_ocr_lines_inner(&conn, "d1", Some(n)).unwrap(), vec![ocr_line(&old(n))]);
@@ -910,15 +936,21 @@ fn shorter_ocr_rerun_prunes_later_pages_and_clears_progress_only_on_completion()
     assert_eq!(get_doc(&conn, "d1").unwrap().text_source.as_deref(), Some("ocr"));
 
     let checkpoint = |conn: &rusqlite::Connection| {
-        conn.query_row("SELECT value FROM document_cache WHERE document_id = 'd1' AND key = ?1", [OCR_PROGRESS_KEY], |r| r.get::<_, String>(0)).ok()
-            .map(|value| serde_json::from_str::<serde_json::Value>(&value).unwrap())
+        conn.query_row("SELECT value FROM document_cache WHERE document_id = 'd1' AND key = ?1", [OCR_PROGRESS_KEY], |r| {
+            r.get::<_, String>(0)
+        })
+        .ok()
+        .map(|value| serde_json::from_str::<serde_json::Value>(&value).unwrap())
     };
     let saved = serde_json::json!({ "contentHash": "d1", "next": 6, "found": 4, "langs": ["eng"], "pageTotal": 6 });
     assert_eq!(checkpoint(&conn), Some(saved.clone()));
 
     let final_page = [ocr_chunk(6, &new(6))];
-    conn.execute_batch("CREATE TRIGGER block_checkpoint_delete BEFORE DELETE ON document_cache
-        BEGIN SELECT RAISE(ABORT, 'test checkpoint failure'); END;").unwrap();
+    conn.execute_batch(
+        "CREATE TRIGGER block_checkpoint_delete BEFORE DELETE ON document_cache
+        BEGIN SELECT RAISE(ABORT, 'test checkpoint failure'); END;",
+    )
+    .unwrap();
     assert!(index_document_text_inner(&mut conn, "d1", "d1", &final_page, false, true, ocr_batch(6, 7, 5)).is_err());
     assert_eq!(checkpoint(&conn), Some(saved));
     assert_eq!(hits(&conn, &old(10)), vec!["10"]);
@@ -948,7 +980,8 @@ fn daily_stats_include_recorded_completions_and_highlight_creation_dates() {
          UPDATE documents SET status = 'completed', favorite = 1 WHERE id = 'd1';
          UPDATE documents SET status = 'reading' WHERE id = 'd1';
          UPDATE documents SET status = 'completed' WHERE id = 'd1';",
-    ).unwrap();
+    )
+    .unwrap();
     let completion_count: i64 = conn.query_row("SELECT count(*) FROM document_completions", [], |r| r.get(0)).unwrap();
     assert_eq!(completion_count, 2, "only transitions into completed are dated");
     assert_eq!(crate::commands::stats::totals(&conn).completed, 2, "the lifetime tile still counts legacy completions");
@@ -965,7 +998,8 @@ fn daily_stats_include_recorded_completions_and_highlight_creation_dates() {
                 ('recent', 'd1', '2', '{}', 'new highlight',
                  unixepoch(date('now', 'localtime', '-1 day') || ' 12:00', 'utc') * 1000,
                  unixepoch('now') * 1000);",
-    ).unwrap();
+    )
+    .unwrap();
     let days = crate::commands::stats::activity(&conn, 14).unwrap();
     assert_eq!(days.len(), 14);
     for (index, day) in days.iter().enumerate() {
@@ -978,18 +1012,44 @@ fn daily_stats_include_recorded_completions_and_highlight_creation_dates() {
 fn epub_section_heading_uses_the_saved_cfi_and_omits_unknown_headings() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("book.epub");
-    write_zip(&path, &[
-        ("META-INF/container.xml", br#"<container><rootfile full-path="OPS/content.opf"/></container>"#),
-        ("OPS/content.opf", br#"<package><manifest>
+    write_zip(
+        &path,
+        &[
+            ("META-INF/container.xml", br#"<container><rootfile full-path="OPS/content.opf"/></container>"#),
+            (
+                "OPS/content.opf",
+                br#"<package><manifest>
             <item id="first" href="first.xhtml" media-type="application/xhtml+xml"/>
             <item id="second" href="text/second.xhtml" media-type="application/xhtml+xml"/>
-        </manifest><spine><itemref idref="first"/><itemref idref="second"/></spine></package>"#),
-        ("OPS/first.xhtml", b"<html><body><p>Untitled text.</p></body></html>"),
-        ("OPS/text/second.xhtml", b"<html><body><h2>The second chapter</h2></body></html>"),
-    ]);
+        </manifest><spine><itemref idref="first"/><itemref idref="second"/></spine></package>"#,
+            ),
+            ("OPS/first.xhtml", b"<html><body><p>Untitled text.</p></body></html>"),
+            ("OPS/text/second.xhtml", b"<html><body><h2>The second chapter</h2></body></html>"),
+        ],
+    );
     let heading = |locator| crate::document_processing::epub::section_heading(&path, locator).unwrap();
     assert_eq!(heading("epubcfi(/6/4[second]!/4/2:0)").as_deref(), Some("The second chapter"));
     assert_eq!(heading("epubcfi(/6/2!/4/2:0)"), None);
     assert_eq!(heading("epubcfi(/6/8!/4/2:0)"), None);
     assert_eq!(heading("first.xhtml"), None);
+}
+
+#[test]
+#[ignore = "set BOOKSHELF_OCR_BATCH to the Playwright raster test's ocr-batch.json"]
+fn browser_ocr_batch_is_searchable_on_page_three() {
+    let path = std::env::var_os("BOOKSHELF_OCR_BATCH").expect("provide the raster test output");
+    let mut batch: serde_json::Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    let chunks: Vec<TextChunk> = serde_json::from_value(batch["chunks"].take()).unwrap();
+    let ocr: OcrBatch = serde_json::from_value(batch["ocr"].take()).unwrap();
+    assert_eq!(ocr.page_total, 3);
+    let db = Db::open_in_memory().unwrap();
+    let mut conn = db.conn();
+    conn.execute_batch("INSERT INTO documents(id,path,hash,format,file_name,title,added_at,updated_at) VALUES('scan','a.pdf','hash','pdf','a.pdf','Scan',1,1)").unwrap();
+    index_document_text_inner(&mut conn, "scan", "hash", &[], true, true, None).unwrap();
+    assert!(search_inner(&conn, "Lantern", 10).unwrap().content.is_empty());
+    index_document_text_inner(&mut conn, "scan", "hash", &chunks, false, true, Some(ocr)).unwrap();
+    let hits = search_inner(&conn, "Lantern", 10).unwrap().content;
+    assert_eq!(hits.len(), 1);
+    assert_eq!((&*hits[0].document_id, &*hits[0].locator), ("scan", "3"));
+    assert_eq!(get_doc(&conn, "scan").unwrap().text_source.as_deref(), Some("ocr"));
 }

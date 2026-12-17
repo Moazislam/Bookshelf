@@ -41,15 +41,26 @@ pub(crate) fn resolve(base_dir: &str, href: &str) -> String {
 
 pub(crate) fn attr(e: &BytesStart, key: &str) -> Option<String> {
     e.attributes().flatten().find_map(|a| {
-        (a.key.local_name().as_ref() == key).then(|| a.normalized_value(quick_xml::XmlVersion::Implicit1_0).ok().map(|v| v.into_owned())).flatten()
+        (a.key.local_name().as_ref() == key)
+            .then(|| a.normalized_value(quick_xml::XmlVersion::Implicit1_0).ok().map(|v| v.into_owned()))
+            .flatten()
     })
 }
 
 /// XML readers emit character and predefined entity references separately from text.
-pub(crate) fn append_reference(text: &mut String, name: &str) -> AppResult<()> {
+pub(crate) fn append_reference(text: &mut String, name: &str) {
     let reference = format!("&{name};");
-    let value = quick_xml::escape::unescape(&reference)
-        .map_err(|_| AppError::Invalid("Invalid XML character reference".into()))?;
-    text.push_str(&value);
-    Ok(())
+    match quick_xml::escape::unescape(&reference) {
+        Ok(value) => text.push_str(&value),
+        Err(_) => text.push_str(&reference),
+    }
+}
+
+#[test]
+fn preserves_unknown_and_decodes_known_references() {
+    let mut text = String::new();
+    for name in ["vendor", "amp", "#65"] {
+        append_reference(&mut text, name);
+    }
+    assert_eq!(text, "&vendor;&A");
 }

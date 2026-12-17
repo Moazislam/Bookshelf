@@ -66,6 +66,8 @@ interface TourStore {
   start: (kind: TourKind, format?: string) => Promise<void>;
   act: (action: TourAction) => void;
   dismissWelcome: () => void;
+  /** The welcome card's sample counts as taking the tour, so the reader tour plays inside the sample. */
+  sampleOpened: () => void;
 }
 
 let evaluated = false;
@@ -108,6 +110,10 @@ export const useTour = create<TourStore>((set, get) => ({
   dismissWelcome: () => {
     set({ welcome: false });
     useSettings.getState().set("app.tourState", "skipped");
+  },
+  sampleOpened: () => {
+    set({ welcome: false });
+    rearmReaderTour();
   },
 }));
 

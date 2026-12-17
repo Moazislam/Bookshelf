@@ -23,10 +23,20 @@ afterEach(() => {
 
 it("opens a themed section sheet, preserves the choice on cancel and selects a new section", async () => {
   const change = vi.fn();
-  await act(async () => root.render(
-    <Picker sectionNav title="Settings section" value="appearance" onChange={change}
-      options={[{ id: "appearance", label: "Appearance" }, { id: "reading", label: "Reading" }]} />,
-  ));
+  await act(async () =>
+    root.render(
+      <Picker
+        sectionNav
+        title="Settings section"
+        value="appearance"
+        onChange={change}
+        options={[
+          { id: "appearance", label: "Appearance" },
+          { id: "reading", label: "Reading" },
+        ]}
+      />,
+    ),
+  );
   expect(host.querySelector("select")).toBeNull();
   const trigger = host.querySelector("button")!;
   await act(async () => trigger.click());
@@ -42,12 +52,28 @@ it("opens a themed section sheet, preserves the choice on cancel and selects a n
 
 it("retains numeric PDF zoom values in the desktop menu", async () => {
   media.matches = false;
-  vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
   const change = vi.fn();
-  await act(async () => root.render(
-    <Picker title="Default zoom" value="fit-width" onChange={change}
-      options={[{ id: "fit-width", label: "Fit width" }, { id: 1.25, label: "125%" }]} />,
-  ));
+  await act(async () =>
+    root.render(
+      <Picker
+        title="Default zoom"
+        value="fit-width"
+        onChange={change}
+        options={[
+          { id: "fit-width", label: "Fit width" },
+          { id: 1.25, label: "125%" },
+        ]}
+      />,
+    ),
+  );
   const trigger = host.querySelector("button")!;
   await act(async () => trigger.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "Enter" })));
   const item = document.querySelector<HTMLDivElement>('[role="menuitemcheckbox"][aria-checked="false"]')!;
@@ -75,7 +101,8 @@ it("filters long lists and returns a document ID even with duplicate titles", as
 it("keeps multi-choice menus open and respects disabled controls", async () => {
   const change = vi.fn();
   const options = [{ id: "stats", label: "Statistics", checked: true }];
-  const render = (disabled: boolean) => root.render(<Picker title="Show sections" disabled={disabled} options={options} onChange={change} />);
+  const render = (disabled: boolean) =>
+    root.render(<Picker title="Show sections" disabled={disabled} options={options} onChange={change} />);
   await act(async () => render(true));
   const trigger = host.querySelector("button")!;
   await act(async () => trigger.click());

@@ -29,7 +29,9 @@ async function evaluateStartup(documentCount: number) {
   const lastSeen = settings.values["app.lastSeenVersion"];
   if (lastSeen === current) return;
   // The first-run welcome card has the screen to itself.
-  const notes = useTour.getState().welcome ? [] : notesToShow(lastSeen, current, documentCount);
+  const tour = useTour.getState();
+  if (tour.welcome || tour.run) return;
+  const notes = notesToShow(lastSeen, current, documentCount);
   settings.set("app.lastSeenVersion", current);
   if (notes.length) useWhatsNew.setState({ notes });
 }
@@ -52,11 +54,23 @@ export function WhatsNew({ pathname }: { pathname: string }) {
   const close = () => useWhatsNew.setState({ notes: null });
 
   return (
-    <Dialog open={!!latest} onOpenChange={(open) => { if (!open) close(); }}>
+    <Dialog
+      open={!!latest}
+      onOpenChange={(open) => {
+        if (!open) close();
+      }}
+    >
       {latest && (
         <DialogContent
           title={`What's new in BookShelf ${latest.version}`}
-          description={notes.length > 1 ? `Also includes ${notes.slice(1).map((n) => n.version).join(", ")}.` : undefined}
+          description={
+            notes.length > 1
+              ? `Also includes ${notes
+                  .slice(1)
+                  .map((n) => n.version)
+                  .join(", ")}.`
+              : undefined
+          }
         >
           <div className="space-y-6">
             {notes.map((release, i) => (
@@ -77,16 +91,26 @@ export function WhatsNew({ pathname }: { pathname: string }) {
             ))}
           </div>
           {latest.dedication && (
-            <p className="mt-6 flex flex-col items-center gap-2 border-t border-border px-4 pt-5 text-center font-serif text-[14px] italic leading-relaxed text-fg" dir="auto">
-              <Heart aria-hidden="true" className="size-4 shrink-0 fill-[#e11d48] text-[#e11d48]" />
+            <p
+              className="mt-6 flex flex-col items-center gap-2 border-t border-border px-4 pt-5 text-center font-serif text-[14px] leading-relaxed text-fg"
+              dir="auto"
+            >
+              <Heart aria-hidden="true" className="size-4 shrink-0 fill-danger text-danger" />
               <span className="text-balance whitespace-pre-line">{latest.dedication}</span>
             </p>
           )}
           <DialogFooter className="items-center">
-            <Button variant="ghost" size="sm" className="me-auto max-md:min-h-11" onClick={() => void openReleasePage(RELEASE_URL + latest.version)}>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="me-auto max-md:min-h-11"
+              onClick={() => void openReleasePage(RELEASE_URL + latest.version)}
+            >
               Full release notes
             </Button>
-            <Button variant="primary" className="max-md:min-h-11" onClick={close} autoFocus>Got it</Button>
+            <Button variant="primary" className="max-md:min-h-11" onClick={close} autoFocus>
+              Got it
+            </Button>
           </DialogFooter>
         </DialogContent>
       )}

@@ -64,10 +64,16 @@ pub fn fts_query(input: &str) -> Option<String> {
     (!tokens.is_empty()).then(|| tokens.join(" "))
 }
 
+#[cfg(test)]
 pub fn search_inner(conn: &Connection, query: &str, limit: i64) -> AppResult<SearchResults> {
+    search_filtered(conn, query, limit, None)
+}
+
+pub(crate) fn search_filtered(conn: &Connection, query: &str, limit: i64, ids: Option<Vec<String>>) -> AppResult<SearchResults> {
+    let scope = ids.map(|ids| serde_json::to_string(&ids)).transpose()?;
     let empty = SearchResults { documents: vec![], content: vec![], highlights: vec![], notes: vec![] };
     let Some(q) = fts_query(query) else { return Ok(empty) };
-    let like = format!("%{}%", query.trim().replace('%', "").replace('_', ""));
+    let like = format!("%{}%", query.trim().replace(['%', '_'], ""));
 
     // Documents: metadata FTS + tag / collection name matches.
     let documents = conn
@@ -76,9 +82,9 @@ pub fn search_inner(conn: &Connection, query: &str, limit: i64) -> AppResult<Sea
                 SELECT id FROM documents_fts WHERE documents_fts MATCH ?1
                 UNION SELECT dt.document_id FROM document_tags dt JOIN tags t ON t.id = dt.tag_id WHERE t.name LIKE ?2
                 UNION SELECT dc.document_id FROM document_collections dc JOIN collections c ON c.id = dc.collection_id WHERE c.name LIKE ?2
-            ) ORDER BY d.opened_at DESC NULLS LAST LIMIT ?3"
+            ) AND (?4 IS NULL OR d.id IN (SELECT value FROM json_each(?4))) ORDER BY d.opened_at DESC NULLS LAST LIMIT ?3"
         ))?
-        .query_map(params![q, like, limit], row_to_document)?
+        .query_map(params![q, like, limit, scope], row_to_document)?
         .collect::<Result<Vec<_>, _>>()?;
 
     let content = conn
@@ -86,9 +92,9 @@ pub fn search_inner(conn: &Connection, query: &str, limit: i64) -> AppResult<Sea
             "SELECT t.document_id, d.title, d.format, t.locator, t.label,
                 snippet(doc_text, 3, '{MARK_START}', '{MARK_END}', '…', 18)
              FROM doc_text t JOIN documents d ON d.id = t.document_id
-             WHERE doc_text MATCH ?1 ORDER BY rank LIMIT ?2"
+             WHERE doc_text MATCH ?1 AND (?3 IS NULL OR d.id IN (SELECT value FROM json_each(?3))) ORDER BY rank LIMIT ?2"
         ))?
-        .query_map(params![q, limit * 2], |r| {
+        .query_map(params![q, limit * 2, scope], |r| {
             Ok(ContentHit {
                 document_id: r.get(0)?,
                 document_title: r.get(1)?,
@@ -105,9 +111,9 @@ pub fn search_inner(conn: &Connection, query: &str, limit: i64) -> AppResult<Sea
             "SELECT h.id, h.document_id, d.title, h.locator, h.label, h.color,
                 snippet(highlights_fts, -1, '{MARK_START}', '{MARK_END}', '…', 24)
              FROM highlights_fts f JOIN highlights h ON h.id = f.id JOIN documents d ON d.id = h.document_id
-             WHERE highlights_fts MATCH ?1 ORDER BY rank LIMIT ?2"
+             WHERE highlights_fts MATCH ?1 AND (?3 IS NULL OR d.id IN (SELECT value FROM json_each(?3))) ORDER BY rank LIMIT ?2"
         ))?
-        .query_map(params![q, limit], |r| {
+        .query_map(params![q, limit, scope], |r| {
             Ok(HighlightHit {
                 id: r.get(0)?,
                 document_id: r.get(1)?,
@@ -124,9 +130,9 @@ pub fn search_inner(conn: &Connection, query: &str, limit: i64) -> AppResult<Sea
         .prepare(&format!(
             "SELECT n.id, n.title, d.title, snippet(notes_fts, -1, '{MARK_START}', '{MARK_END}', '…', 20)
              FROM notes_fts f JOIN notes n ON n.id = f.id LEFT JOIN documents d ON d.id = n.document_id
-             WHERE notes_fts MATCH ?1 ORDER BY rank LIMIT ?2"
+             WHERE notes_fts MATCH ?1 AND (?3 IS NULL OR d.id IN (SELECT value FROM json_each(?3))) ORDER BY rank LIMIT ?2"
         ))?
-        .query_map(params![q, limit], |r| {
+        .query_map(params![q, limit, scope], |r| {
             Ok(NoteHit { id: r.get(0)?, title: r.get(1)?, document_title: r.get(2)?, snippet: r.get(3)? })
         })?
         .collect::<Result<Vec<_>, _>>()?;
@@ -135,8 +141,8 @@ pub fn search_inner(conn: &Connection, query: &str, limit: i64) -> AppResult<Sea
 }
 
 #[tauri::command]
-pub fn search(state: State<AppState>, query: String, limit: Option<i64>) -> AppResult<SearchResults> {
-    search_inner(&state.db.conn(), &query, limit.unwrap_or(20).clamp(1, 200))
+pub fn search(state: State<AppState>, query: String, limit: Option<i64>, document_ids: Option<Vec<String>>) -> AppResult<SearchResults> {
+    search_filtered(&state.db.conn(), &query, limit.unwrap_or(20).clamp(1, 200), document_ids)
 }
 
 /// Search inside one document (used by the reader's find bar for EPUB/text).

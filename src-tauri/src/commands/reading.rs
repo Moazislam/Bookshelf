@@ -9,11 +9,9 @@ use tauri::State;
 pub fn get_reading_position(state: State<AppState>, document_id: String) -> AppResult<Option<ReadingPosition>> {
     let conn = state.db.conn();
     Ok(conn
-        .query_row(
-            "SELECT document_id, locator, progress, updated_at FROM reading_positions WHERE document_id = ?1",
-            [document_id],
-            |r| Ok(ReadingPosition { document_id: r.get(0)?, locator: r.get(1)?, progress: r.get(2)?, updated_at: r.get(3)? }),
-        )
+        .query_row("SELECT document_id, locator, progress, updated_at FROM reading_positions WHERE document_id = ?1", [document_id], |r| {
+            Ok(ReadingPosition { document_id: r.get(0)?, locator: r.get(1)?, progress: r.get(2)?, updated_at: r.get(3)? })
+        })
         .optional()?)
 }
 

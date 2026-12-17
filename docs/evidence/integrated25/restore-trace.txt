@@ -1,0 +1,20 @@
+Before correction. Time in ms, horizontal offset, column width, loading indicator.
+TRACE loading 11689,,,true
+TRACE set 12290,0,358,true
+TRACE loading 12510,0,358,false
+TRACE key ArrowRight 13923,0,358,false
+TRACE set 13927,358,358,false
+TRACE key ArrowRight 15048,358,358,false
+TRACE set 15050,716,358,false
+TRACE key ArrowRight 16145,716,358,false
+TRACE set 16145,1074,358,false
+TRACE loading 2765,,,true
+TRACE set 3203,0,358,true
+TRACE set 3254,0,358,true
+TRACE set 3421,1074,358,true
+TRACE loading 3532,1074,358,false
+TRACE set 3615,0,358,false
+TRACE set 3615,716,358,false
+TRACE set 3704,1074,358,false
+TRACE key ArrowLeft 3863,1074,358,false
+TRACE set 3864,716,358,false

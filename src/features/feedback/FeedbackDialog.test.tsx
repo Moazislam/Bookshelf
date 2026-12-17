@@ -38,7 +38,13 @@ beforeEach(() => {
   useFeedback.setState({ open: false, draft: EMPTY_FEEDBACK_DRAFT });
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
-  act(() => root.render(<TooltipProvider><FeedbackDialog /></TooltipProvider>));
+  act(() =>
+    root.render(
+      <TooltipProvider>
+        <FeedbackDialog />
+      </TooltipProvider>,
+    ),
+  );
 });
 
 afterEach(() => {

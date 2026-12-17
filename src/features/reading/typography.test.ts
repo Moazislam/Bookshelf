@@ -21,7 +21,13 @@ describe("reading width", () => {
     expect(READING_LINE_LENGTHS).toEqual({ narrow: 55, medium: 68, wide: 80 });
   });
 
-  it.each([[0, "wide"], [1, "wide"], [2, "medium"], [3, "narrow"], [4, "narrow"]])("migrates old margins %s to %s", (margins, expected) => {
+  it.each([
+    [0, "wide"],
+    [1, "wide"],
+    [2, "medium"],
+    [3, "narrow"],
+    [4, "narrow"],
+  ])("migrates old margins %s to %s", (margins, expected) => {
     expect(migrateReadingWidth(undefined, margins)).toBe(expected);
   });
 
@@ -43,7 +49,9 @@ describe("parseTypographyOverrides", () => {
   });
 
   it("ignores invalid fields and stale settings", () => {
-    expect(parseTypographyOverrides('{"lineHeight":null,"fontSize":"120","font":"sans","theme":"night","custom":true}')).toEqual({ font: "sans" });
+    expect(parseTypographyOverrides('{"lineHeight":null,"fontSize":"120","font":"sans","theme":"night","custom":true}')).toEqual({
+      font: "sans",
+    });
     expect(parseTypographyOverrides("broken JSON")).toEqual({});
     expect(parseTypographyOverrides(null)).toEqual({});
   });

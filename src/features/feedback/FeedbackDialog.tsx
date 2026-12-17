@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { toast } from "sonner";
-import { Button, Dialog, DialogContent, DialogFooter, SegmentedControl, Switch } from "@/components/ui";
+import { Button, Dialog, DialogContent, DialogFooter, Disclosure, SegmentedControl, Switch, Textarea } from "@/components/ui";
 import { Sheet, usePhoneLayout } from "@/components/ui/Sheet";
 import { BackPriority, useBackHandler } from "@/hooks/useBackHandler";
 import { errorMessage } from "@/services/api";
@@ -59,10 +59,14 @@ function FeedbackForm() {
   useEffect(() => {
     let cancelled = false;
     collectDiagnostics().then(
-      (d) => { if (!cancelled) setDiagnostics(d); },
+      (d) => {
+        if (!cancelled) setDiagnostics(d);
+      },
       () => {},
     );
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   // Focus the message with the cursor at the end (prefilled reports end with a prompt to finish).
@@ -80,7 +84,7 @@ function FeedbackForm() {
 
   // A quick click can come before the details have loaded; wait for them rather than dropping them.
   const build = async () => {
-    const details = include ? diagnostics ?? (await collectDiagnostics().catch(() => null)) : null;
+    const details = include ? (diagnostics ?? (await collectDiagnostics().catch(() => null))) : null;
     return buildMailto({ kind, message: message.trim(), diagnostics: details });
   };
   const blank = message.trim() === "";
@@ -117,7 +121,7 @@ function FeedbackForm() {
   return (
     <div className="flex flex-col gap-4 pt-1">
       <SegmentedControl value={kind} onChange={(value) => updateFeedbackDraft({ kind: value })} options={KINDS} className="self-start" />
-      <textarea
+      <Textarea
         ref={area}
         aria-label="Feedback message"
         dir="auto"
@@ -132,7 +136,7 @@ function FeedbackForm() {
           }
         }}
         placeholder={PLACEHOLDER[kind]}
-        className="w-full resize-y rounded-md border border-border bg-surface px-3 py-2 text-start text-[13px] text-fg shadow-sm placeholder:text-subtle focus:border-accent/70 focus:outline-none focus:ring-3 focus:ring-ring/40"
+        className="text-start"
       />
       {!phone && <p className="-mt-2 text-[11px] text-subtle">Ctrl+Enter to open email</p>}
       <div className="flex flex-col gap-2">
@@ -140,17 +144,20 @@ function FeedbackForm() {
           <Switch checked={include} onChange={(value) => updateFeedbackDraft({ include: value })} label="Include app details" />
           <span className="text-[13px] text-fg">Include app details</span>
         </div>
-        <details className="text-[12px] text-muted">
-          <summary className="cursor-pointer select-none">Show details</summary>
+        <Disclosure title="Show details" className="text-[12px] text-muted" headerClassName="w-auto justify-start text-[12px] font-normal text-muted">
           <pre className="mt-2 overflow-x-auto whitespace-pre-wrap rounded-md bg-bg-subtle p-2 text-start text-[12px] text-muted" dir="ltr">
             {diagnostics ? formatDiagnostics(diagnostics) : "Collecting details…"}
           </pre>
-        </details>
+        </Disclosure>
       </div>
       <p className="text-[12px] text-muted">Your email app opens with this message. Nothing is sent until you press Send there.</p>
       <DialogFooter className="mt-0 items-center">
-        <Button variant="secondary" className="max-md:min-h-11" disabled={blank} onClick={() => void copy()}>Copy</Button>
-        <Button variant="primary" className="max-md:min-h-11" disabled={blank} onClick={() => void openEmail()}>Open email</Button>
+        <Button variant="secondary" className="max-md:min-h-11" disabled={blank} onClick={() => void copy()}>
+          Copy
+        </Button>
+        <Button variant="primary" className="max-md:min-h-11" disabled={blank} onClick={() => void openEmail()}>
+          Open email
+        </Button>
       </DialogFooter>
     </div>
   );

@@ -53,15 +53,20 @@ export async function addToCollection(ids: string[], collectionId: string, name?
 export function removeFromCollection(ids: string[], collectionId: string) {
   const removal = useLibrary.getState().stageRemoval(ids, collectionId);
   if (!removal) return;
+  // Say which collection, so this doesn't read like the book left the library.
+  const name = useLibrary.getState().collections.find((c) => c.id === collectionId)?.name ?? "the collection";
   queueUndoRemoval({
-    message: removal.ids.length === 1 ? "Book removed" : `${removal.ids.length} books removed`,
+    message: removal.ids.length === 1 ? `Removed from ${name}` : `${removal.ids.length} books removed from ${name}`,
     failureMessage: "Could not remove from collection",
     keys: membershipKeys(removal.ids, collectionId),
     restore: () => removal.settle(false),
     commit: async () => {
       await api.removeDocumentsFromCollection(removal.ids, collectionId);
       removal.settle(true);
-      void useLibrary.getState().refreshCollections().catch((e) => console.warn("Could not refresh collections", e));
+      void useLibrary
+        .getState()
+        .refreshCollections()
+        .catch((e) => console.warn("Could not refresh collections", e));
     },
   });
 }
@@ -115,12 +120,17 @@ export async function removeDocumentsAndFiles(ids: string[]) {
   if (r.failed.length) {
     toast.error("Some files could not be moved to the Recycle Bin", { description: r.failed.slice(0, 3).join("\n") });
   }
-  toast.success(`Removed ${r.removed} document${r.removed === 1 ? "" : "s"} and moved ${r.trashed} file${r.trashed === 1 ? "" : "s"} to the Recycle Bin`);
+  toast.success(
+    `Removed ${r.removed} document${r.removed === 1 ? "" : "s"} and moved ${r.trashed} file${r.trashed === 1 ? "" : "s"} to the Recycle Bin`,
+  );
   return true;
 }
 
 export async function changeCover(doc: Document) {
-  const path = await open({ title: "Choose a cover image", filters: [{ name: "Images", extensions: ["jpg", "jpeg", "png", "webp", "gif", "bmp"] }] });
+  const path = await open({
+    title: "Choose a cover image",
+    filters: [{ name: "Images", extensions: ["jpg", "jpeg", "png", "webp", "gif", "bmp"] }],
+  });
   if (!path || Array.isArray(path)) return;
   const d = await guard(api.setCoverFromFile(doc.id, path), "Could not set cover");
   if (d) {
@@ -134,7 +144,13 @@ export async function revealDocument(doc: Document) {
 }
 
 export async function relinkDocument(doc: Document) {
-  const path = await open({ title: `Locate “${doc.fileName}”`, filters: [{ name: FORMAT_LABEL[doc.format], extensions: doc.format === "md" ? ["md", "markdown"] : [doc.format] }] });
+  const path = await guard(
+    open({
+      title: `Locate “${doc.fileName}”`,
+      filters: [{ name: FORMAT_LABEL[doc.format], extensions: doc.format === "md" ? ["md", "markdown"] : [doc.format] }],
+    }),
+    "Could not open the file picker",
+  );
   if (!path || Array.isArray(path)) return;
   let r = await guard(api.relinkDocument(doc.id, path, false), "Could not relink");
   if (!r) return;

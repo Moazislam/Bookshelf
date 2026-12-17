@@ -41,9 +41,7 @@ function scheduleDeletion(
 }
 
 function restoreInReadingOrder<T extends { id: string; sortKey: number; createdAt: number }>(items: T[], item: T) {
-  return items.some((x) => x.id === item.id)
-    ? items
-    : [...items, item].sort((a, b) => a.sortKey - b.sortKey || a.createdAt - b.createdAt);
+  return items.some((x) => x.id === item.id) ? items : [...items, item].sort((a, b) => a.sortKey - b.sortKey || a.createdAt - b.createdAt);
 }
 
 export function deleteReaderHighlight(highlight: Highlight) {

@@ -93,6 +93,5 @@ pub fn extract(path: &Path, format: Format) -> AppResult<Extracted> {
 }
 
 pub fn clean_meta(s: Option<String>) -> Option<String> {
-    s.map(|v| v.split_whitespace().collect::<Vec<_>>().join(" "))
-        .filter(|v| !v.is_empty())
+    s.map(|v| v.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|v| !v.is_empty())
 }

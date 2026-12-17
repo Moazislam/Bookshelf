@@ -46,11 +46,18 @@ describe("floating panel placement", () => {
   const size = { width: 212, height: 300 };
 
   it("opens above the anchor when there is room", () => {
-    expect(placeFloatingPanel({ top: 500, bottom: 540, left: 100, width: 200 }, size, viewport, none)).toEqual({ above: true, dx: 0, dy: 0 });
+    expect(placeFloatingPanel({ top: 500, bottom: 540, left: 100, width: 200 }, size, viewport, none)).toEqual({
+      above: true,
+      dx: 0,
+      dy: 0,
+    });
   });
 
   it("opens below when there is more room below", () => {
-    expect(placeFloatingPanel({ top: 100, bottom: 140, left: 100, width: 200 }, size, viewport, none)).toMatchObject({ above: false, dy: 0 });
+    expect(placeFloatingPanel({ top: 100, bottom: 140, left: 100, width: 200 }, size, viewport, none)).toMatchObject({
+      above: false,
+      dy: 0,
+    });
   });
 
   it("keeps a bottom-docked anchor's panel inside a short landscape window and its safe areas", () => {

@@ -53,9 +53,14 @@ function sweepTextMark(mark: HTMLElement, host: HTMLElement, box: DOMRect, keyfr
     const rect = parentFrameRect(fragment, doc);
     const overlay = document.createElement("span");
     Object.assign(overlay.style, {
-      position: "absolute", pointerEvents: "none", borderRadius: "2px",
-      left: `${rect.left - box.left}px`, top: `${rect.top - box.top}px`,
-      width: `${rect.width}px`, height: `${rect.height}px`, background,
+      position: "absolute",
+      pointerEvents: "none",
+      borderRadius: "2px",
+      left: `${rect.left - box.left}px`,
+      top: `${rect.top - box.top}px`,
+      width: `${rect.width}px`,
+      height: `${rect.height}px`,
+      background,
     });
     host.append(overlay);
     return { overlay, animation: overlay.animate(keyframes, timing) };
@@ -66,7 +71,10 @@ function sweepTextMark(mark: HTMLElement, host: HTMLElement, box: DOMRect, keyfr
     if (restored) return;
     restored = true;
     mark.style.backgroundColor = previous;
-    for (const { overlay, animation } of fragments) { overlay.remove(); animation.cancel(); }
+    for (const { overlay, animation } of fragments) {
+      overlay.remove();
+      animation.cancel();
+    }
   };
   void Promise.all(fragments.map(({ animation }) => animation.finished)).then(restore, restore);
   return restore;
@@ -95,16 +103,27 @@ export function HighlightMotion({ surface }: { surface: RefObject<HTMLElement | 
         const marks = [...host.querySelectorAll<HTMLElement>(selector), ...(contents?.querySelectorAll<HTMLElement>(selector) ?? [])];
         const visible = marks.filter((el) => {
           const rect = parentFrameRect(el.getBoundingClientRect(), el.ownerDocument);
-          return rect.width > 0 && rect.height > 0 && rect.right > box.left && rect.left < box.right && rect.bottom > box.top && rect.top < box.bottom;
+          return (
+            rect.width > 0 &&
+            rect.height > 0 &&
+            rect.right > box.left &&
+            rect.left < box.right &&
+            rect.bottom > box.top &&
+            rect.top < box.bottom
+          );
         });
         if (!visible.length) return;
         stopWatching();
         const style = getComputedStyle(host);
-        const timing = { duration: parseFloat(style.getPropertyValue("--motion-normal")) * (motion === "pulse" ? 2 : 1), easing: style.getPropertyValue("--motion-ease").trim() };
+        const timing = {
+          duration: parseFloat(style.getPropertyValue("--motion-normal")) * (motion === "pulse" ? 2 : 1),
+          easing: style.getPropertyValue("--motion-ease").trim(),
+        };
         const rtl = motion === "sweep" && highlightDirection(highlight.text) === "rtl";
-        const keyframes = motion === "pulse"
-          ? [{ opacity: 1 }, { opacity: 0.4 }, { opacity: 1 }]
-          : [{ clipPath: rtl ? "inset(0 0 0 100%)" : "inset(0 100% 0 0)" }, { clipPath: "inset(0)" }];
+        const keyframes =
+          motion === "pulse"
+            ? [{ opacity: 1 }, { opacity: 0.4 }, { opacity: 1 }]
+            : [{ clipPath: rtl ? "inset(0 0 0 100%)" : "inset(0 100% 0 0)" }, { clipPath: "inset(0)" }];
         for (const el of visible) {
           // Inline marks contain the glyphs themselves. Sweep a temporary paint layer so the text stays readable.
           if (motion === "sweep" && el.matches("mark")) textCleanups.push(sweepTextMark(el, host, box, keyframes, timing));
@@ -115,7 +134,10 @@ export function HighlightMotion({ surface }: { surface: RefObject<HTMLElement | 
         }
         if (textCleanups.length) host.addEventListener("scroll", endTextSweep, { capture: true, once: true });
       };
-      const schedule = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(check); };
+      const schedule = () => {
+        cancelAnimationFrame(frame);
+        frame = requestAnimationFrame(check);
+      };
       const observer = new MutationObserver(schedule);
       const timeout = window.setTimeout(() => stopWatching(), 1500);
       const stopWatching = () => {
@@ -136,7 +158,10 @@ export function HighlightMotion({ surface }: { surface: RefObject<HTMLElement | 
       schedule();
     };
     window.addEventListener(highlightMotionEvent, onMotion);
-    return () => { window.removeEventListener(highlightMotionEvent, onMotion); stop(); };
+    return () => {
+      window.removeEventListener(highlightMotionEvent, onMotion);
+      stop();
+    };
   }, [surface, reduced]);
   return null;
 }
@@ -159,7 +184,12 @@ function useFloating(rect: { x: number; y: number; w: number; h: number } | unde
 const DOT = "size-11 shrink-0 rounded-full border-2 border-surface shadow-sm transition-shadow max-md:active:brightness-90 md:size-6";
 const RECENT_CUSTOM = 3;
 
-function ColorDots({ value, inline, action, onPick }: {
+function ColorDots({
+  value,
+  inline,
+  action,
+  onPick,
+}: {
   value?: HighlightColor;
   inline?: boolean;
   action?: string;
@@ -194,10 +224,15 @@ function ColorDots({ value, inline, action, onPick }: {
           aria-label="More colours"
           aria-expanded={wheel}
           className={cn(DOT, wheel && "ring-2 ring-fg/50")}
-          style={{ background: "radial-gradient(closest-side, #fff 15%, transparent), conic-gradient(from 90deg, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00)" }}
+          style={{
+            background:
+              "radial-gradient(closest-side, #fff 15%, transparent), conic-gradient(from 90deg, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00)",
+          }}
         />
       </Tooltip>
-      {wheel && <ColorWheel initial={customs[0] ?? "#f28c28"} inline={inline} action={action} onPick={pickCustom} onClose={() => setWheel(false)} />}
+      {wheel && (
+        <ColorWheel initial={customs[0] ?? "#f28c28"} inline={inline} action={action} onPick={pickCustom} onClose={() => setWheel(false)} />
+      )}
     </div>
   );
 }
@@ -210,6 +245,8 @@ export function SelectionPopover({ onReadAloud }: { onReadAloud?: (selection: Pe
   const lastColor = useReader((s) => s.lastColor);
   const phone = usePhoneLayout();
   const { ref, style } = useFloating(selection?.rect);
+  // A quick double tap on a colour must not save the same selection twice.
+  const creating = useRef(false);
   const dismiss = () => {
     engine?.clearSelection?.();
     window.getSelection()?.removeAllRanges();
@@ -224,6 +261,8 @@ export function SelectionPopover({ onReadAloud }: { onReadAloud?: (selection: Pe
   const releaseForLookup = phone || isAndroidApp();
 
   const create = async (color: HighlightColor, withComment = false) => {
+    if (creating.current) return;
+    creating.current = true;
     try {
       const h = await api.createHighlight({
         documentId: doc.id,
@@ -241,6 +280,8 @@ export function SelectionPopover({ onReadAloud }: { onReadAloud?: (selection: Pe
       void androidHaptic();
     } catch (e) {
       toast.error("Could not save highlight", { description: errorMessage(e), action: reportAction("Could not save highlight", e) });
+    } finally {
+      creating.current = false;
     }
   };
 
@@ -249,13 +290,15 @@ export function SelectionPopover({ onReadAloud }: { onReadAloud?: (selection: Pe
     <div
       ref={ref}
       data-reader-annotation=""
-      style={phone
-        ? selection.rect.y + selection.rect.h + 280 < window.innerHeight
-          ? { top: selection.rect.y + selection.rect.h + 48, bottom: "auto" }
-          : selection.rect.y > window.innerHeight / 2
-            ? { top: "calc(env(safe-area-inset-top, 0px) + 3.5rem)", bottom: "auto" }
-            : undefined
-        : style}
+      style={
+        phone
+          ? selection.rect.y + selection.rect.h + 280 < window.innerHeight
+            ? { top: selection.rect.y + selection.rect.h + 48, bottom: "auto" }
+            : selection.rect.y > window.innerHeight / 2
+              ? { top: "calc(env(safe-area-inset-top, 0px) + 3.5rem)", bottom: "auto" }
+              : undefined
+          : style
+      }
       className="fixed z-50 flex items-center gap-1 rounded-xl border border-border bg-surface p-1.5 shadow-lg max-md:inset-x-2 max-md:bottom-[calc(max(env(safe-area-inset-bottom,0px),var(--reader-footer-h,0px))+0.5rem)] max-md:mx-auto max-md:w-[min(24rem,calc(100%-1rem))] max-md:max-h-[65dvh] max-md:overflow-y-auto max-md:flex-wrap max-md:justify-center max-md:motion-safe:animate-scale-in md:animate-scale-in"
       onMouseDown={(e) => e.preventDefault()}
     >
@@ -273,10 +316,16 @@ export function SelectionPopover({ onReadAloud }: { onReadAloud?: (selection: Pe
       </Tooltip>
       {word && (
         <Tooltip content="Define" side="top">
-          <Button variant="ghost" size="icon-sm" onClick={() => {
-            if (releaseForLookup) dismiss();
-            useDefine.getState().open({ word, rect: selection.rect });
-          }} data-define-trigger="" aria-label="Define">
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            onClick={() => {
+              if (releaseForLookup) dismiss();
+              useDefine.getState().open({ word, rect: selection.rect });
+            }}
+            data-define-trigger=""
+            aria-label="Define"
+          >
             <BookOpenText />
           </Button>
         </Tooltip>
@@ -352,14 +401,20 @@ export function HighlightPopover({ onAddNote }: { onAddNote: (highlightId: strin
       toast.error("Could not update highlight", { description: errorMessage(e) });
     }
   };
+  // "Saved automatically": every way of closing keeps a typed comment.
   const dismiss = () => {
-    if (phone && comment !== (h?.comment ?? "")) void update(undefined, comment);
+    if (comment !== (h?.comment ?? "")) void update(undefined, comment);
     set({ activeHighlight: null });
   };
   useBackHandler(Boolean(active && h), dismiss, BackPriority.selection);
   // Phones keep the Sheet mounted while it closes: it shows its cached contents during the
   // exit (including a swipe-down release), so the same root element is returned below.
-  if (!active || !h) return phone ? <Sheet open={false} title="Highlight" onOpenChange={() => {}}>{null}</Sheet> : null;
+  if (!active || !h)
+    return phone ? (
+      <Sheet open={false} title="Highlight" onOpenChange={() => {}}>
+        {null}
+      </Sheet>
+    ) : null;
 
   const controls = (
     <>
@@ -368,10 +423,20 @@ export function HighlightPopover({ onAddNote }: { onAddNote: (highlightId: strin
         <ColorDots value={h.color} inline={phone} action="Apply" onPick={(c) => update(c)} />
         <div className="flex">
           <Tooltip content="Add a note" side="top">
-            <Button variant="ghost" size="icon-sm" onClick={() => onAddNote(h.id)} aria-label="Add a note"><StickyNote /></Button>
+            <Button variant="ghost" size="icon-sm" onClick={() => onAddNote(h.id)} aria-label="Add a note">
+              <StickyNote />
+            </Button>
           </Tooltip>
           <Tooltip content="Delete highlight" side="top">
-            <Button variant="ghost" size="icon-sm" onClick={() => deleteReaderHighlight(h)} aria-label="Delete highlight" className="hover:text-danger"><Trash /></Button>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              onClick={() => deleteReaderHighlight(h)}
+              aria-label="Delete highlight"
+              className="hover:text-danger"
+            >
+              <Trash />
+            </Button>
           </Tooltip>
         </div>
       </div>
@@ -385,18 +450,34 @@ export function HighlightPopover({ onAddNote }: { onAddNote: (highlightId: strin
             void update(undefined, comment);
             set({ activeHighlight: null });
           }
-          if (e.key === "Escape") set({ activeHighlight: null });
+          if (e.key === "Escape") dismiss();
         }}
         placeholder="Add a comment…"
         className="mt-2.5 min-h-16 text-[13px]"
         autoFocus={!phone && !h.comment}
       />
-      <p className="mt-1.5 text-[11px] text-subtle">Saved automatically<span className="hidden md:inline"> · <bdi dir="ltr">Ctrl+Enter</bdi> to close</span></p>
+      <p className="mt-1.5 text-[11px] text-subtle">
+        Saved automatically
+        <span className="hidden md:inline">
+          {" "}
+          · <bdi dir="ltr">Ctrl+Enter</bdi> to close
+        </span>
+      </p>
     </>
   );
-  if (phone) return <Sheet open title="Highlight" onOpenChange={(open) => !open && dismiss()}>{controls}</Sheet>;
+  if (phone)
+    return (
+      <Sheet open title="Highlight" onOpenChange={(open) => !open && dismiss()}>
+        {controls}
+      </Sheet>
+    );
   return (
-    <div ref={ref} data-reader-annotation="" style={style} className="fixed z-50 w-72 rounded-xl border border-border bg-surface p-3 shadow-lg animate-scale-in">
+    <div
+      ref={ref}
+      data-reader-annotation=""
+      style={style}
+      className="fixed z-50 w-72 rounded-xl border border-border bg-surface p-3 shadow-lg animate-scale-in"
+    >
       {controls}
     </div>
   );

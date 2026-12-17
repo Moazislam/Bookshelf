@@ -29,15 +29,17 @@ const pending = new Set<{ ids: Set<string>; collectionId?: string }>();
 
 function visibleDocuments() {
   // Apply pending removals to fresh data too, so a background refresh cannot undo the preview.
-  const documents = pending.size ? savedDocuments.flatMap((doc) => {
-    let collectionIds = doc.collectionIds;
-    for (const removal of pending) {
-      if (!removal.ids.has(doc.id)) continue;
-      if (!removal.collectionId) return [];
-      collectionIds = collectionIds.filter((id) => id !== removal.collectionId);
-    }
-    return [collectionIds === doc.collectionIds ? doc : { ...doc, collectionIds }];
-  }) : savedDocuments;
+  const documents = pending.size
+    ? savedDocuments.flatMap((doc) => {
+        let collectionIds = doc.collectionIds;
+        for (const removal of pending) {
+          if (!removal.ids.has(doc.id)) continue;
+          if (!removal.collectionId) return [];
+          collectionIds = collectionIds.filter((id) => id !== removal.collectionId);
+        }
+        return [collectionIds === doc.collectionIds ? doc : { ...doc, collectionIds }];
+      })
+    : savedDocuments;
   return { documents, byId: index(documents) };
 }
 
@@ -95,7 +97,9 @@ export const useLibrary = create<LibraryState>((set, get) => ({
         if (!pending.delete(removal)) return;
         if (committed) {
           savedDocuments = collectionId
-            ? savedDocuments.map((d) => matches.has(d.id) ? { ...d, collectionIds: d.collectionIds.filter((id) => id !== collectionId) } : d)
+            ? savedDocuments.map((d) =>
+                matches.has(d.id) ? { ...d, collectionIds: d.collectionIds.filter((id) => id !== collectionId) } : d,
+              )
             : savedDocuments.filter((d) => !matches.has(d.id));
           removalRevision++;
         }

@@ -8,5 +8,5 @@ export const UI_TEXT_SIZE_SCALE = {
 export type UiTextSize = keyof typeof UI_TEXT_SIZE_SCALE;
 
 export function normalizeUiTextSize(value: unknown): UiTextSize {
-  return typeof value === "string" && Object.hasOwn(UI_TEXT_SIZE_SCALE, value) ? value as UiTextSize : "default";
+  return typeof value === "string" && Object.hasOwn(UI_TEXT_SIZE_SCALE, value) ? (value as UiTextSize) : "default";
 }

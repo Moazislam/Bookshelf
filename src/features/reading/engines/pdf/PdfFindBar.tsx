@@ -38,13 +38,25 @@ export function PdfFindBar({ find }: { find: ReturnType<typeof usePdfFind> }) {
           />
         </div>
         <div className="col-span-2 row-start-2 flex flex-wrap items-center @md:col-span-1 @md:col-start-2 @md:row-start-1">
-          <IconButton label="Previous match" shortcut="Shift+Enter" onClick={() => step(-1)} disabled={!total}><ChevronUp /></IconButton>
-          <IconButton label="Next match" shortcut="Enter / F3" onClick={() => step(1)} disabled={!total}><ChevronDown /></IconButton>
-          <IconButton label="Match case" active={request.matchCase} onClick={() => updateRequest({ matchCase: !request.matchCase })}>Aa</IconButton>
-          <IconButton label="Match whole word" active={request.wholeWord} onClick={() => updateRequest({ wholeWord: !request.wholeWord })}><WholeWord /></IconButton>
-          <span role="status" className="ms-2 whitespace-nowrap text-[12px] tabular-nums text-muted">{count}</span>
+          <IconButton label="Previous match" shortcut="Shift+Enter" onClick={() => step(-1)} disabled={!total}>
+            <ChevronUp />
+          </IconButton>
+          <IconButton label="Next match" shortcut="Enter / F3" onClick={() => step(1)} disabled={!total}>
+            <ChevronDown />
+          </IconButton>
+          <IconButton label="Match case" active={request.matchCase} onClick={() => updateRequest({ matchCase: !request.matchCase })}>
+            Aa
+          </IconButton>
+          <IconButton label="Match whole word" active={request.wholeWord} onClick={() => updateRequest({ wholeWord: !request.wholeWord })}>
+            <WholeWord />
+          </IconButton>
+          <span role="status" className="ms-2 whitespace-nowrap text-[12px] tabular-nums text-muted">
+            {count}
+          </span>
         </div>
-        <IconButton label="Close find" shortcut="Esc" className="col-start-2 row-start-1 @md:col-start-4" onClick={close}><X /></IconButton>
+        <IconButton label="Close find" shortcut="Esc" className="col-start-2 row-start-1 @md:col-start-4" onClick={close}>
+          <X />
+        </IconButton>
       </div>
     </div>
   );

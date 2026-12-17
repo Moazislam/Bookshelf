@@ -76,7 +76,9 @@ function windowsSpeech(synthesis: SpeechSynthesis): SpeechBackend {
             finishDiscovery = undefined;
             resolve();
           };
-          const checkVoices = () => { if (localVoices().length) finish(); };
+          const checkVoices = () => {
+            if (localVoices().length) finish();
+          };
           const timeout = window.setTimeout(finish, 1500);
           finishDiscovery = finish;
           synthesis.addEventListener("voiceschanged", checkVoices);
@@ -103,11 +105,12 @@ function windowsSpeech(synthesis: SpeechSynthesis): SpeechBackend {
       const voices = localVoices();
       const language = request.lang?.toLowerCase();
       const baseLanguage = language?.split("-")[0];
-      const voice = voices.find((item) => item.voiceURI === request.voiceId)
-        ?? voices.find((item) => item.lang.toLowerCase() === language)
-        ?? voices.find((item) => item.lang.toLowerCase().split("-")[0] === baseLanguage)
-        ?? voices.find((item) => item.default)
-        ?? voices[0];
+      const voice =
+        voices.find((item) => item.voiceURI === request.voiceId) ??
+        voices.find((item) => item.lang.toLowerCase() === language) ??
+        voices.find((item) => item.lang.toLowerCase().split("-")[0] === baseLanguage) ??
+        voices.find((item) => item.default) ??
+        voices[0];
       if (!voice) throw new Error("Install a Windows speech voice to use read aloud");
       stop();
       const utterance = new window.SpeechSynthesisUtterance(request.text);
@@ -130,7 +133,9 @@ function windowsSpeech(synthesis: SpeechSynthesis): SpeechBackend {
         throw error;
       }
     },
-    async stop() { stop(); },
+    async stop() {
+      stop();
+    },
     pause() {
       if (!active || paused) return;
       paused = true;
@@ -208,8 +213,12 @@ function androidSpeech(): SpeechBackend {
 
 export function createSpeechBackend(): SpeechBackend {
   if (isAndroidApp()) return androidSpeech();
-  if (typeof window !== "undefined" && /Windows/i.test(window.navigator.userAgent)
-    && window.speechSynthesis && typeof window.SpeechSynthesisUtterance === "function") {
+  if (
+    typeof window !== "undefined" &&
+    /Windows/i.test(window.navigator.userAgent) &&
+    window.speechSynthesis &&
+    typeof window.SpeechSynthesisUtterance === "function"
+  ) {
     return windowsSpeech(window.speechSynthesis);
   }
   return {
@@ -218,7 +227,9 @@ export function createSpeechBackend(): SpeechBackend {
     getVoices: async () => [],
     subscribeVoices: () => noOp,
     subscribe: () => noOp,
-    speak: async () => { throw new Error("Read aloud is unavailable on this device"); },
+    speak: async () => {
+      throw new Error("Read aloud is unavailable on this device");
+    },
     stop: async () => {},
     pause: noOp,
     resume: noOp,

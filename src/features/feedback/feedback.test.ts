@@ -5,17 +5,15 @@ import { getCurrentVersion } from "@/services/updates";
 import { useLibrary } from "@/stores/library";
 import { useSettings } from "@/stores/settings";
 import type { Document } from "@/types";
-import {
-  FEEDBACK_EMAIL, buildMailto, collectDiagnostics, formatDiagnostics, platformFromUserAgent, type Diagnostics,
-} from "./feedback";
+import { FEEDBACK_EMAIL, buildMailto, collectDiagnostics, formatDiagnostics, platformFromUserAgent, type Diagnostics } from "./feedback";
 
 vi.mock("@/services/updates", () => ({ getCurrentVersion: vi.fn() }));
 vi.mock("@tauri-apps/api/app", async (importOriginal) => ({
-  ...await importOriginal<typeof import("@tauri-apps/api/app")>(),
+  ...(await importOriginal<typeof import("@tauri-apps/api/app")>()),
   getBundleType: vi.fn(),
 }));
 vi.mock("@tauri-apps/api/core", async (importOriginal) => ({
-  ...await importOriginal<typeof import("@tauri-apps/api/core")>(),
+  ...(await importOriginal<typeof import("@tauri-apps/api/core")>()),
   isTauri: vi.fn(),
 }));
 
@@ -43,8 +41,8 @@ describe("buildMailto", () => {
     expect(result.subject).toBe("BookShelf 0.5.0 – Idea");
     expect(result.url).toBe(
       `mailto:${FEEDBACK_EMAIL}?subject=BookShelf%200.5.0%20%E2%80%93%20Idea&body=` +
-      `A%20%26%20B%3F%20%231%20%2B%20bonus%0D%0A${encodeURIComponent("مرحبا")}%0D%0A${encodeURIComponent("中文")}` +
-      `%0D%0A%0D%0A--%0D%0A${encodeURIComponent(details.replaceAll("\n", "\r\n"))}`,
+        `A%20%26%20B%3F%20%231%20%2B%20bonus%0D%0A${encodeURIComponent("مرحبا")}%0D%0A${encodeURIComponent("中文")}` +
+        `%0D%0A%0D%0A--%0D%0A${encodeURIComponent(details.replaceAll("\n", "\r\n"))}`,
     );
     expect(decodeBody(result.url)).toBe(`A & B? #1 + bonus\r\nمرحبا\r\n中文\r\n\r\n--\r\n${details.replaceAll("\n", "\r\n")}`);
     expect(result.body).toBe(`${message}\n\n--\n${details}`);

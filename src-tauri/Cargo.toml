@@ -15,6 +15,9 @@ tauri-build = { version = "2", features = [] }
 [features]
 default = ["native-ocr"]
 native-ocr = ["dep:oar-ocr", "dep:ort", "dep:unicode-bidi"]
+# Release builds: compile the core PaddleOCR pack (English and Chinese, ~21 MB) into the app so OCR
+# works offline from the first launch. Run `pnpm ocr-models` first to fetch and verify the files.
+bundled-ocr-models = ["native-ocr"]
 
 [dependencies]
 tauri = { version = "2", features = [] }

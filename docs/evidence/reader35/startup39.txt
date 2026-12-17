@@ -1,0 +1,84 @@
+17 December 2026. BookShelf_API37 emulator-5620, disposable x86_64, 780x1688 at 320 dpi.
+Airplane mode, no active default network. Android System UI stalled before install. Selected Wait.
+Pre-install version 0.3.1 and PRAGMA user_version 4. Integrity ok.
+Documents | highlights | notes | bookmarks | reading positions
+5|4|0|0|4
+afe771e5478097f72b0dd103d6ac278b03c363df64ee555516e5dc620c68e0ff
+
+APK SHA-256 and installation log, then node scripts/check-emulator-startup.mjs emulator-5620 --cold
+6d337228a7d9e0b84b3be41322f85978cfc9b186f924492c60f45ff37f5d57d8
+b'Performing Streamed Install\r\nSuccess\r\n'
+Starting: Intent { cmp=app.bookshelf.desktop/.MainActivity }
+Status: ok
+LaunchState: COLD
+Activity: app.bookshelf.desktop/.MainActivity
+TotalTime: 8584
+WaitTime: 8608
+Complete
+1797466425380 BookShelf 0.7.0 library first paint 14010 ms
+1
+  mCurrentFocus=Window{308007f u0 app.bookshelf.desktop/app.bookshelf.desktop.MainActivity}
+4043
+some avg10=42.04 avg60=33.38 avg300=21.03 total=92467522
+full avg10=26.97 avg60=14.57 avg300=6.34 total=26724032
+Thu Dec 17 02:13:46 EET 2026
+5
+ok
+5|4|0|0|4
+afe771e5478097f72b0dd103d6ac278b03c363df64ee555516e5dc620c68e0ff
+
+1
+  mCurrentFocus=Window{308007f u0 app.bookshelf.desktop/app.bookshelf.desktop.MainActivity}
+4043
+some avg10=4.27 avg60=22.56 avg300=19.41 total=92625695
+full avg10=2.90 avg60=9.94 avg300=5.88 total=26865196
+Thu Dec 17 02:14:12 EET 2026
+5
+ok
+5|4|0|0|4
+afe771e5478097f72b0dd103d6ac278b03c363df64ee555516e5dc620c68e0ff
+Launch 1 PID 4322 version 0.7.0 first paint 8003 ms
+Launch 2 PID 4533 version 0.7.0 first paint 6172 ms
+Launch 3 PID 4720 version 0.7.0 first paint 2885 ms
+Launch 4 PID 4862 version 0.7.0 first paint 5210 ms
+Launch 5 PID 5028 version 0.7.0 first paint 5515 ms
+Series 8003,6172,2885,5210,5515 median 5515 ms
+1
+  mCurrentFocus=Window{14d556d u0 app.bookshelf.desktop/app.bookshelf.desktop.MainActivity}
+5028
+some avg10=4.47 avg60=16.88 avg300=18.47 total=100015203
+full avg10=0.16 avg60=4.41 avg300=4.98 total=27169688
+Thu Dec 17 02:15:04 EET 2026
+5
+ok
+5|4|0|0|4
+afe771e5478097f72b0dd103d6ac278b03c363df64ee555516e5dc620c68e0ff
+
+node scripts/check-startup.mjs 5141,7649,4683,7426,7859 8003,6172,2885,5210,5515
+First paint median 7426 ms to 5515 ms (-25.7%)
+exit 0
+
+WebView assets matched local build by SHA-256
+de5e6fe9243c83042e1c4893f94cba61fa51076e1115de2a3b26907aadeeea48  index-CuqYtuzg.js
+5adf1718a3983239517d1b11ebf8ecff73804263eb36736787746f3974786601  Reader-DwGokxEZ.js
+
+Fixture SHA-256 before import
+e93f43d3064ecb192cec4630c2769a35ae9030a24637a88144dee94ad56ec290  Ferry.epub
+eba9c5d66244cdc65475c07f7ce0829dcef59ebd163b3e118a8d6550ad694384  Right.epub
+b00678a37a452e7800b531376c4b0c83543622340ba7d699c3a8035d226e9035  Position.pdf
+
+After reader tests, including the three fixture imports
+1
+  mCurrentFocus=Window{14d556d u0 app.bookshelf.desktop/app.bookshelf.desktop.MainActivity}
+5028
+some avg10=0.00 avg60=1.92 avg300=11.19 total=116710933
+full avg10=0.00 avg60=1.21 avg300=4.57 total=40482459
+Thu Dec 17 02:19:02 EET 2026
+5
+ok
+8|4|0|0|7
+4f82736596a357c17824995a7616430eb968e14fc279bec78f21836245e3fc98
+Original records only afe771e5478097f72b0dd103d6ac278b03c363df64ee555516e5dc620c68e0ff
+1
+Active default network: none
+BookShelf ANR or crash entries in Android events

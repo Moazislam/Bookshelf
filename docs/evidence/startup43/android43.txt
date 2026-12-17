@@ -1,0 +1,47 @@
+WebView reload log. Times are document-relative milliseconds. Errors were retained.
+{"label":"library43","hash":"#/library","events":[{"ms":102,"spinner":false,"shell":false,"book":false,"frame":false},{"ms":470,"spinner":true,"shell":true,"book":false,"frame":false},{"ms":572,"spinner":false,"shell":true,"book":true,"frame":false}],"pending":false,"warnings":[],"errors":[]}
+{"label":"reader43","hash":"#/read","events":[{"ms":77,"spinner":false,"shell":false,"book":false,"frame":false},{"ms":300,"spinner":true,"shell":false,"book":false,"frame":false},{"ms":684,"spinner":false,"shell":false,"book":false,"frame":false},{"ms":1034,"spinner":false,"shell":false,"book":false,"frame":true}],"pending":false,"warnings":[],"errors":["Cannot read properties of undefined (reading 'runCallback')"]}
+{"label":"reload43","hash":"#/read","events":[{"ms":63,"err":"Script error.","line":0,"file":"","internals":"undefined"},{"ms":66,"spinner":false,"shell":false,"book":false,"frame":false},{"ms":366,"spinner":true,"shell":false,"book":false,"frame":false},{"ms":762,"spinner":false,"shell":false,"book":false,"frame":false},{"ms":1103,"spinner":false,"shell":false,"book":false,"frame":true}],"pending":false,"warnings":[],"errors":[{"message":"Cannot read properties of undefined (reading 'runCallback')","stack":"Uncaught TypeError: Cannot read properties of undefined (reading 'runCallback')\n    at <anonymous> (:1:28)"}]}
+
+Saved position samples and normal navigation
+{"label":"start43","x":0,"w":358,"total":5012,"column":0,"dir":"ltr","chapter":"The Glass Tide","visible":["1","2"],"offset":"","shadow":null,"saved":"epubcfi(/6/2!/4/2/1:0)"}
+{"label":"one43","x":358,"w":358,"total":5012,"column":1,"dir":"ltr","chapter":"The Glass Tide","visible":["3","4","5"],"offset":"","shadow":null,"saved":"epubcfi(/6/2!/4/8/2[entry-0-2]/1:0)"}
+{"label":"two43","x":716,"w":358,"total":5012,"column":2,"dir":"ltr","chapter":"The Glass Tide","visible":["5","6","7"],"offset":"","shadow":null,"saved":"epubcfi(/6/2!/4/12/1:107)"}
+{"label":"saved43","x":1074,"w":358,"total":5012,"column":3,"dir":"ltr","chapter":"The Glass Tide","visible":["7","8","9"],"offset":"","shadow":null,"saved":"epubcfi(/6/2!/4/16/1:223)"}
+{"label":"restored43","x":1074,"w":358,"total":5012,"column":3,"dir":"ltr","chapter":"The Glass Tide","visible":["7","8","9"],"offset":"","shadow":null,"saved":"epubcfi(/6/2!/4/16/1:223)"}
+{"label":"compare43","x":1074,"w":358,"total":5012,"column":3,"dir":"ltr","chapter":"The Glass Tide","visible":["7","8","9"],"offset":"","shadow":null,"saved":"epubcfi(/6/2!/4/16/1:223)"}
+{"label":"compareB43","x":1074,"w":358,"total":5012,"column":3,"dir":"ltr","chapter":"The Glass Tide","visible":["7","8","9"],"offset":"","shadow":null,"saved":"epubcfi(/6/2!/4/16/1:223)"}
+{"label":"observed43","x":1074,"w":358,"total":5012,"column":3,"dir":"ltr","chapter":"The Glass Tide","visible":["7","8","9"],"offset":"","shadow":null,"saved":"epubcfi(/6/2!/4/16/1:223)"}
+{"label":"afterTrace43","x":1074,"w":358,"total":5012,"column":3,"dir":"ltr","chapter":"The Glass Tide","visible":["7","8","9"],"offset":"","shadow":null,"saved":"epubcfi(/6/2!/4/16/1:223)"}
+{"label":"next43","x":1432,"w":358,"total":5012,"column":4,"dir":"ltr","chapter":"The Glass Tide","visible":["10","11","12"],"offset":"","shadow":null,"saved":"epubcfi(/6/2!/4/22/2[entry-0-9]/1:0)"}
+{"label":"return43","x":1432,"w":358,"total":5012,"column":4,"dir":"ltr","chapter":"The Glass Tide","visible":["10","11","12"],"offset":"","shadow":null,"saved":"epubcfi(/6/2!/4/22/2[entry-0-9]/1:0)"}
+{"label":"after43","x":0,"w":358,"total":5012,"column":0,"dir":"ltr","chapter":"The Glass Tide","visible":["1","2"],"offset":"","shadow":null,"saved":"epubcfi(/6/2!/4/2/1:0)"}
+{"label":"repeat43","x":0,"w":358,"total":5012,"column":0,"dir":"ltr","chapter":"The Glass Tide","visible":["1","2"],"offset":"","shadow":null,"saved":"epubcfi(/6/2!/4/2/1:0)"}
+{"label":"early43","x":0,"w":358,"total":5012,"column":0,"dir":"ltr","chapter":"The Glass Tide","visible":["1","2"],"offset":"","shadow":null,"saved":"epubcfi(/6/2!/4/2/1:0)"}
+{"case":"Back and reopen","problems":[]}
+
+Center contact, header visibility and visible entries
+{"step":0,"header":false,"pos":{"x":0,"w":358,"total":5012,"column":0,"dir":"ltr","chapter":"The Glass Tide","visible":["1","2"],"offset":"","shadow":null},"events":[[41854,"touchstart",false],[41868,"touchend",false],[41871,"click",false]]}
+{"step":1,"header":true,"pos":{"x":0,"w":358,"total":5012,"column":0,"dir":"ltr","chapter":"The Glass Tide","visible":["1","2"],"offset":"","shadow":null},"events":[[43185,"touchstart",true],[43206,"touchend",true],[43210,"click",true],[43224,"touchstart",false],[43275,"touchcancel",false]]}
+{"step":2,"header":false,"pos":{"x":0,"w":358,"total":5012,"column":0,"dir":"ltr","chapter":"The Glass Tide","visible":["1","2"],"offset":"","shadow":null},"events":[[44586,"touchstart",false],[44603,"touchend",false],[44606,"click",false],[44621,"touchstart",true],[44655,"touchcancel",true]]}
+{"step":3,"header":true,"pos":{"x":0,"w":358,"total":5012,"column":0,"dir":"ltr","chapter":"The Glass Tide","visible":["1","2"],"offset":"","shadow":null},"events":[[45986,"touchstart",true],[46002,"touchend",true],[46004,"click",true],[46024,"touchstart",false],[46049,"touchcancel",false]]}
+
+Diagnostic control only. The synthetic document reported visible after non-persisted pagehide in the two control runs. Each command registered a success and an error callback. No error listener suppressed events.
+{"control":true,"errors":[],"warnings":["callback-not-found"],"registration":["position:visible","position:visible","session","session","pagehide false"],"same":true}
+{"control":false,"errors":["Cannot read properties of undefined (reading 'runCallback')"],"warnings":["callback-not-found"],"registration":["position:visible","position:visible","pagehide false","position:hidden","position:hidden"],"early":{"ms":82,"bridge":"undefined"},"same":true}
+{"control":true,"errors":[],"warnings":["callback-not-found"],"registration":["position:visible","position:visible","pagehide false"],"same":true}
+
+Focused test before the correction
+AssertionError: expected "saveReadingPosition" to be called once, but got 2 times
+      Tests  1 failed | 9 passed (10)
+After correction and added cases
+RUN  v5.1.2 C:/Users/HP/Documents/BookShelf
+
+
+ Test Files  2 passed (2)
+      Tests  12 passed (12)
+   Start at  04:52:28
+   Duration  5.26s (environment 58%, import 21%, tests 16%, transform 5%)
+
+    Isolate  2 workers spawned · ~1.63s startup each (spawn + environment, per file)
+             at least ~1.63s faster with isolate: false — reuses workers across files instead of one per file

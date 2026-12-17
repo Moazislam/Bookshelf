@@ -13,7 +13,13 @@ export interface PptxDeck {
 
 export const usePptxDeck = create<{ deck: PptxDeck | null }>(() => ({ deck: null }));
 
-export function PptxSlide({ deck, page, thumbnail, onRender, className }: {
+export function PptxSlide({
+  deck,
+  page,
+  thumbnail,
+  onRender,
+  className,
+}: {
   deck: PptxDeck;
   page: number;
   thumbnail?: boolean;
@@ -25,17 +31,20 @@ export function PptxSlide({ deck, page, thumbnail, onRender, className }: {
   useEffect(() => {
     let live = true;
     let url: string | undefined;
-    void deck.slide(page).then((svg) => {
-      if (!live) return;
-      // Render as an image so the WebView paints vectors at its own device-pixel density
-      // and any SVG content from a deck is isolated from the reader DOM.
-      url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
-      setResult({ url });
-    }).catch((error) => {
-      if (!live) return;
-      console.warn("Could not render PowerPoint slide", error);
-      setResult({ url: null });
-    });
+    void deck
+      .slide(page)
+      .then((svg) => {
+        if (!live) return;
+        // Render as an image so the WebView paints vectors at its own device-pixel density
+        // and any SVG content from a deck is isolated from the reader DOM.
+        url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
+        setResult({ url });
+      })
+      .catch((error) => {
+        if (!live) return;
+        console.warn("Could not render PowerPoint slide", error);
+        setResult({ url: null });
+      });
     return () => {
       live = false;
       if (url) URL.revokeObjectURL(url);

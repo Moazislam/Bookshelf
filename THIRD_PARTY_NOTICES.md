@@ -22,6 +22,17 @@ are listed with their licences in `pnpm-lock.yaml` and `src-tauri/Cargo.lock`.
 - Licence: Mozilla Public License 2.0, as published in
   <https://github.com/mozilla/firefox-translations-models>.
 
+## PaddleOCR PP-OCRv5 models (core pack bundled, other packs downloaded)
+
+- Release builds include the `core` pack inside the app: `ppocrv5-mobile-det.onnx`,
+  `ppocrv5-mobile-rec.onnx` and `ppocrv5-dict.txt`, the official ONNX exports from
+  <https://huggingface.co/PaddlePaddle> and the dictionary from
+  <https://github.com/PaddlePaddle/PaddleOCR>, at the revisions and SHA-256 hashes pinned in
+  `src-tauri/src/ocr/models.rs`. The Latin, Cyrillic and Arabic packs are fetched from the same
+  sources only when the user downloads them. The files are unmodified.
+- Licence: Apache License 2.0, <https://www.apache.org/licenses/LICENSE-2.0>, as published with
+  PaddleOCR (<https://github.com/PaddlePaddle/PaddleOCR/blob/main/LICENSE>).
+
 ## Liberation Sans 1.07.4 (PDF.js standard fonts)
 
 BookShelf includes four Liberation Sans fonts from PDF.js. The build copies them from

@@ -8,20 +8,47 @@ import wasmUrl from "./vendor/bergamot-translator.wasm?url";
 import type { Timings, WorkerRequest, WorkerResponse } from "./translator";
 
 // Just the parts of the Bergamot (embind) API this worker uses.
-interface Deletable { delete(): void }
-interface AlignedMemory extends Deletable { getByteArrayView(): Uint8Array }
-interface Vector<T> extends Deletable { push_back(value: T): void; size(): number; get(index: number): T }
-interface Response extends Deletable { getTranslatedText(): string }
+interface Deletable {
+  delete(): void;
+}
+interface AlignedMemory extends Deletable {
+  getByteArrayView(): Uint8Array;
+}
+interface Vector<T> extends Deletable {
+  push_back(value: T): void;
+  size(): number;
+  get(index: number): T;
+}
+interface Response extends Deletable {
+  getTranslatedText(): string;
+}
 type TranslationModel = Deletable;
 interface BlockingService extends Deletable {
   translate(model: TranslationModel, messages: Vector<string>, options: Vector<ResponseOptions>): Vector<Response>;
-  translateViaPivoting(first: TranslationModel, second: TranslationModel, messages: Vector<string>, options: Vector<ResponseOptions>): Vector<Response>;
+  translateViaPivoting(
+    first: TranslationModel,
+    second: TranslationModel,
+    messages: Vector<string>,
+    options: Vector<ResponseOptions>,
+  ): Vector<Response>;
 }
-interface ResponseOptions { qualityScores: boolean; alignment: boolean; html: boolean }
+interface ResponseOptions {
+  qualityScores: boolean;
+  alignment: boolean;
+  html: boolean;
+}
 interface Bergamot {
   AlignedMemory: new (size: number, alignment: number) => AlignedMemory;
   AlignedMemoryList: new () => Vector<AlignedMemory>;
-  TranslationModel: new (from: string, to: string, config: string, model: AlignedMemory, shortlist: AlignedMemory | null, vocabs: Vector<AlignedMemory>, qualityModel: AlignedMemory | null) => TranslationModel;
+  TranslationModel: new (
+    from: string,
+    to: string,
+    config: string,
+    model: AlignedMemory,
+    shortlist: AlignedMemory | null,
+    vocabs: Vector<AlignedMemory>,
+    qualityModel: AlignedMemory | null,
+  ) => TranslationModel;
   BlockingService: new (options: { cacheSize: number }) => BlockingService;
   VectorString: new () => Vector<string>;
   VectorResponseOptions: new () => Vector<ResponseOptions>;
@@ -107,7 +134,12 @@ const CONFIG = {
 };
 // Marian parses this as YAML and needs the indentation Firefox gives it.
 const INDENT = "            ";
-const configText = "\n" + Object.entries(CONFIG).map(([key, value]) => `${INDENT}${key}: ${value}\n`).join("") + INDENT;
+const configText =
+  "\n" +
+  Object.entries(CONFIG)
+    .map(([key, value]) => `${INDENT}${key}: ${value}\n`)
+    .join("") +
+  INDENT;
 
 function aligned(bergamot: Bergamot, bytes: ArrayBuffer, alignment: number) {
   const memory = new bergamot.AlignedMemory(bytes.byteLength, alignment);

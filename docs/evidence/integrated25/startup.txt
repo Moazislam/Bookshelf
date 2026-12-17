@@ -1,0 +1,72 @@
+control
+mCurrentFocus=Window{2975095 u0 app.bookshelf.desktop/app.bookshelf.desktop.MainActivity}
+some avg10=4.97 avg60=26.02 avg300=37.32 total=290253083
+Wed Dec 16 18:20:38 EET 2026
+ok
+5|4|0|0|4
+afe771e5478097f72b0dd103d6ac278b03c363df64ee555516e5dc620c68e0ff
+Launch 1 PID 4978 version 0.7.0 first paint 6450 ms
+Launch 2 PID 5121 version 0.7.0 first paint 14674 ms
+Launch 3 PID 5327 version 0.7.0 first paint 10718 ms
+Launch 4 PID 5522 version 0.7.0 first paint 8106 ms
+Launch 5 PID 5702 version 0.7.0 first paint 3713 ms
+Series 6450,14674,10718,8106,3713 median 8106 ms
+mCurrentFocus=Window{5db5218 u0 app.bookshelf.desktop/app.bookshelf.desktop.MainActivity}
+some avg10=7.99 avg60=14.13 avg300=31.39 total=298499316
+Wed Dec 16 18:21:52 EET 2026
+ok
+5|4|0|0|4
+afe771e5478097f72b0dd103d6ac278b03c363df64ee555516e5dc620c68e0ff
+
+control vs 5141,7649,4683,7426,7859 First paint median 7426 ms to 8106 ms (9.2%) exit 0
+fresh
+Status: ok
+mCurrentFocus=Window{5ce969a u0 app.bookshelf.desktop/app.bookshelf.desktop.MainActivity}
+some avg10=5.55 avg60=11.85 avg300=28.97 total=301009604
+Wed Dec 16 18:22:24 EET 2026
+ok
+5|4|0|0|4
+afe771e5478097f72b0dd103d6ac278b03c363df64ee555516e5dc620c68e0ff
+mCurrentFocus=Window{5ce969a u0 app.bookshelf.desktop/app.bookshelf.desktop.MainActivity}
+some avg10=2.86 avg60=11.86 avg300=26.84 total=307502593
+Wed Dec 16 18:23:08 EET 2026
+ok
+5|4|0|0|4
+afe771e5478097f72b0dd103d6ac278b03c363df64ee555516e5dc620c68e0ff
+Launch 1 PID 6205 version 0.7.0 first paint 5651 ms
+Launch 2 PID 6369 version 0.7.0 first paint 5545 ms
+Launch 3 PID 6533 version 0.7.0 first paint 7705 ms
+Launch 4 PID 6711 version 0.7.0 first paint 8492 ms
+Launch 5 PID 6899 version 0.7.0 first paint 2695 ms
+Series 5651,5545,7705,8492,2695 median 5651 ms
+mCurrentFocus=Window{7a6efbe u0 app.bookshelf.desktop/app.bookshelf.desktop.MainActivity}
+some avg10=3.53 avg60=9.38 avg300=23.54 total=311159516
+Wed Dec 16 18:24:06 EET 2026
+ok
+5|4|0|0|4
+afe771e5478097f72b0dd103d6ac278b03c363df64ee555516e5dc620c68e0ff
+
+fresh vs 5141,7649,4683,7426,7859 First paint median 7426 ms to 5651 ms (-23.9%) exit 0
+fresh vs 6450,14674,10718,8106,3713 First paint median 8106 ms to 5651 ms (-30.3%) exit 0
+repeat
+mCurrentFocus=Window{7a6efbe u0 app.bookshelf.desktop/app.bookshelf.desktop.MainActivity}
+some avg10=2.89 avg60=9.07 avg300=23.38 total=311159516
+Wed Dec 16 18:24:06 EET 2026
+ok
+5|4|0|0|4
+afe771e5478097f72b0dd103d6ac278b03c363df64ee555516e5dc620c68e0ff
+Launch 1 PID 7105 version 0.7.0 first paint 8551 ms
+Launch 2 PID 7264 version 0.7.0 first paint 7957 ms
+Launch 3 PID 7442 version 0.7.0 first paint 8682 ms
+Launch 4 PID 7636 version 0.7.0 first paint 8277 ms
+Launch 5 PID 7818 version 0.7.0 first paint 8513 ms
+Series 8551,7957,8682,8277,8513 median 8513 ms
+mCurrentFocus=Window{698ff9a u0 app.bookshelf.desktop/app.bookshelf.desktop.MainActivity}
+some avg10=11.61 avg60=8.20 avg300=20.14 total=314809241
+Wed Dec 16 18:25:10 EET 2026
+ok
+5|4|0|0|4
+afe771e5478097f72b0dd103d6ac278b03c363df64ee555516e5dc620c68e0ff
+
+repeat vs 5141,7649,4683,7426,7859 First paint median 7426 ms to 8513 ms (14.6%) exit 0
+repeat vs 6450,14674,10718,8106,3713 First paint median 8106 ms to 8513 ms (5.0%) exit 0

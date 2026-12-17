@@ -6,13 +6,16 @@ import * as PopoverPrimitive from "@radix-ui/react-popover";
 import * as TooltipPrimitive from "@radix-ui/react-tooltip";
 import * as ContextPrimitive from "@radix-ui/react-context-menu";
 import { cva, type VariantProps } from "class-variance-authority";
-import { Check, ChevronRight, X } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, X } from "lucide-react";
 import { BackPriority, useBackHandler } from "@/hooks/useBackHandler";
 import { useSettings } from "@/stores/settings";
 import { cn } from "@/utils";
 import { overlayMotion, surfaceMotion } from "./motion";
 import { isAndroidApp } from "@/services/androidSystem";
 import { Sheet, usePhoneLayout } from "./Sheet";
+import { overlayClass } from "./overlay";
+
+export { overlayClass };
 import { useOverlayBounds } from "./useOverlayBounds";
 
 // Button ------------------------------------------------------------------------
@@ -50,7 +53,7 @@ Button.displayName = "Button";
 
 // Inputs ------------------------------------------------------------------------
 
-const fieldBase =
+export const fieldBase =
   "w-full max-md:min-h-11 max-md:text-base rounded-md border border-border bg-surface px-3 text-[13px] text-fg placeholder:text-subtle shadow-sm transition-colors focus:outline-none focus:border-accent/70 focus:ring-3 focus:ring-ring/40 disabled:opacity-50";
 
 export const Input = React.forwardRef<HTMLInputElement, React.InputHTMLAttributes<HTMLInputElement>>(({ className, ...props }, ref) => (
@@ -59,7 +62,9 @@ export const Input = React.forwardRef<HTMLInputElement, React.InputHTMLAttribute
 Input.displayName = "Input";
 
 export const Textarea = React.forwardRef<HTMLTextAreaElement, React.TextareaHTMLAttributes<HTMLTextAreaElement>>(
-  ({ className, ...props }, ref) => <textarea ref={ref} className={cn(fieldBase, "py-2 min-h-20 resize-y leading-relaxed", className)} {...props} />,
+  ({ className, ...props }, ref) => (
+    <textarea ref={ref} className={cn(fieldBase, "py-2 min-h-20 resize-y leading-relaxed", className)} {...props} />
+  ),
 );
 Textarea.displayName = "Textarea";
 
@@ -67,7 +72,17 @@ export function Label({ className, ...props }: React.LabelHTMLAttributes<HTMLLab
   return <label className={cn("text-[12px] font-medium text-muted", className)} {...props} />;
 }
 
-export function Field({ label, hint, children, className }: { label: string; hint?: string; children: React.ReactNode; className?: string }) {
+export function Field({
+  label,
+  hint,
+  children,
+  className,
+}: {
+  label: string;
+  hint?: string;
+  children: React.ReactNode;
+  className?: string;
+}) {
   return (
     <div className={cn("flex flex-col gap-1.5", className)}>
       <Label>{label}</Label>
@@ -77,7 +92,17 @@ export function Field({ label, hint, children, className }: { label: string; hin
   );
 }
 
-export function Switch({ checked, onChange, disabled, label }: { checked: boolean; onChange: (v: boolean) => void; disabled?: boolean; label?: string }) {
+export function Switch({
+  checked,
+  onChange,
+  disabled,
+  label,
+}: {
+  checked: boolean;
+  onChange: (v: boolean) => void;
+  disabled?: boolean;
+  label?: string;
+}) {
   return (
     <button
       role="switch"
@@ -90,12 +115,111 @@ export function Switch({ checked, onChange, disabled, label }: { checked: boolea
         checked ? "bg-accent" : "bg-border-strong",
       )}
     >
-      <span className={cn("inline-block size-4 rounded-full bg-white shadow transition-transform", checked ? "translate-x-4.5 rtl:-translate-x-4.5" : "translate-x-0.5 rtl:-translate-x-0.5")} />
+      <span
+        className={cn(
+          "inline-block size-4 rounded-full bg-white shadow transition-transform",
+          checked ? "translate-x-4.5 rtl:-translate-x-4.5" : "translate-x-0.5 rtl:-translate-x-0.5",
+        )}
+      />
     </button>
   );
 }
 
-export function Slider({ value, min, max, step = 1, onChange, className, label }: { value: number; min: number; max: number; step?: number; onChange: (v: number) => void; className?: string; label?: string }) {
+const ringFocus = "focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/40";
+
+export function Disclosure({
+  title,
+  defaultOpen = false,
+  open,
+  onOpenChange,
+  className,
+  headerClassName,
+  children,
+}: {
+  title: React.ReactNode;
+  defaultOpen?: boolean;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  className?: string;
+  headerClassName?: string;
+  children: React.ReactNode;
+}) {
+  const [local, setLocal] = React.useState(defaultOpen);
+  const expanded = open ?? local;
+  const id = React.useId();
+  return (
+    <div className={className}>
+      <button
+        type="button"
+        aria-expanded={expanded}
+        aria-controls={id}
+        onClick={() => {
+          if (open === undefined) setLocal(!expanded);
+          onOpenChange?.(!expanded);
+        }}
+        className={cn(
+          "flex w-full items-center justify-between gap-2 rounded-md text-start text-[13px] font-medium max-md:min-h-11",
+          ringFocus,
+          headerClassName,
+        )}
+      >
+        <span className="min-w-0">{title}</span>
+        <ChevronDown
+          aria-hidden
+          className={cn("size-4 shrink-0 text-muted motion-safe:transition-transform", expanded && "rotate-180")}
+        />
+      </button>
+      <div id={id} hidden={!expanded}>
+        {expanded && children}
+      </div>
+    </div>
+  );
+}
+
+export const Checkbox = React.forwardRef<
+  HTMLInputElement,
+  Omit<React.InputHTMLAttributes<HTMLInputElement>, "type"> & { label?: React.ReactNode }
+>(({ className, label, disabled, ...props }, ref) => {
+  const box = (
+    <span className={cn("relative inline-grid size-4 shrink-0 place-items-center", !label && className)}>
+      <input ref={ref} type="checkbox" disabled={disabled} className="peer absolute inset-0 m-0 size-full cursor-pointer opacity-0 disabled:cursor-default" {...props} />
+      <span
+        aria-hidden
+        className={cn(
+          "pointer-events-none grid size-4 place-items-center rounded-[4px] border border-border-strong bg-surface text-accent-fg transition-colors peer-checked:border-accent peer-checked:bg-accent peer-focus-visible:ring-3 peer-focus-visible:ring-ring/40 peer-disabled:opacity-50 [&>svg]:opacity-0 peer-checked:[&>svg]:opacity-100",
+        )}
+      >
+        <Check className="size-3" strokeWidth={3} />
+      </span>
+    </span>
+  );
+  if (!label) return box;
+  return (
+    <label className={cn("flex items-center gap-2 text-[13px] max-md:min-h-11", disabled && "opacity-60", className)}>
+      {box}
+      <span className="min-w-0 [overflow-wrap:anywhere]">{label}</span>
+    </label>
+  );
+});
+Checkbox.displayName = "Checkbox";
+
+export function Slider({
+  value,
+  min,
+  max,
+  step = 1,
+  onChange,
+  className,
+  label,
+}: {
+  value: number;
+  min: number;
+  max: number;
+  step?: number;
+  onChange: (v: number) => void;
+  className?: string;
+  label?: string;
+}) {
   const pct = ((value - min) / (max - min)) * 100;
   return (
     <input
@@ -106,7 +230,10 @@ export function Slider({ value, min, max, step = 1, onChange, className, label }
       step={step}
       value={value}
       onChange={(e) => onChange(Number(e.target.value))}
-      className={cn("h-1.5 w-full cursor-pointer appearance-none rounded-full accent-[var(--accent)] rtl:[--slider-direction:to_left]", className)}
+      className={cn(
+        "h-1.5 w-full cursor-pointer appearance-none rounded-full accent-[var(--accent)] rtl:[--slider-direction:to_left]",
+        className,
+      )}
       style={{ background: `linear-gradient(var(--slider-direction, to right), var(--accent) ${pct}%, var(--border) ${pct}%)` }}
     />
   );
@@ -114,7 +241,11 @@ export function Slider({ value, min, max, step = 1, onChange, className, label }
 
 // Display -----------------------------------------------------------------------
 
-export function Badge({ className, tone = "neutral", ...props }: React.HTMLAttributes<HTMLSpanElement> & { tone?: "neutral" | "accent" | "success" | "warning" | "danger" }) {
+export function Badge({
+  className,
+  tone = "neutral",
+  ...props
+}: React.HTMLAttributes<HTMLSpanElement> & { tone?: "neutral" | "accent" | "success" | "warning" | "danger" }) {
   const tones = {
     neutral: "bg-bg-subtle text-muted border-border",
     accent: "bg-accent-soft text-accent border-accent/20",
@@ -122,19 +253,46 @@ export function Badge({ className, tone = "neutral", ...props }: React.HTMLAttri
     warning: "bg-warning/10 text-warning border-warning/25",
     danger: "bg-danger/10 text-danger border-danger/20",
   };
-  return <span className={cn("inline-flex items-center gap-1 rounded-[5px] border px-1.5 py-px text-[11px] font-medium", tones[tone], className)} {...props} />;
+  return (
+    <span
+      className={cn("inline-flex items-center gap-1 rounded-[5px] border px-1.5 py-px text-[11px] font-medium", tones[tone], className)}
+      {...props}
+    />
+  );
 }
 
 export function Progress({ value, className, tone = "accent" }: { value: number; className?: string; tone?: "accent" | "success" }) {
   return (
-    <div className={cn("h-1 w-full overflow-hidden rounded-full bg-border/70", className)} role="progressbar" aria-valuenow={Math.round(value * 100)} aria-valuemin={0} aria-valuemax={100}>
-      <div className={cn("h-full w-full origin-left transition-transform duration-500 rtl:origin-right", tone === "success" ? "bg-success" : "bg-accent")} style={{ transform: `scaleX(${Math.max(0, Math.min(1, value))})` }} />
+    <div
+      className={cn("h-1 w-full overflow-hidden rounded-full bg-border/70", className)}
+      role="progressbar"
+      aria-valuenow={Math.round(value * 100)}
+      aria-valuemin={0}
+      aria-valuemax={100}
+    >
+      <div
+        className={cn(
+          "h-full w-full origin-left transition-transform duration-500 rtl:origin-right",
+          tone === "success" ? "bg-success" : "bg-accent",
+        )}
+        style={{ transform: `scaleX(${Math.max(0, Math.min(1, value))})` }}
+      />
     </div>
   );
 }
 
 export function Kbd({ children, className }: { children: React.ReactNode; className?: string }) {
-  return <kbd dir="ltr" className={cn("inline-flex h-5 min-w-5 items-center justify-center rounded border border-border bg-surface-2 px-1 font-sans text-[11px] font-medium text-muted shadow-sm", className)}>{children}</kbd>;
+  return (
+    <kbd
+      dir="ltr"
+      className={cn(
+        "inline-flex h-5 min-w-5 items-center justify-center rounded border border-border bg-surface-2 px-1 font-sans text-[11px] font-medium text-muted shadow-sm",
+        className,
+      )}
+    >
+      {children}
+    </kbd>
+  );
 }
 
 export function Skeleton({ className }: { className?: string }) {
@@ -142,16 +300,33 @@ export function Skeleton({ className }: { className?: string }) {
 }
 
 export function Spinner({ className }: { className?: string }) {
-  return <span className={cn("inline-block size-4 animate-spin rounded-full border-2 border-current border-t-transparent opacity-70", className)} aria-label="Loading" />;
+  return (
+    <span
+      className={cn("inline-block size-4 animate-spin rounded-full border-2 border-current border-t-transparent opacity-70", className)}
+      aria-label="Loading"
+    />
+  );
 }
 
-export function EmptyState({ icon: Icon, title, description, action, className }: { icon: React.ComponentType<{ className?: string }>; title: string; description?: React.ReactNode; action?: React.ReactNode; className?: string }) {
+export function EmptyState({
+  icon: Icon,
+  title,
+  description,
+  action,
+  className,
+}: {
+  icon: React.ComponentType<{ className?: string }>;
+  title: string;
+  description?: React.ReactNode;
+  action?: React.ReactNode;
+  className?: string;
+}) {
   return (
     <div className={cn("flex flex-col items-center justify-center px-6 py-16 text-center animate-fade-in", className)}>
       <div className="mb-4 grid size-12 place-items-center rounded-xl border border-border bg-surface shadow-sm">
         <Icon className="size-5 text-muted" />
       </div>
-      <h3 className="font-serif text-lg font-medium">{title}</h3>
+      <h3 className="font-serif text-[19px] font-medium">{title}</h3>
       {description && <p className="mt-1.5 max-w-sm text-[13px] text-muted">{description}</p>}
       {action && <div className="mt-5">{action}</div>}
     </div>
@@ -162,14 +337,30 @@ export function Separator({ className, vertical }: { className?: string; vertica
   return <div className={cn(vertical ? "w-px self-stretch bg-border" : "h-px w-full bg-border", className)} />;
 }
 
-export function SegmentedControl<T extends string>({ value, onChange, options, className, size = "md" }: { value: T; onChange: (v: T) => void; options: { value: T; label: React.ReactNode; title?: string }[]; className?: string; size?: "sm" | "md" }) {
+export function SegmentedControl<T extends string>({
+  value,
+  onChange,
+  options,
+  className,
+  size = "md",
+}: {
+  value: T;
+  onChange: (v: T) => void;
+  options: { value: T; label: React.ReactNode; title?: string }[];
+  className?: string;
+  size?: "sm" | "md";
+}) {
   const changeWithKey = (event: React.KeyboardEvent<HTMLButtonElement>, index: number) => {
     const group = event.currentTarget.parentElement;
     if (!group || event.altKey || event.metaKey || event.ctrlKey) return;
     const forward = getComputedStyle(group).direction === "rtl" ? -1 : 1;
     const steps: Record<string, number> = {
-      ArrowLeft: -forward, ArrowRight: forward, ArrowUp: -1, ArrowDown: 1,
-      Home: -index, End: options.length - 1 - index,
+      ArrowLeft: -forward,
+      ArrowRight: forward,
+      ArrowUp: -1,
+      ArrowDown: 1,
+      Home: -index,
+      End: options.length - 1 - index,
     };
     if (!Object.hasOwn(steps, event.key)) return;
     event.preventDefault();
@@ -216,19 +407,44 @@ export function Dialog({ children, ...state }: DialogState & { children: React.R
 export const DialogTrigger = DialogPrimitive.Trigger;
 export const DialogClose = DialogPrimitive.Close;
 
-export function DialogContent({ className, children, title, description, wide, footer, style, ...props }: React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & { title: string; description?: string; wide?: boolean; footer?: React.ReactNode }) {
+export function DialogContent({
+  className,
+  children,
+  title,
+  description,
+  scrollDescription,
+  wide,
+  footer,
+  style,
+  ...props
+}: React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & {
+  title: string;
+  description?: string;
+  scrollDescription?: boolean;
+  wide?: boolean;
+  footer?: React.ReactNode;
+}) {
   const mobile = React.useContext(MobileDialog);
   const bounds = useOverlayBounds("dialog", !mobile);
-  if (mobile) return (
-    <Sheet {...mobile} title={title} description={description} footer={footer}
-      className={cn("mx-auto", wide ? "max-w-2xl" : "max-w-xl", className)} bodyClassName="pt-2"
-      onInteractOutside={props.onInteractOutside} onEscapeKeyDown={props.onEscapeKeyDown} onCloseAutoFocus={props.onCloseAutoFocus}>
-      {children}
-    </Sheet>
-  );
+  if (mobile)
+    return (
+      <Sheet
+        {...mobile}
+        title={title}
+        description={description}
+        footer={footer}
+        className={cn("mx-auto", wide ? "max-w-2xl" : "max-w-xl", className)}
+        bodyClassName="pt-2"
+        onInteractOutside={props.onInteractOutside}
+        onEscapeKeyDown={props.onEscapeKeyDown}
+        onCloseAutoFocus={props.onCloseAutoFocus}
+      >
+        {children}
+      </Sheet>
+    );
   return (
     <DialogPrimitive.Portal>
-      <DialogPrimitive.Overlay className={cn("fixed inset-0 z-50 bg-black/35", overlayMotion)} />
+      <DialogPrimitive.Overlay className={cn(overlayClass, overlayMotion)} />
       <DialogPrimitive.Content
         style={{ ...style, ...bounds }}
         className={cn(
@@ -241,9 +457,11 @@ export function DialogContent({ className, children, title, description, wide, f
       >
         <div className="flex items-start justify-between gap-4 px-5 pt-5 max-md:pt-3 [@media(max-height:420px)]:pt-1">
           <div>
-            <DialogPrimitive.Title className="font-serif text-lg font-medium">{title}</DialogPrimitive.Title>
-            {description ? (
-              <DialogPrimitive.Description className="mt-1 text-[13px] text-muted [@media(max-height:420px)]:sr-only">{description}</DialogPrimitive.Description>
+            <DialogPrimitive.Title className="font-serif text-[19px] font-medium">{title}</DialogPrimitive.Title>
+            {description && scrollDescription ? null : description ? (
+              <DialogPrimitive.Description className="mt-1 text-[13px] text-muted [@media(max-height:420px)]:sr-only">
+                {description}
+              </DialogPrimitive.Description>
             ) : (
               <DialogPrimitive.Description className="sr-only">{title}</DialogPrimitive.Description>
             )}
@@ -254,7 +472,14 @@ export function DialogContent({ className, children, title, description, wide, f
             </Button>
           </DialogPrimitive.Close>
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-5 pt-4">{children}</div>
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-5 pt-4">
+          {description && scrollDescription && (
+            <DialogPrimitive.Description className="mb-4 text-[13px] text-muted [overflow-wrap:anywhere]">
+              {description}
+            </DialogPrimitive.Description>
+          )}
+          {children}
+        </div>
         {footer && <div className="shrink-0 border-t border-border px-4 py-3">{footer}</div>}
       </DialogPrimitive.Content>
     </DialogPrimitive.Portal>
@@ -295,17 +520,29 @@ export function DropdownMenu(props: React.ComponentProps<typeof DropdownPrimitiv
 export const DropdownMenuTrigger = DropdownPrimitive.Trigger;
 export const DropdownMenuSub = DropdownPrimitive.Sub;
 
-export function DropdownMenuContent({ className, align = "end", ...props }: React.ComponentPropsWithoutRef<typeof DropdownPrimitive.Content>) {
+export function DropdownMenuContent({
+  className,
+  align = "end",
+  ...props
+}: React.ComponentPropsWithoutRef<typeof DropdownPrimitive.Content>) {
   return (
     <DropdownPrimitive.Portal>
       <DropdownPrimitive.Content align={align} sideOffset={6} className={cn(menuContent, className)} {...props} />
     </DropdownPrimitive.Portal>
   );
 }
-export function DropdownMenuItem({ className, danger, ...props }: React.ComponentPropsWithoutRef<typeof DropdownPrimitive.Item> & { danger?: boolean }) {
+export function DropdownMenuItem({
+  className,
+  danger,
+  ...props
+}: React.ComponentPropsWithoutRef<typeof DropdownPrimitive.Item> & { danger?: boolean }) {
   return <DropdownPrimitive.Item className={cn(menuItem, danger && "text-danger [&_svg]:text-danger", className)} {...props} />;
 }
-export function DropdownMenuCheckboxItem({ className, children, ...props }: React.ComponentPropsWithoutRef<typeof DropdownPrimitive.CheckboxItem>) {
+export function DropdownMenuCheckboxItem({
+  className,
+  children,
+  ...props
+}: React.ComponentPropsWithoutRef<typeof DropdownPrimitive.CheckboxItem>) {
   return (
     <DropdownPrimitive.CheckboxItem className={cn(menuItem, "pe-9", className)} {...props}>
       {children}
@@ -321,7 +558,11 @@ export function DropdownMenuLabel({ className, ...props }: React.ComponentPropsW
 export function DropdownMenuSeparator() {
   return <DropdownPrimitive.Separator className="my-1 h-px bg-border" />;
 }
-export function DropdownMenuSubTrigger({ className, children, ...props }: React.ComponentPropsWithoutRef<typeof DropdownPrimitive.SubTrigger>) {
+export function DropdownMenuSubTrigger({
+  className,
+  children,
+  ...props
+}: React.ComponentPropsWithoutRef<typeof DropdownPrimitive.SubTrigger>) {
   return (
     <DropdownPrimitive.SubTrigger className={cn(menuItem, "data-[state=open]:bg-bg-subtle", className)} {...props}>
       {children}
@@ -351,13 +592,21 @@ export function ContextMenuContent({ className, ...props }: React.ComponentProps
     </ContextPrimitive.Portal>
   );
 }
-export function ContextMenuItem({ className, danger, ...props }: React.ComponentPropsWithoutRef<typeof ContextPrimitive.Item> & { danger?: boolean }) {
+export function ContextMenuItem({
+  className,
+  danger,
+  ...props
+}: React.ComponentPropsWithoutRef<typeof ContextPrimitive.Item> & { danger?: boolean }) {
   return <ContextPrimitive.Item className={cn(menuItem, danger && "text-danger [&_svg]:text-danger", className)} {...props} />;
 }
 export function ContextMenuSeparator() {
   return <ContextPrimitive.Separator className="my-1 h-px bg-border" />;
 }
-export function ContextMenuSubTrigger({ className, children, ...props }: React.ComponentPropsWithoutRef<typeof ContextPrimitive.SubTrigger>) {
+export function ContextMenuSubTrigger({
+  className,
+  children,
+  ...props
+}: React.ComponentPropsWithoutRef<typeof ContextPrimitive.SubTrigger>) {
   return (
     <ContextPrimitive.SubTrigger className={cn(menuItem, "data-[state=open]:bg-bg-subtle", className)} {...props}>
       {children}
@@ -372,7 +621,11 @@ export function ContextMenuSubContent({ className, ...props }: React.ComponentPr
     </ContextPrimitive.Portal>
   );
 }
-export function ContextMenuCheckboxItem({ className, children, ...props }: React.ComponentPropsWithoutRef<typeof ContextPrimitive.CheckboxItem>) {
+export function ContextMenuCheckboxItem({
+  className,
+  children,
+  ...props
+}: React.ComponentPropsWithoutRef<typeof ContextPrimitive.CheckboxItem>) {
   return (
     <ContextPrimitive.CheckboxItem className={cn(menuItem, "pe-9", className)} {...props}>
       {children}
@@ -396,16 +649,37 @@ function mirrorSide(side: React.ComponentPropsWithoutRef<typeof PopoverPrimitive
 }
 
 /** `container` portals into an open dialog, which a modal dialog needs so its scroll lock doesn't swallow wheel/touch scrolling in the popover. */
-export function PopoverContent({ className, align = "center", side, sideOffset = 6, container, ...props }: React.ComponentPropsWithoutRef<typeof PopoverPrimitive.Content> & { container?: HTMLElement | null }) {
+export function PopoverContent({
+  className,
+  align = "center",
+  side,
+  sideOffset = 6,
+  container,
+  ...props
+}: React.ComponentPropsWithoutRef<typeof PopoverPrimitive.Content> & { container?: HTMLElement | null }) {
   const direction = useSettings((s) => s.direction);
   return (
     <PopoverPrimitive.Portal container={container ?? undefined}>
-      <PopoverPrimitive.Content dir={direction} align={align} side={mirrorSide(side, direction === "rtl")} sideOffset={sideOffset} className={cn("z-50 max-h-(--radix-popover-content-available-height) origin-(--radix-popover-content-transform-origin) overflow-y-auto overscroll-contain rounded-xl border border-border bg-surface p-3 shadow-lg focus:outline-none", surfaceMotion, className)} {...props} />
+      <PopoverPrimitive.Content
+        dir={direction}
+        align={align}
+        side={mirrorSide(side, direction === "rtl")}
+        sideOffset={sideOffset}
+        className={cn(
+          "z-50 max-h-(--radix-popover-content-available-height) origin-(--radix-popover-content-transform-origin) overflow-y-auto overscroll-contain rounded-xl border border-border bg-surface p-3 shadow-lg focus:outline-none",
+          surfaceMotion,
+          className,
+        )}
+        {...props}
+      />
     </PopoverPrimitive.Portal>
   );
 }
 
-interface ResponsivePopoverProps extends Pick<React.ComponentPropsWithoutRef<typeof PopoverContent>, "align" | "side" | "sideOffset" | "className"> {
+interface ResponsivePopoverProps extends Pick<
+  React.ComponentPropsWithoutRef<typeof PopoverContent>,
+  "align" | "side" | "sideOffset" | "className"
+> {
   title: string;
   trigger: React.ReactElement;
   children: React.ReactNode;
@@ -416,7 +690,17 @@ interface ResponsivePopoverProps extends Pick<React.ComponentPropsWithoutRef<typ
   sheetBodyClassName?: string;
 }
 
-export function ResponsivePopover({ title, trigger, children, open, onOpenChange, desktop, sheetClassName, sheetBodyClassName, ...contentProps }: ResponsivePopoverProps) {
+export function ResponsivePopover({
+  title,
+  trigger,
+  children,
+  open,
+  onOpenChange,
+  desktop,
+  sheetClassName,
+  sheetBodyClassName,
+  ...contentProps
+}: ResponsivePopoverProps) {
   const phone = usePhoneLayout();
   const [localOpen, setLocalOpen] = React.useState(false);
   const expanded = open ?? localOpen;
@@ -427,7 +711,14 @@ export function ResponsivePopover({ title, trigger, children, open, onOpenChange
   useBackHandler(!phone && desktop === undefined && expanded, () => changeOpen(false), BackPriority.overlay);
   if (phone) {
     return (
-      <Sheet open={expanded} onOpenChange={changeOpen} title={title} trigger={trigger} className={sheetClassName} bodyClassName={sheetBodyClassName}>
+      <Sheet
+        open={expanded}
+        onOpenChange={changeOpen}
+        title={title}
+        trigger={trigger}
+        className={sheetClassName}
+        bodyClassName={sheetBodyClassName}
+      >
         {children}
       </Sheet>
     );
@@ -436,31 +727,75 @@ export function ResponsivePopover({ title, trigger, children, open, onOpenChange
   return (
     <Popover open={expanded} onOpenChange={changeOpen}>
       <PopoverTrigger asChild>{trigger}</PopoverTrigger>
-      <PopoverContent data-back-managed="" {...contentProps}>{children}</PopoverContent>
+      <PopoverContent data-back-managed="" {...contentProps}>
+        {children}
+      </PopoverContent>
     </Popover>
   );
 }
 
 export const TooltipProvider = TooltipPrimitive.Provider;
-export function Tooltip({ content, children, side = "bottom", shortcut }: { content: React.ReactNode; children: React.ReactNode; side?: "top" | "bottom" | "left" | "right"; shortcut?: string }) {
+export function Tooltip({
+  content,
+  children,
+  side = "bottom",
+  shortcut,
+}: {
+  content: React.ReactNode;
+  children: React.ReactNode;
+  side?: "top" | "bottom" | "left" | "right";
+  shortcut?: string;
+}) {
   const direction = useSettings((s) => s.direction);
   return (
     <TooltipPrimitive.Root>
       <TooltipPrimitive.Trigger asChild>{children}</TooltipPrimitive.Trigger>
       <TooltipPrimitive.Portal>
-        <TooltipPrimitive.Content dir={direction} side={mirrorSide(side, direction === "rtl")} sideOffset={6} className="z-[60] flex items-center gap-2 rounded-md bg-fg px-2 py-1 text-[12px] font-medium text-bg shadow-md data-[state=delayed-open]:animate-fade-in">
+        <TooltipPrimitive.Content
+          dir={direction}
+          side={mirrorSide(side, direction === "rtl")}
+          sideOffset={6}
+          className="z-[60] flex items-center gap-2 rounded-md bg-fg px-2 py-1 text-[12px] font-medium text-bg shadow-md data-[state=delayed-open]:animate-fade-in"
+        >
           {content}
-          {shortcut && <span dir="ltr" className="opacity-60">{shortcut}</span>}
+          {shortcut && (
+            <span dir="ltr" className="opacity-60">
+              {shortcut}
+            </span>
+          )}
         </TooltipPrimitive.Content>
       </TooltipPrimitive.Portal>
     </TooltipPrimitive.Root>
   );
 }
 
-export function IconButton({ label, shortcut, side, children, className, active, ref, ...props }: ButtonProps & { label: string; shortcut?: string; side?: "top" | "bottom" | "left" | "right"; active?: boolean; ref?: React.Ref<HTMLButtonElement> }) {
+export function IconButton({
+  label,
+  shortcut,
+  side,
+  children,
+  className,
+  active,
+  ref,
+  ...props
+}: ButtonProps & {
+  label: string;
+  shortcut?: string;
+  side?: "top" | "bottom" | "left" | "right";
+  active?: boolean;
+  ref?: React.Ref<HTMLButtonElement>;
+}) {
   return (
     <Tooltip content={label} shortcut={shortcut} side={side}>
-      <Button ref={ref} variant="ghost" size="icon" aria-label={label} aria-pressed={active} className={cn(active && "bg-bg-subtle text-fg", className)} {...props}>
+      <Button
+        ref={ref}
+        variant="ghost"
+        size="icon"
+        aria-label={label}
+        aria-pressed={active}
+        className={cn(active && "bg-bg-subtle text-fg", className)}
+        {...props}
+      >
         {children}
       </Button>
     </Tooltip>

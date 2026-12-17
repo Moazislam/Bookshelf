@@ -31,9 +31,7 @@ pub fn handle(state: &AppState, request: &Request<Vec<u8>>) -> Resp {
         ["model", pack, file] => serve_model(state, pack, file),
         _ => Err((StatusCode::NOT_FOUND, "Unknown resource".to_string())),
     };
-    result.unwrap_or_else(|(code, msg)| {
-        base(code).header(header::CONTENT_TYPE, "text/plain").body(msg.into_bytes()).unwrap()
-    })
+    result.unwrap_or_else(|(code, msg)| base(code).header(header::CONTENT_TYPE, "text/plain").body(msg.into_bytes()).unwrap())
 }
 
 fn base(code: StatusCode) -> tauri::http::response::Builder {
@@ -73,11 +71,7 @@ fn serve_document(state: &AppState, id: &str, req: &Request<Vec<u8>>) -> Result<
     let mut file = File::open(&path).map_err(err)?;
     let len = file.metadata().map_err(err)?.len();
 
-    let range = req
-        .headers()
-        .get(header::RANGE)
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| parse_range(v, len));
+    let range = req.headers().get(header::RANGE).and_then(|v| v.to_str().ok()).and_then(|v| parse_range(v, len));
 
     let builder = base(StatusCode::OK)
         .header(header::CONTENT_TYPE, format.mime())
@@ -138,8 +132,8 @@ fn serve_cover(state: &AppState, id: &str) -> Result<Resp, (StatusCode, String)>
         .map_err(|_| (StatusCode::NOT_FOUND, "Document not found".to_string()))?;
     drop(conn);
     let file = cover.ok_or((StatusCode::NOT_FOUND, "No cover".to_string()))?;
-    let path = crate::filesystem::paths::cover_file(&state.covers_dir, id, &file)
-        .ok_or((StatusCode::NOT_FOUND, "Cover missing".to_string()))?;
+    let path =
+        crate::filesystem::paths::cover_file(&state.covers_dir, id, &file).ok_or((StatusCode::NOT_FOUND, "Cover missing".to_string()))?;
     let bytes = std::fs::read(&path).map_err(|_| (StatusCode::NOT_FOUND, "Cover missing".to_string()))?;
     Ok(base(StatusCode::OK)
         .header(header::CONTENT_TYPE, "image/jpeg")
@@ -176,10 +170,7 @@ mod tests {
     #[test]
     fn model_route_serves_only_listed_files() {
         let data = Path::new("data");
-        assert_eq!(
-            model_path(data, "en-de", "vocab.deen.spm"),
-            Some(data.join("lang-models").join("en-de").join("vocab.deen.spm"))
-        );
+        assert_eq!(model_path(data, "en-de", "vocab.deen.spm"), Some(data.join("lang-models").join("en-de").join("vocab.deen.spm")));
         for (pack, file) in [
             ("en-de", "vocab.enfr.spm"), // a file of another pack
             ("en-es", "vocab.enes.spm"), // an unknown pack

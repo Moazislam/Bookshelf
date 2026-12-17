@@ -11,11 +11,7 @@ function line(text: string, x: number, y: number): OcrLine {
 
 describe("sortOcrLines", () => {
   it("reads top to bottom and groups fragments with slightly different tops", () => {
-    const lines = [
-      line("bottom", 0.1, 0.2),
-      line("right", 0.6, 0.1),
-      line("left", 0.1, 0.105),
-    ];
+    const lines = [line("bottom", 0.1, 0.2), line("right", 0.6, 0.1), line("left", 0.1, 0.105)];
     expect(sortOcrLines(lines).map(({ text }) => text)).toEqual(["left", "right", "bottom"]);
     expect(lines[0].text).toBe("bottom");
   });
@@ -39,11 +35,7 @@ describe("buildOcrTextLayer", () => {
 
   it("places a space between fragments on one row and a break between rows", () => {
     const layer = document.createElement("div");
-    const lines = [
-      line("bottom", 0.1, 0.2),
-      line("right", 0.6, 0.1),
-      line("left", 0.1, 0.105),
-    ];
+    const lines = [line("bottom", 0.1, 0.2), line("right", 0.6, 0.1), line("left", 0.1, 0.105)];
     const spans = buildOcrTextLayer(layer, lines, viewport);
 
     expect(Array.from(layer.childNodes, (node) => [node.nodeName, node.textContent])).toEqual([
@@ -69,11 +61,7 @@ describe("buildOcrTextLayer", () => {
 
   it("keeps Arabic fragments in RTL reading order with the same row separators", () => {
     const layer = document.createElement("div");
-    const spans = buildOcrTextLayer(layer, [
-      line("عليكم", 0.1, 0.1),
-      line("السلام", 0.6, 0.105),
-      line("مرحباً", 0.6, 0.2),
-    ], viewport);
+    const spans = buildOcrTextLayer(layer, [line("عليكم", 0.1, 0.1), line("السلام", 0.6, 0.105), line("مرحباً", 0.6, 0.2)], viewport);
 
     expect(layer.textContent).toBe("السلام عليكم\nمرحباً");
     expect(layer.querySelectorAll("br")).toHaveLength(1);

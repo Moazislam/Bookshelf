@@ -1,5 +1,5 @@
-use super::{Chunk, Extracted, clean_meta, cover::is_image_name, html};
 use super::zip_util::{attr, read_entry_bytes, resolve};
+use super::{Chunk, Extracted, clean_meta, cover::is_image_name, html};
 use crate::error::{AppError, AppResult};
 use quick_xml::Reader;
 use quick_xml::events::{BytesStart, Event};
@@ -32,8 +32,7 @@ struct Opf {
 fn load_package(zip: &mut Zip) -> AppResult<(String, Opf)> {
     let container = read_entry_string(zip, "META-INF/container.xml")
         .map_err(|_| AppError::Invalid("Not a valid EPUB: missing container.xml".into()))?;
-    let opf_path = rootfile_path(&container)
-        .ok_or_else(|| AppError::Invalid("Not a valid EPUB: no rootfile".into()))?;
+    let opf_path = rootfile_path(&container).ok_or_else(|| AppError::Invalid("Not a valid EPUB: no rootfile".into()))?;
     let opf_dir = match opf_path.rfind('/') {
         Some(i) => opf_path[..=i].to_string(),
         None => String::new(),
@@ -80,7 +79,8 @@ pub fn extract(path: &Path) -> AppResult<Extracted> {
 
 /// Read just the spine document pointed to by a saved epub.js location.
 pub(crate) fn section_heading(path: &Path, locator: &str) -> AppResult<Option<String>> {
-    let spine_step = locator.strip_prefix("epubcfi(/")
+    let spine_step = locator
+        .strip_prefix("epubcfi(/")
         .and_then(|cfi| cfi.split_once('!'))
         .and_then(|(base, _)| base.split_once('/'))
         .and_then(|(_, step)| step.split('[').next())
@@ -137,7 +137,7 @@ fn parse_opf(xml: &str) -> Opf {
             Ok(Event::Text(t)) if current.is_some() => text.push_str(&t.xml10_content()),
             Ok(Event::CData(t)) if current.is_some() => text.push_str(&t.xml10_content()),
             Ok(Event::GeneralRef(r)) if current.is_some() => {
-                let _ = super::zip_util::append_reference(&mut text, &r);
+                super::zip_util::append_reference(&mut text, &r);
             }
             Ok(Event::End(_)) => {
                 if let Some(name) = current.take() {
@@ -181,10 +181,8 @@ fn handle_element(opf: &mut Opf, name: &str, e: &BytesStart) {
                 opf.spine.push(idref);
             }
         }
-        "meta" => {
-            if attr(e, "name").as_deref() == Some("cover") {
-                opf.cover_id = attr(e, "content");
-            }
+        "meta" if attr(e, "name").as_deref() == Some("cover") => {
+            opf.cover_id = attr(e, "content");
         }
         _ => {}
     }
@@ -194,10 +192,10 @@ fn find_cover(opf: &Opf) -> Option<String> {
     if let Some(item) = opf.manifest.values().find(|i| i.properties.split_whitespace().any(|p| p == "cover-image")) {
         return Some(item.href.clone());
     }
-    if let Some(item) = opf.cover_id.as_ref().and_then(|id| opf.manifest.get(id)) {
-        if item.media_type.starts_with("image/") || is_image_name(&item.href) {
-            return Some(item.href.clone());
-        }
+    if let Some(item) = opf.cover_id.as_ref().and_then(|id| opf.manifest.get(id))
+        && (item.media_type.starts_with("image/") || is_image_name(&item.href))
+    {
+        return Some(item.href.clone());
     }
     opf.manifest
         .iter()

@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 
 let query: MediaQueryList | undefined;
-const motionQuery = () => query ??= window.matchMedia("(prefers-reduced-motion: reduce)");
+const motionQuery = () => (query ??= window.matchMedia("(prefers-reduced-motion: reduce)"));
 const subscribe = (onChange: () => void) => {
   const media = motionQuery();
   media.addEventListener("change", onChange);
@@ -9,5 +9,9 @@ const subscribe = (onChange: () => void) => {
 };
 
 export function useReducedMotion() {
-  return useSyncExternalStore(subscribe, () => motionQuery().matches, () => false);
+  return useSyncExternalStore(
+    subscribe,
+    () => motionQuery().matches,
+    () => false,
+  );
 }

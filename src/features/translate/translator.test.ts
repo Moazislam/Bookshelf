@@ -23,7 +23,9 @@ describe("planRoute", () => {
 
   it("names Firefox's model files", () => {
     // What Tauri does outside Windows and Android: <scheme>://localhost/<encoded path>.
-    vi.stubGlobal("window", { __TAURI_INTERNALS__: { convertFileSrc: (path: string, scheme: string) => `${scheme}://localhost/${encodeURIComponent(path)}` } });
+    vi.stubGlobal("window", {
+      __TAURI_INTERNALS__: { convertFileSrc: (path: string, scheme: string) => `${scheme}://localhost/${encodeURIComponent(path)}` },
+    });
     const urls = modelUrls(planRoute("en", "de")[0]);
     expect(urls.model).toMatch(/model\/en-de\/model\.ende\.intgemm\.alphas\.bin$/);
     expect(urls.lex).toMatch(/model\/en-de\/lex\.50\.50\.ende\.s2t\.bin$/);

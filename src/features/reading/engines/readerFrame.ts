@@ -22,7 +22,10 @@ export function readingFontFaceCss() {
       continue;
     }
     for (const rule of Array.from(rules)) {
-      if (rule.type === CSSRule.FONT_FACE_RULE && /Literata|Source Serif|Inter/.test((rule as CSSFontFaceRule).style.getPropertyValue("font-family"))) {
+      if (
+        rule.type === CSSRule.FONT_FACE_RULE &&
+        /Literata|Source Serif|Inter/.test((rule as CSSFontFaceRule).style.getPropertyValue("font-family"))
+      ) {
         const base = sheet.href ?? location.href;
         out.push(rule.cssText.replace(/url\((['"]?)([^'")]+)\1\)/g, (_m, _q, url) => `url("${new URL(url, base).href}")`));
       }

@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Eye, EyeOff } from "lucide-react";
 import { useSettings } from "@/stores/settings";
 import { useShortcut } from "@/hooks";
-import { Button, Popover, PopoverContent, PopoverTrigger, SegmentedControl, Slider, Switch } from "@/components/ui";
+import { Button, Input, Popover, PopoverContent, PopoverTrigger, SegmentedControl, Slider, Switch } from "@/components/ui";
 import { cn } from "@/utils";
 
 const toMinutes = (hhmm: string) => {
@@ -13,7 +13,8 @@ const toMinutes = (hhmm: string) => {
 /** Is `now` inside a daily window that may wrap past midnight (e.g. 21:00 → 07:00)? */
 export function inWindow(from: string, to: string, now = new Date()) {
   const n = now.getHours() * 60 + now.getMinutes();
-  const a = toMinutes(from), b = toMinutes(to);
+  const a = toMinutes(from),
+    b = toMinutes(to);
   return a <= b ? n >= a && n < b : n >= a || n < b;
 }
 
@@ -59,27 +60,55 @@ export function EyeComfortControls({ compact }: { compact?: boolean }) {
       <label className="flex items-center justify-between gap-3">
         <span>
           <span className="font-medium">Eye comfort</span>
-          <span className="block text-[12px] text-muted">{scheduled && !v["comfort.enabled"] ? "On by schedule right now" : "Warmer colours, less blue light"}</span>
+          <span className="block text-[12px] text-muted">
+            {scheduled && !v["comfort.enabled"] ? "On by schedule right now" : "Warmer colours, less blue light"}
+          </span>
         </span>
         <Switch checked={v["comfort.enabled"]} onChange={(x) => set("comfort.enabled", x)} label="Eye comfort" />
       </label>
       <div className={cn(!active && "opacity-60")}>
-        <div className="mb-1.5 flex justify-between text-[12px] font-medium text-subtle"><span>Warmth</span><span className="tabular-nums">{v["comfort.warmth"]}%</span></div>
+        <div className="mb-1.5 flex justify-between text-[12px] font-medium text-subtle">
+          <span>Warmth</span>
+          <span className="tabular-nums">{v["comfort.warmth"]}%</span>
+        </div>
         <Slider value={v["comfort.warmth"]} min={0} max={100} step={5} onChange={(x) => set("comfort.warmth", x)} label="Warmth" />
       </div>
       <div className={cn(!active && "opacity-60")}>
-        <div className="mb-1.5 flex justify-between text-[12px] font-medium text-subtle"><span>Dim screen</span><span className="tabular-nums">{v["comfort.dim"]}%</span></div>
+        <div className="mb-1.5 flex justify-between text-[12px] font-medium text-subtle">
+          <span>Dim screen</span>
+          <span className="tabular-nums">{v["comfort.dim"]}%</span>
+        </div>
         <Slider value={v["comfort.dim"]} min={0} max={60} step={5} onChange={(x) => set("comfort.dim", x)} label="Dim screen" />
       </div>
       <div>
         <div className="mb-2 text-[12px] font-medium text-subtle">Turn on automatically</div>
-        <SegmentedControl size="sm" value={v["comfort.schedule"]} onChange={(x) => set("comfort.schedule", x)} options={[{ value: "manual", label: "Off" }, { value: "scheduled", label: "On a schedule" }]} />
+        <SegmentedControl
+          size="sm"
+          value={v["comfort.schedule"]}
+          onChange={(x) => set("comfort.schedule", x)}
+          options={[
+            { value: "manual", label: "Off" },
+            { value: "scheduled", label: "On a schedule" },
+          ]}
+        />
         {v["comfort.schedule"] === "scheduled" && (
           <div className="mt-2.5 flex items-center gap-2 text-[13px] text-muted">
             From
-            <input type="time" value={v["comfort.from"]} onChange={(e) => e.target.value && set("comfort.from", e.target.value)} className="h-7 rounded-md border border-border bg-surface px-2 text-fg" />
+            <Input
+              type="time"
+              aria-label="From"
+              value={v["comfort.from"]}
+              onChange={(e) => e.target.value && set("comfort.from", e.target.value)}
+              className="w-auto"
+            />
             to
-            <input type="time" value={v["comfort.to"]} onChange={(e) => e.target.value && set("comfort.to", e.target.value)} className="h-7 rounded-md border border-border bg-surface px-2 text-fg" />
+            <Input
+              type="time"
+              aria-label="To"
+              value={v["comfort.to"]}
+              onChange={(e) => e.target.value && set("comfort.to", e.target.value)}
+              className="w-auto"
+            />
           </div>
         )}
       </div>
@@ -93,7 +122,13 @@ export function EyeComfortToggle() {
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <Button variant="ghost" size="icon" aria-label="Eye comfort" title="Eye comfort (Ctrl+Shift+E)" className={cn(active && "text-warning")}>
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label="Eye comfort"
+          title="Eye comfort (Ctrl+Shift+E)"
+          className={cn(active && "text-warning")}
+        >
           {active ? <Eye /> : <EyeOff />}
         </Button>
       </PopoverTrigger>

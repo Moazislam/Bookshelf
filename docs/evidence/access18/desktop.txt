@@ -1,0 +1,11 @@
+reader return focus BUTTON Open The Night Library
+reader return focus BUTTON Open The Night Library
+LTR roving forward and backward: passed
+RTL roving forward and backward: passed
+keyboard reader return restores the selected book with reduced motion: passed
+keyboard reader return restores the selected book with normal motion: passed
+Grid restores a virtualized book far down the library: passed
+List restores a virtualized book far down the library: passed
+pointer-opened books preserve ordinary return focus: passed
+Tauri fixture handles drag leave, mixed drop, keyboard and copy: passed
+unmounted shell stops listening for host drop events: passed

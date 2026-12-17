@@ -37,6 +37,7 @@ type WebKitGesture = Event & { scale?: number; clientX?: number; clientY?: numbe
 type Tap = { point: Point; time: number; page: Element };
 
 const initialInput = {
+  previewFrame: 0,
   settleTimer: undefined as ReturnType<typeof setTimeout> | undefined,
   hudTimer: undefined as ReturnType<typeof setTimeout> | undefined,
   pinchDistance: 1,
@@ -119,6 +120,8 @@ export function usePdfZoom(options: Options) {
   const zoomBy = useCallback((dir: 1 | -1 | 0) => actions.current?.zoomBy(dir), []);
   const cancelZoom = useCallback(() => {
     const state = input.current;
+    cancelAnimationFrame(state.previewFrame);
+    state.previewFrame = 0;
     clearTimeout(state.settleTimer);
     clearTimeout(state.hudTimer);
     state.settleTimer = state.hudTimer = undefined;
@@ -135,20 +138,23 @@ export function usePdfZoom(options: Options) {
   }, [contentRef]);
 
   // The engine measures virtual rows first and resolves the anchor's new origin from the new layout.
-  const finishCommit = useCallback((resolveOffset: (page: number | null) => Point | undefined, applyScroll?: (position: Point) => void) => {
-    const anchor = commitAnchor.current;
-    const scroll = scrollRef.current;
-    const content = contentRef.current;
-    if (!anchor || !scroll || !content || latest.current.zoom !== anchor.zoom) return;
-    const offset = anchorScroll({ ...anchor, nextScale: latest.current.scale, nextContentOffset: resolveOffset(anchor.page) });
-    clearPreview(content);
-    commitAnchor.current = null;
-    if (applyScroll) applyScroll({ x: offset.scrollLeft, y: offset.scrollTop });
-    else {
-      scroll.scrollLeft = offset.scrollLeft;
-      scroll.scrollTop = offset.scrollTop;
-    }
-  }, [contentRef, scrollRef]);
+  const finishCommit = useCallback(
+    (resolveOffset: (page: number | null) => Point | undefined, applyScroll?: (position: Point) => void) => {
+      const anchor = commitAnchor.current;
+      const scroll = scrollRef.current;
+      const content = contentRef.current;
+      if (!anchor || !scroll || !content || latest.current.zoom !== anchor.zoom) return;
+      const offset = anchorScroll({ ...anchor, nextScale: latest.current.scale, nextContentOffset: resolveOffset(anchor.page) });
+      clearPreview(content);
+      commitAnchor.current = null;
+      if (applyScroll) applyScroll({ x: offset.scrollLeft, y: offset.scrollTop });
+      else {
+        scroll.scrollLeft = offset.scrollLeft;
+        scroll.scrollTop = offset.scrollTop;
+      }
+    },
+    [contentRef, scrollRef],
+  );
 
   useLayoutEffect(() => {
     const scroll = scrollRef.current;
@@ -211,13 +217,10 @@ export function usePdfZoom(options: Options) {
       return gesture.current;
     };
 
-    const showPreview = (active: Gesture, zoom: ZoomMode, targetFocal = active.targetFocal, animate = false) => {
+    const paintPreview = (active: Gesture, animate: boolean) => {
+      state.previewFrame = 0;
       const stage = contentRef.current;
-      if (!stage) return;
-      active.zoom = zoom;
-      active.nextScale = latest.current.scaleForZoom(zoom);
-      active.targetFocal = targetFocal;
-      active.lastInput = performance.now();
+      if (!stage || gesture.current !== active) return;
       const factor = active.nextScale / active.prevScale;
       const { scrollLeft, scrollTop } = anchorScroll({ ...active, contentOffset: active.stageOrigin });
       const x = scroll.scrollLeft - scrollLeft;
@@ -229,13 +232,25 @@ export function usePdfZoom(options: Options) {
       // Virtual rows newly revealed by zoom-out or pinch pan must exist during the preview too.
       const top = Math.floor((scrollTop - active.stageOrigin.y) / factor);
       const bottom = Math.ceil((scrollTop - active.stageOrigin.y + height) / factor);
-      setPreviewRange((range) => range?.top === top && range.bottom === bottom ? range : { top, bottom });
+      setPreviewRange((range) => (range?.top === top && range.bottom === bottom ? range : { top, bottom }));
       setHud(Math.round((active.nextScale / CSS_PIXELS_PER_POINT) * 100));
+    };
+
+    const showPreview = (active: Gesture, zoom: ZoomMode, targetFocal = active.targetFocal, animate = false) => {
+      // Accumulate every wheel delta, but write the transform and update React only once per frame.
+      active.zoom = zoom;
+      active.nextScale = latest.current.scaleForZoom(zoom);
+      active.targetFocal = targetFocal;
+      active.lastInput = performance.now();
+      cancelAnimationFrame(state.previewFrame);
+      state.previewFrame = requestAnimationFrame(() => paintPreview(active, animate));
     };
 
     const commit = () => {
       const active = gesture.current;
       if (!active) return;
+      cancelAnimationFrame(state.previewFrame);
+      state.previewFrame = 0;
       gesture.current = null;
       commitAnchor.current = active;
       setPreviewing(false);
@@ -255,13 +270,13 @@ export function usePdfZoom(options: Options) {
       if (active) state.settleTimer = setTimeout(commit, Math.max(0, GESTURE_IDLE - (performance.now() - active.lastInput)));
     };
 
+    const floor = () => latest.current.scaleForZoom("fit-page") / CSS_PIXELS_PER_POINT;
+    const manualZoom = (value: number) => clampZoom(value, floor());
     const discrete = (mode: ZoomMode, focal = centre()) => {
       const previous = gesture.current;
-      const zoom = typeof mode === "number" ? clampZoom(mode) : mode;
+      const zoom = typeof mode === "number" ? manualZoom(mode) : mode;
       if (!previous && zoom === latest.current.zoom) return;
-      const active = previous?.input === "discrete" && distance(previous.targetFocal, focal) < 0.1
-        ? previous
-        : begin("discrete", focal);
+      const active = previous?.input === "discrete" && distance(previous.targetFocal, focal) < 0.1 ? previous : begin("discrete", focal);
       if (!active) return;
       clearTimeout(state.settleTimer);
       if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
@@ -282,7 +297,7 @@ export function usePdfZoom(options: Options) {
       requestZoom: discrete,
       zoomBy: (dir) => {
         const currentScale = gesture.current?.nextScale ?? latest.current.scale;
-        discrete(dir === 0 ? "fit-width" : nextStep(currentScale / CSS_PIXELS_PER_POINT, dir));
+        discrete(dir === 0 ? "fit-width" : nextStep(currentScale / CSS_PIXELS_PER_POINT, dir, floor()));
       },
     };
 
@@ -293,13 +308,14 @@ export function usePdfZoom(options: Options) {
       if (previous?.input === "touch" || previous?.input === "webkit") return;
       const focal = viewportPoint({ x: event.clientX, y: event.clientY });
       // Follow small pointer movements without recapturing the content anchor on every event.
-      const continuing = previous?.input === "wheel"
-        && performance.now() - previous.lastInput <= GESTURE_IDLE
-        && distance(previous.targetFocal, focal) <= WHEEL_REBASE_DISTANCE;
+      const continuing =
+        previous?.input === "wheel" &&
+        performance.now() - previous.lastInput <= GESTURE_IDLE &&
+        distance(previous.targetFocal, focal) <= WHEEL_REBASE_DISTANCE;
       const active = continuing ? previous : begin("wheel", focal);
       if (!active) return;
       const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? scroll.clientHeight : 1;
-      const zoom = clampZoom((active.nextScale / CSS_PIXELS_PER_POINT) * Math.exp(-event.deltaY * unit * 0.002));
+      const zoom = manualZoom((active.nextScale / CSS_PIXELS_PER_POINT) * Math.exp(-event.deltaY * unit * 0.002));
       showPreview(active, zoom, focal);
       settleGesture();
     };
@@ -330,7 +346,11 @@ export function usePdfZoom(options: Options) {
       event.preventDefault();
       if (active?.input !== "touch" || event.touches.length !== 2) return;
       const geometry = touchGeometry(event.touches);
-      showPreview(active, clampZoom((state.pinchScale / CSS_PIXELS_PER_POINT) * geometry.distance / state.pinchDistance), viewportPoint(geometry.point));
+      showPreview(
+        active,
+        manualZoom(((state.pinchScale / CSS_PIXELS_PER_POINT) * geometry.distance) / state.pinchDistance),
+        viewportPoint(geometry.point),
+      );
     };
 
     const onTouchEnd = (event: TouchEvent) => {
@@ -364,10 +384,10 @@ export function usePdfZoom(options: Options) {
     const onGestureStart = (event: WebKitGesture) => {
       event.preventDefault();
       if (state.suppressTap) return;
-      const reported = event.clientX !== undefined && event.clientY !== undefined
-        ? viewportPoint({ x: event.clientX, y: event.clientY })
-        : null;
-      const inside = reported && reported.x >= 0 && reported.x <= scroll.clientWidth && reported.y >= 0 && reported.y <= scroll.clientHeight;
+      const reported =
+        event.clientX !== undefined && event.clientY !== undefined ? viewportPoint({ x: event.clientX, y: event.clientY }) : null;
+      const inside =
+        reported && reported.x >= 0 && reported.x <= scroll.clientWidth && reported.y >= 0 && reported.y <= scroll.clientHeight;
       const focal = inside ? reported : state.pointer ? viewportPoint(state.pointer) : centre();
       const active = begin("webkit", focal);
       if (active) state.webKitScale = active.nextScale;
@@ -375,7 +395,7 @@ export function usePdfZoom(options: Options) {
     const onGestureChange = (event: WebKitGesture) => {
       event.preventDefault();
       const active = gesture.current;
-      if (active?.input === "webkit") showPreview(active, clampZoom((state.webKitScale / CSS_PIXELS_PER_POINT) * (event.scale ?? 1)));
+      if (active?.input === "webkit") showPreview(active, manualZoom((state.webKitScale / CSS_PIXELS_PER_POINT) * (event.scale ?? 1)));
     };
     const onGestureEnd = (event: WebKitGesture) => {
       event.preventDefault();
@@ -415,6 +435,7 @@ export function usePdfZoom(options: Options) {
     scroll.addEventListener("dblclick", onDoubleClick);
     scroll.addEventListener("transitionend", onTransitionEnd);
     return () => {
+      cancelAnimationFrame(state.previewFrame);
       clearTimeout(state.settleTimer);
       clearTimeout(state.hudTimer);
       Object.assign(state, initialInput);

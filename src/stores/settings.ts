@@ -1,7 +1,12 @@
 import { create } from "zustand";
 import { api, isMobile } from "@/services/api";
 import { migrateReadingWidth, type ReadingWidth } from "@/features/reading/typography";
-import { normalizeLayoutDirection, resolveLayoutDirection, type LayoutDirection, type LayoutDirectionPreference } from "@/lib/layoutDirection";
+import {
+  normalizeLayoutDirection,
+  resolveLayoutDirection,
+  type LayoutDirection,
+  type LayoutDirectionPreference,
+} from "@/lib/layoutDirection";
 import { normalizeUiTextSize, UI_TEXT_SIZE_SCALE, type UiTextSize } from "./uiTextSize";
 
 export type ThemeMode = "system" | "light" | "dark";
@@ -39,6 +44,7 @@ export interface Settings {
   "comfort.schedule": "manual" | "scheduled";
   "comfort.from": string; // "HH:MM"
   "comfort.to": string;
+  "reading.sideTrim": Record<string, number>;
   "reading.pdfZoom": "fit-width" | "fit-page" | number;
   "reading.pdfLayout": "continuous" | "single";
   "reading.pdfSpread": boolean;
@@ -68,25 +74,26 @@ export interface Settings {
   "library.folder": string | null;
   "library.copyOnImport": boolean;
   "library.extractText": boolean;
-  /** Languages last used for OCR (tesseract codes). */
+  /** Languages last used for OCR. */
   "ocr.languages": string[];
-  "ocr.engine": "auto" | "paddle" | "tesseract";
   /** Translation languages the reader picked, per document id. */
   "translate.books": Record<string, { from: string; to: string }>;
   /** The last target language, the default when translating from English. */
   "translate.lastTo": string;
+  "library.queue": string[];
   "library.view": "grid" | "list";
   "library.sort": string;
   /** Library tab: "all" or a shelf from SHELVES. */
   "library.shelf": string;
-  "dashboard.sections": Record<"continue" | "recent" | "collections" | "activity" | "stats", boolean>;
-  "shortcuts": Record<string, string>;
+  "dashboard.sections": Record<"continue" | "queue" | "recent" | "collections" | "activity" | "stats", boolean>;
+  shortcuts: Record<string, string>;
   "profile.name": string;
   "app.checkUpdates": boolean;
   /** Optional guided tour: "new" until the user takes or skips it. */
   "app.tourState": "new" | "skipped" | "done";
   "app.readerTourSeen": boolean;
   /** The version whose What's new window was last handled; "" before the first one. */
+  lastBackupAt: number;
   "app.lastSeenVersion": string;
 }
 
@@ -120,6 +127,7 @@ export const DEFAULT_SETTINGS: Settings = {
   "comfort.schedule": "manual",
   "comfort.from": "21:00",
   "comfort.to": "07:00",
+  "reading.sideTrim": {},
   "reading.pdfZoom": "fit-width",
   "reading.pdfLayout": "continuous",
   "reading.pdfSpread": false,
@@ -148,18 +156,19 @@ export const DEFAULT_SETTINGS: Settings = {
   "library.copyOnImport": false,
   "library.extractText": true,
   "ocr.languages": ["eng"],
-  "ocr.engine": "auto",
   "translate.books": {},
   "translate.lastTo": "de",
+  "library.queue": [],
   "library.view": "grid",
   "library.sort": "added",
   "library.shelf": "all",
-  "dashboard.sections": { continue: true, recent: true, collections: true, activity: true, stats: true },
+  "dashboard.sections": { continue: true, queue: true, recent: true, collections: true, activity: true, stats: true },
   shortcuts: DEFAULT_SHORTCUTS,
   "profile.name": "",
   "app.checkUpdates": true,
   "app.tourState": "new",
   "app.readerTourSeen": false,
+  lastBackupAt: 0,
   "app.lastSeenVersion": "",
 };
 
@@ -200,6 +209,8 @@ export const useSettings = create<SettingsState>((set, get) => ({
     try {
       const { "reading.margins": oldMargins, ...stored } = await api.getSettings();
       const values = { ...DEFAULT_SETTINGS, ...(stored as Partial<Settings>) };
+      // The engine choice was removed; an old stored value is ignored.
+      delete (values as Record<string, unknown>)["ocr.engine"];
       values["appearance.direction"] = normalizeLayoutDirection(stored["appearance.direction"]);
       values["appearance.textSize"] = normalizeUiTextSize(stored["appearance.textSize"]);
       const width = migrateReadingWidth(stored["reading.width"], oldMargins);
@@ -207,6 +218,9 @@ export const useSettings = create<SettingsState>((set, get) => ({
       if (width && width !== stored["reading.width"]) {
         await api.setSetting("reading.width", width).catch((e) => console.warn("Could not migrate reading width", e));
       }
+      const queue = stored["library.queue"];
+      values["library.queue"] = Array.isArray(queue) ? [...new Set(queue.filter((id): id is string => typeof id === "string"))] : [];
+      if (!Number.isFinite(values.lastBackupAt) || values.lastBackupAt > Date.now() || values.lastBackupAt < 0) values.lastBackupAt = 0;
       values.shortcuts = { ...DEFAULT_SHORTCUTS, ...(values.shortcuts ?? {}) };
       values["dashboard.sections"] = { ...DEFAULT_SETTINGS["dashboard.sections"], ...(values["dashboard.sections"] ?? {}) };
       set({ values, direction: applyAppearance(values), loaded: true });

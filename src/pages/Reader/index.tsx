@@ -1,5 +1,16 @@
 import { Picker } from "@/components/ui/Picker";
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from "react";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type RefObject,
+} from "react";
 import { useLocation, useNavigate, useParams, useSearchParams, useViewTransitionState } from "react-router-dom";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
@@ -19,6 +30,7 @@ import {
   ZoomOut,
   Columns2,
   Ellipsis,
+  Languages,
   Rows3,
   Moon,
 } from "lucide-react";
@@ -28,18 +40,26 @@ import { listenAndroidVolumeKeys, setAndroidImmersive, setAndroidKeepScreenOn, s
 import { useLibrary } from "@/stores/library";
 import { useSettings } from "@/stores/settings";
 import { useReader, type ReaderEngine, type ReaderLocation } from "@/features/reading/store";
-import { flushReadingPosition, scheduleReadingPosition } from "@/features/reading/position";
+import { flushReadingPosition, scheduleReadingPosition, watchPositionOnExit } from "@/features/reading/position";
 import { shouldHandleReaderNavigation } from "@/features/reading/cardFocus";
 import { useReadingSession } from "@/features/reading/session";
 import { useSwipePaging } from "@/features/reading/useSwipePaging";
-import { mergeTypography, READING_LINE_LENGTHS, READING_THEME_OPTIONS, READING_WIDTH_OPTIONS, type ReadingTypography, type TypographyValue } from "@/features/reading/typography";
+import {
+  mergeTypography,
+  READING_LINE_LENGTHS,
+  READING_THEME_OPTIONS,
+  READING_WIDTH_OPTIONS,
+  type ReadingTypography,
+  type TypographyValue,
+} from "@/features/reading/typography";
 import { useBookTypography } from "@/features/reading/useBookTypography";
 import { visibleReaderItems } from "@/features/reading/readerDeletion";
 import { LeftPanel, RightPanel, SidePanel, useSidePanelWidths, type LeftTab, type RightTab } from "@/features/reading/ReaderPanels";
 import { HighlightMotion, HighlightPopover, SelectionPopover } from "@/features/reading/AnnotationPopovers";
 import { DefineHost } from "@/features/dictionary/DefineCard";
 import { ChapterProgressTicks, PageScrubber } from "@/features/reading/PageScrubber";
-import { TranslateCard } from "@/features/translate/TranslateCard";
+import { useDefine } from "@/features/dictionary/store";
+import { TranslateCard, openTranslate } from "@/features/translate/TranslateCard";
 import { ReadAloudBar } from "@/features/readAloud/ReadAloudBar";
 import { useReadAloud } from "@/features/readAloud/useReadAloud";
 import { PdfEngine, type ZoomMode } from "@/features/reading/engines/PdfEngine";
@@ -47,8 +67,28 @@ import { PdfDisplayControls, PdfHistoryControls, PdfPageBox } from "@/features/r
 import { EpubEngine } from "@/features/reading/engines/EpubEngine";
 import { TextEngine } from "@/features/reading/engines/TextEngine";
 import { ComicEngine } from "@/features/reading/engines/ComicEngine";
-import { EngineError, EngineLoading, ReaderRetry, ReadingTypographyContext, readingPalette, useGlobalTypography, useReadingPalette } from "@/features/reading/engines/common";
-import { Button, EmptyState, IconButton, ResponsivePopover, SegmentedControl, Slider, Switch, Tooltip } from "@/components/ui";
+import {
+  EngineError,
+  EngineLoading,
+  ReaderRetry,
+  ReadingTypographyContext,
+  readingPalette,
+  useGlobalTypography,
+  useReadingPalette,
+} from "@/features/reading/engines/common";
+import {
+  Dialog,
+  DialogContent,
+  Button,
+  EmptyState,
+  IconButton,
+  ResponsivePopover,
+  SegmentedControl,
+  Slider,
+  Switch,
+  Textarea,
+  Tooltip,
+} from "@/components/ui";
 import { usePhoneLayout } from "@/components/ui/Sheet";
 import { ThemeToggle } from "@/components/layout/TopBar";
 import { EyeComfortToggle } from "@/components/layout/EyeComfort";
@@ -59,11 +99,19 @@ import { useReducedMotion } from "@/hooks/useReducedMotion";
 import { cn, isTypingTarget } from "@/utils";
 import type { Document as BookDocument } from "@/types";
 import { CaptionStrip, WindowControls, dragRegion, ownTitleBar } from "@/components/layout/WindowControls";
+import { PdfMarginControls } from "./PdfMarginControls";
+import { arrowTurn, readingRtlNow } from "./readerKeys";
 
 const DocxEngine = lazy(() => import("@/features/reading/engines/DocxEngine").then((m) => ({ default: m.DocxEngine })));
 const PptxEngine = lazy(() => import("@/features/reading/engines/PptxEngine"));
 
-function TypographyPopover({ format, onPresent, book, defaults, effective }: {
+function TypographyPopover({
+  format,
+  onPresent,
+  book,
+  defaults,
+  effective,
+}: {
   format: BookDocument["format"];
   onPresent: () => void;
   book: ReturnType<typeof useBookTypography>;
@@ -73,11 +121,12 @@ function TypographyPopover({ format, onPresent, book, defaults, effective }: {
   const v = useSettings((s) => s.values);
   const set = useSettings((s) => s.set);
   const engine = useReader((s) => s.engine);
+  const bookId = useReader((s) => s.doc?.id);
   const hasOverrides = Object.keys(book.overrides).length > 0;
   const [scope, setScope] = useState<"book" | "all">(hasOverrides ? "book" : "all");
   const autoPalette = useReadingPalette("auto");
   const typography = scope === "book" ? effective : defaults;
-  const edit = <K extends keyof ReadingTypography,>(field: K, value: TypographyValue<K>) => {
+  const edit = <K extends keyof ReadingTypography>(field: K, value: TypographyValue<K>) => {
     if (scope === "book") book.setOverride(field, value);
     else set(`reading.${field}`, value);
   };
@@ -90,22 +139,46 @@ function TypographyPopover({ format, onPresent, book, defaults, effective }: {
             value={v["reading.pdfLayout"]}
             onChange={(x) => set("reading.pdfLayout", x)}
             options={[
-              { value: "continuous", label: <><Rows3 /> Continuous</> },
-              { value: "single", label: <><Columns2 /> Single page</> },
+              {
+                value: "continuous",
+                label: (
+                  <>
+                    <Rows3 /> Continuous
+                  </>
+                ),
+              },
+              {
+                value: "single",
+                label: (
+                  <>
+                    <Columns2 /> Single page
+                  </>
+                ),
+              },
             ]}
           />
         </div>
+        {bookId && <PdfMarginControls key={bookId} bookId={bookId} />}
         <PdfDisplayControls engine={engine} onPresent={onPresent} canPrint={!isMobile()} />
         <label className="flex items-center justify-between gap-3">
-          <span className="flex items-center gap-2"><Moon className="size-3.5 text-muted" /> Dark pages in dark mode</span>
+          <span className="flex items-center gap-2">
+            <Moon className="size-3.5 text-muted" /> Dark pages in dark mode
+          </span>
           <Switch checked={v["reading.pdfDarkInvert"]} onChange={(x) => set("reading.pdfDarkInvert", x)} label="Dark pages in dark mode" />
         </label>
         {v["reading.pdfDarkInvert"] && (
           <label className="flex items-center justify-between gap-3">
             <span>Dark page style</span>
-            <Picker title="Dark page style" className="w-28 gap-1 md:h-8"
-              value={v["reading.pdfDarkMode"]} onChange={(mode) => set("reading.pdfDarkMode", mode)}
-              options={[{ id: "invert", label: "Invert" }, { id: "smart", label: "Smart" }]} />
+            <Picker
+              title="Dark page style"
+              className="w-28 gap-1 md:h-8"
+              value={v["reading.pdfDarkMode"]}
+              onChange={(mode) => set("reading.pdfDarkMode", mode)}
+              options={[
+                { id: "invert", label: "Invert" },
+                { id: "smart", label: "Smart" },
+              ]}
+            />
           </label>
         )}
       </div>
@@ -116,7 +189,15 @@ function TypographyPopover({ format, onPresent, book, defaults, effective }: {
       <div className="w-full space-y-4 text-[13px] md:w-64">
         <div>
           <div className="mb-2 text-[12px] font-medium text-subtle">Fit</div>
-          <SegmentedControl value={v["reading.comicFit"]} onChange={(x) => set("reading.comicFit", x)} options={[{ value: "height", label: "Height" }, { value: "width", label: "Width" }, { value: "both", label: "Page" }]} />
+          <SegmentedControl
+            value={v["reading.comicFit"]}
+            onChange={(x) => set("reading.comicFit", x)}
+            options={[
+              { value: "height", label: "Height" },
+              { value: "width", label: "Width" },
+              { value: "both", label: "Page" },
+            ]}
+          />
         </div>
         <label className="flex items-center justify-between">
           Two-page spread
@@ -143,8 +224,19 @@ function TypographyPopover({ format, onPresent, book, defaults, effective }: {
   return (
     <div className="w-full space-y-4 text-[13px] md:w-72">
       <div className="flex flex-wrap items-center justify-between gap-2" role="group" aria-label="Reading settings scope">
-        <SegmentedControl value={scope} onChange={setScope} options={[{ value: "book", label: "This book" }, { value: "all", label: "All books" }]} />
-        {hasOverrides && <Button variant="ghost" size="sm" onClick={book.resetOverrides} className="max-md:min-h-11">Reset to defaults</Button>}
+        <SegmentedControl
+          value={scope}
+          onChange={setScope}
+          options={[
+            { value: "book", label: "This book" },
+            { value: "all", label: "All books" },
+          ]}
+        />
+        {hasOverrides && (
+          <Button variant="ghost" size="sm" onClick={book.resetOverrides} className="max-md:min-h-11">
+            Reset to defaults
+          </Button>
+        )}
       </div>
       <div>
         <div className="mb-2 text-[12px] font-medium text-subtle">Theme</div>
@@ -153,8 +245,22 @@ function TypographyPopover({ format, onPresent, book, defaults, effective }: {
             const { bg, fg } = value === "auto" ? autoPalette : readingPalette(value);
             const selected = typography.theme === value;
             return (
-              <button key={value} type="button" aria-pressed={selected} aria-label={label} title={label} onClick={() => edit("theme", value)} className={cn("flex min-h-12 flex-col items-center justify-center rounded-md border px-0.5 text-center text-[11px] leading-tight font-medium whitespace-nowrap max-md:min-w-11", selected ? "border-accent ring-2 ring-accent/30" : "border-border")} style={{ background: bg, color: fg }}>
-                <span aria-hidden="true" className="font-serif text-[15px]">Aa</span>
+              <button
+                key={value}
+                type="button"
+                aria-pressed={selected}
+                aria-label={label}
+                title={label}
+                onClick={() => edit("theme", value)}
+                className={cn(
+                  "flex min-h-12 flex-col items-center justify-center rounded-md border px-0.5 text-center text-[11px] leading-tight font-medium whitespace-nowrap max-md:min-w-11",
+                  selected ? "border-accent ring-2 ring-accent/30" : "border-border",
+                )}
+                style={{ background: bg, color: fg }}
+              >
+                <span aria-hidden="true" className="font-serif text-[15px]">
+                  Aa
+                </span>
                 {value === "true-black" ? "Black" : label /* "True black" does not fit the swatch */}
               </button>
             );
@@ -163,32 +269,70 @@ function TypographyPopover({ format, onPresent, book, defaults, effective }: {
       </div>
       <label className="flex flex-col gap-1.5">
         <span className="text-[12px] font-medium text-subtle">Font</span>
-        <Picker title="Font" className="w-full md:h-8" value={typography.font === "publisher" && format !== "epub" ? "literata" : typography.font}
+        <Picker
+          title="Font"
+          className="w-full md:h-8"
+          value={typography.font === "publisher" && format !== "epub" ? "literata" : typography.font}
           onChange={(font) => edit("font", font)}
           options={[
-            { id: "literata", label: "Literata" }, { id: "serif", label: "Source Serif" }, { id: "sans", label: "Inter (sans-serif)" },
+            { id: "literata", label: "Literata" },
+            { id: "serif", label: "Source Serif" },
+            { id: "sans", label: "Inter (sans-serif)" },
             ...(format === "epub" ? [{ id: "publisher" as const, label: "Publisher default" }] : []),
-          ]} />
+          ]}
+        />
       </label>
       <div>
-        <div className="mb-1.5 flex justify-between text-[12px] font-medium text-subtle"><span>Size</span><span className="tabular-nums">{typography.fontSize}%</span></div>
+        <div className="mb-1.5 flex justify-between text-[12px] font-medium text-subtle">
+          <span>Size</span>
+          <span className="tabular-nums">{typography.fontSize}%</span>
+        </div>
         <Slider value={typography.fontSize} min={70} max={200} step={5} onChange={(x) => edit("fontSize", x)} label="Font size" />
       </div>
       <div>
-        <div className="mb-1.5 flex justify-between text-[12px] font-medium text-subtle"><span>Line spacing</span><span className="tabular-nums">{typography.lineHeight.toFixed(2)}</span></div>
-        <Slider value={typography.lineHeight} min={1.2} max={2.4} step={0.05} onChange={(x) => edit("lineHeight", x)} label="Line spacing" />
+        <div className="mb-1.5 flex justify-between text-[12px] font-medium text-subtle">
+          <span>Line spacing</span>
+          <span className="tabular-nums">{typography.lineHeight.toFixed(2)}</span>
+        </div>
+        <Slider
+          value={typography.lineHeight}
+          min={1.2}
+          max={2.4}
+          step={0.05}
+          onChange={(x) => edit("lineHeight", x)}
+          label="Line spacing"
+        />
       </div>
       <div>
-        <div className="mb-1.5 flex justify-between text-[12px] font-medium text-subtle"><span>Line length</span><span>{READING_LINE_LENGTHS[typography.width]} characters</span></div>
+        <div className="mb-1.5 flex justify-between text-[12px] font-medium text-subtle">
+          <span>Line length</span>
+          <span>{READING_LINE_LENGTHS[typography.width]} characters</span>
+        </div>
         <SegmentedControl value={typography.width} onChange={(x) => edit("width", x)} options={READING_WIDTH_OPTIONS} />
       </div>
       <div>
-        <SegmentedControl size="sm" value={typography.align} onChange={(x) => edit("align", x)} options={[{ value: "left", label: "Left" }, { value: "justify", label: "Justify" }]} />
+        <SegmentedControl
+          size="sm"
+          value={typography.align}
+          onChange={(x) => edit("align", x)}
+          options={[
+            { value: "left", label: "Left" },
+            { value: "justify", label: "Justify" },
+          ]}
+        />
       </div>
       {format === "epub" && (
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
           <span className="text-[12px] font-medium text-subtle">EPUB layout</span>
-          <SegmentedControl size="sm" value={v["reading.epubFlow"]} onChange={(x) => set("reading.epubFlow", x)} options={[{ value: "paginated", label: "Pages" }, { value: "scrolled", label: "Scroll" }]} />
+          <SegmentedControl
+            size="sm"
+            value={v["reading.epubFlow"]}
+            onChange={(x) => set("reading.epubFlow", x)}
+            options={[
+              { value: "paginated", label: "Pages" },
+              { value: "scrolled", label: "Scroll" },
+            ]}
+          />
         </div>
       )}
     </div>
@@ -204,20 +348,49 @@ function PdfZoomControls({ state }: { state: PdfZoom }) {
   const custom = typeof state.zoom === "number" && !presets.includes(state.zoom);
   return (
     <div data-tour="reader-zoom" className="flex items-center gap-0.5">
-      <IconButton label="Zoom out" shortcut="Ctrl+-" onClick={() => engine?.zoom?.(-1)}><ZoomOut /></IconButton>
-      <Picker title="Zoom" value={state.zoom} onChange={setZoom} className="w-[104px] gap-1 px-2 text-[12px] md:h-7"
+      <IconButton label="Zoom out" shortcut="Ctrl+-" onClick={() => engine?.zoom?.(-1)}>
+        <ZoomOut />
+      </IconButton>
+      <Picker
+        title="Zoom"
+        value={state.zoom}
+        onChange={setZoom}
+        className="w-[104px] gap-1 px-2 text-[12px] md:h-7"
         options={[
-          { id: "fit-width", label: "Fit width" }, { id: "fit-page", label: "Fit page" },
+          { id: "fit-width", label: "Fit width" },
+          { id: "fit-page", label: "Fit page" },
           ...(custom ? [{ id: state.zoom, label: String(state.percent) + "%" }] : []),
           ...presets.map((id) => ({ id, label: String(id * 100) + "%" })),
-        ]} />
-      <IconButton label="Zoom in" shortcut="Ctrl+=" onClick={() => engine?.zoom?.(1)}><ZoomIn /></IconButton>
+        ]}
+      />
+      <IconButton label="Zoom in" shortcut="Ctrl+=" onClick={() => engine?.zoom?.(1)}>
+        <ZoomIn />
+      </IconButton>
     </div>
   );
 }
 
-function ReaderMenuRow({ icon: Icon, children, onClick, directional }: { icon: typeof PanelLeft; children: string; onClick: () => void; directional?: boolean }) {
-  return <Button variant="ghost" className="h-auto min-h-[52px] w-full justify-start gap-3 whitespace-normal rounded-xl px-3 py-3 text-start text-base text-fg [&_svg]:size-5" onClick={onClick}><Icon className={cn(directional && "rtl:-scale-x-100")} />{children}</Button>;
+function ReaderMenuRow({
+  icon: Icon,
+  children,
+  onClick,
+  directional,
+}: {
+  icon: typeof PanelLeft;
+  children: string;
+  onClick: () => void;
+  directional?: boolean;
+}) {
+  return (
+    <Button
+      variant="ghost"
+      className="h-auto min-h-[52px] w-full justify-start gap-3 whitespace-normal rounded-xl px-3 py-3 text-start text-base text-fg [&_svg]:size-5"
+      onClick={onClick}
+    >
+      <Icon className={cn(directional && "rtl:-scale-x-100")} />
+      {children}
+    </Button>
+  );
 }
 
 export function ReaderPage() {
@@ -227,7 +400,10 @@ export function ReaderPage() {
   const transitioning = useViewTransitionState(`/read/${id}`);
   const fade = state?.fromBookCover && !reducedMotion && !document.startViewTransition;
   return (
-    <div className={cn("h-full bg-bg", fade && "reader-route-fade")} style={{ viewTransitionName: transitioning && !reducedMotion ? "reader-cover" : undefined }}>
+    <div
+      className={cn("h-full bg-bg", fade && "reader-route-fade")}
+      style={{ viewTransitionName: transitioning && !reducedMotion ? "reader-cover" : undefined }}
+    >
       <ReaderContent />
     </div>
   );
@@ -261,9 +437,19 @@ function usePageTurnMotion(surface: RefObject<HTMLDivElement | null>, mode: "sli
       };
       engine.next = () => turn(1, next);
       engine.prev = () => turn(-1, prev);
-      engine.goTo = (locator) => { cancel(); goTo.call(engine, locator); };
-      if (goToPage) engine.goToPage = (page) => { cancel(); goToPage.call(engine, page); };
-      engine.goToHighlight = (highlight) => { cancel(); goToHighlight.call(engine, highlight); };
+      engine.goTo = (locator) => {
+        cancel();
+        goTo.call(engine, locator);
+      };
+      if (goToPage)
+        engine.goToPage = (page) => {
+          cancel();
+          goToPage.call(engine, page);
+        };
+      engine.goToHighlight = (highlight) => {
+        cancel();
+        goToHighlight.call(engine, highlight);
+      };
       restore = () => Object.assign(engine, { next, prev, goTo, goToHighlight, ...(goToPage && { goToPage }) });
     };
 
@@ -272,7 +458,10 @@ function usePageTurnMotion(surface: RefObject<HTMLDivElement | null>, mode: "sli
       if (current.engine !== previous.engine) watchEngine(current.engine);
       const location = current.location;
       if (!pending || !location || location === previous.location) return;
-      if (performance.now() - pending.at > 1200) { pending = undefined; return; }
+      if (performance.now() - pending.at > 1200) {
+        pending = undefined;
+        return;
+      }
       const { direction, from } = pending;
       if (epub ? location.locator === from.locator : location.page === from.page) return;
       pending = undefined;
@@ -285,10 +474,12 @@ function usePageTurnMotion(surface: RefObject<HTMLDivElement | null>, mode: "sli
         const rtl = content.ownerDocument.defaultView?.getComputedStyle(content).direction === "rtl";
         const style = getComputedStyle(host);
         animation = host.animate(
-          mode === "fade" ? [{ opacity: 0.55 }, { opacity: 1 }] : [
-            { transform: `translateX(${direction * (rtl ? -16 : 16)}px)`, opacity: 0.65 },
-            { transform: "translateX(0)", opacity: 1 },
-          ],
+          mode === "fade"
+            ? [{ opacity: 0.55 }, { opacity: 1 }]
+            : [
+                { transform: `translateX(${direction * (rtl ? -16 : 16)}px)`, opacity: 0.65 },
+                { transform: "translateX(0)", opacity: 1 },
+              ],
           { duration: parseFloat(style.getPropertyValue("--motion-normal")), easing: style.getPropertyValue("--motion-ease").trim() },
         );
       });
@@ -319,7 +510,8 @@ function useMeasuredHeight() {
   return [ref, height] as const;
 }
 
-const openOverlay = "dialog[open], :is([role='dialog'], [role='alertdialog'], [role='menu']):not([data-state='closed']), [data-reader-annotation]";
+const openOverlay =
+  "dialog[open], :is([role='dialog'], [role='alertdialog'], [role='menu']):not([data-state='closed']), [data-reader-annotation]";
 
 function useAutoHideChrome(enabled: boolean, surface: RefObject<HTMLDivElement | null>, onFrameMouseMove?: (y: number) => void) {
   const [hidden, setHidden] = useState(false);
@@ -335,12 +527,13 @@ function useAutoHideChrome(enabled: boolean, surface: RefObject<HTMLDivElement |
     };
     const arm = () => {
       clearTimeout(idle);
-      if (enabled && !blocked) idle = setTimeout(() => {
-        // A native select menu does not create a detectable dialog in the document, and the
-        // focused page field must stay visible; focusout re-arms the timer.
-        const focused = document.activeElement;
-        if (!(focused instanceof HTMLSelectElement) && !focused?.closest("[data-reader-footer]")) setVisibility(true);
-      }, 3000);
+      if (enabled && !blocked)
+        idle = setTimeout(() => {
+          // A native select menu does not create a detectable dialog in the document, and the
+          // focused page field must stay visible; focusout re-arms the timer.
+          const focused = document.activeElement;
+          if (!(focused instanceof HTMLSelectElement) && !focused?.closest("[data-reader-footer]")) setVisibility(true);
+        }, 3000);
     };
     const reveal = () => {
       if (isHidden) setVisibility(false);
@@ -360,7 +553,9 @@ function useAutoHideChrome(enabled: boolean, surface: RefObject<HTMLDivElement |
       blocked = next;
       reveal();
     };
-    const onKey = (event: KeyboardEvent) => { if (event.key === "Tab") reveal(); };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Tab") reveal();
+    };
 
     // Mouse events stay inside same-origin reading frames.
     const frames = new Map<HTMLIFrameElement, () => void>();
@@ -387,7 +582,10 @@ function useAutoHideChrome(enabled: boolean, surface: RefObject<HTMLDivElement |
         });
       }
     };
-    const observer = new MutationObserver(() => { checkOverlays(); syncFrames(); });
+    const observer = new MutationObserver(() => {
+      checkOverlays();
+      syncFrames();
+    });
     observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-state", "open"] });
     checkOverlays();
     syncFrames();
@@ -438,8 +636,10 @@ function ReaderContent() {
   const [doc, setDoc] = useState<BookDocument | null>(null);
   const [initial, setInitial] = useState<string | null | undefined>(undefined);
   const [attempt, setAttempt] = useState(0);
-  const retry = useCallback(() => setAttempt(n => n + 1), []);
+  const retry = useCallback(() => setAttempt((n) => n + 1), []);
   const [error, setError] = useState<string | null>(null);
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const [lookupText, setLookupText] = useState("");
   const [leftOpen, setLeftOpen] = useState(() => localStorage.getItem("bookshelf.reader.left") !== "0");
   const [rightOpen, setRightOpen] = useState(() => localStorage.getItem("bookshelf.reader.right") === "1");
   const [leftTab, setLeftTab] = useState<LeftTab>("contents");
@@ -469,8 +669,8 @@ function ReaderContent() {
   const panelWidths = useSidePanelWidths(leftPanelOpen, rightPanelOpen);
   const [headerRef, headerHeight] = useMeasuredHeight();
   const [footerRef, footerHeight] = useMeasuredHeight();
-  const showLeft = (open: boolean) => phone ? setPhonePanel(open ? "left" : null) : setLeftOpen(open);
-  const showRight = (open: boolean) => phone ? setPhonePanel(open ? "right" : null) : setRightOpen(open);
+  const showLeft = (open: boolean) => (phone ? setPhonePanel(open ? "left" : null) : setLeftOpen(open));
+  const showRight = (open: boolean) => (phone ? setPhonePanel(open ? "right" : null) : setRightOpen(open));
 
   const readerReady = Boolean(doc && doc.id === id && !doc.missing && !error && initial !== undefined && bookTypography.ready);
   const readAloud = useReadAloud(readerReady ? id : undefined);
@@ -482,8 +682,11 @@ function ReaderContent() {
     setPhonePanel(null);
     setImmersive((on) => !on);
   }, []);
-  const paginated = (doc?.format === "epub" && epubFlow === "paginated") || doc?.format === "cbz" ||
-    (doc?.format === "pptx" && pptxLayout === "single") || (doc?.format === "pdf" && pdfLayout === "single");
+  const paginated =
+    (doc?.format === "epub" && epubFlow === "paginated") ||
+    doc?.format === "cbz" ||
+    (doc?.format === "pptx" && pptxLayout === "single") ||
+    (doc?.format === "pdf" && pdfLayout === "single");
   usePageTurnMotion(surface, readerReady && paginated && !reducedMotion ? pageTurn : "none", doc?.format === "epub");
   const updateFullscreenChrome = useCallback((y: number) => setChromeHidden(y > 70), []);
   const idleChromeHidden = useAutoHideChrome(
@@ -497,19 +700,25 @@ function ReaderContent() {
     epub: doc?.format === "epub",
     framed: doc?.format === "epub" || doc?.format === "docx",
     pdf: doc?.format === "pdf",
+    slide: pageTurn === "slide" && !reducedMotion,
+    rtl: () => readingRtlNow(doc?.format, surface.current, presenting),
     onCenterTap: presenting ? () => {} : toggleImmersive,
   });
 
   useEffect(() => {
     if (!immersive && !presenting) return;
     void setAndroidImmersive(true);
-    return () => { void setAndroidImmersive(false); };
+    return () => {
+      void setAndroidImmersive(false);
+    };
   }, [immersive, presenting]);
 
   useEffect(() => {
     if (!readerReady || !keepScreenOn) return;
     void setAndroidKeepScreenOn(true);
-    return () => { void setAndroidKeepScreenOn(false); };
+    return () => {
+      void setAndroidKeepScreenOn(false);
+    };
   }, [readerReady, keepScreenOn]);
 
   useEffect(() => {
@@ -567,7 +776,11 @@ function ReaderContent() {
       }
       reset(d);
       setDoc(d);
-      const [loadedHighlights, bm, pos] = await Promise.all([api.listHighlights(d.id), api.listBookmarks(d.id), api.getReadingPosition(d.id)]);
+      const [loadedHighlights, bm, pos] = await Promise.all([
+        api.listHighlights(d.id),
+        api.listBookmarks(d.id),
+        api.getReadingPosition(d.id),
+      ]);
       if (!alive) return;
       const highlights = visibleReaderItems(loadedHighlights);
       set({ highlights, bookmarks: visibleReaderItems(bm) });
@@ -579,7 +792,10 @@ function ReaderContent() {
         setPhonePanel("left");
       }
       setInitial(routeLocator ?? (hl ? hl.locator : null) ?? pos?.locator ?? null);
-      if (hl) setTimeout(() => { if (alive) useReader.getState().engine?.goToHighlight(hl); }, 900);
+      if (hl)
+        setTimeout(() => {
+          if (alive) useReader.getState().engine?.goToHighlight(hl);
+        }, 900);
       await api.markDocumentOpened(d.id);
       const fresh = await api.getDocument(d.id);
       useLibrary.getState().upsertDocuments([fresh]);
@@ -597,18 +813,14 @@ function ReaderContent() {
     if (readerReady && doc && location) scheduleReadingPosition(doc.id, location.locator, location.progress);
   }, [doc, location, readerReady]);
   useEffect(() => {
-    const flushOnExit = () => id ? flushReadingPosition(id).catch(() => {}) : undefined;
-    const onVisibility = () => {
-      if (document.visibilityState === "hidden") void flushOnExit();
-    };
-    document.addEventListener("visibilitychange", onVisibility);
-    window.addEventListener("beforeunload", flushOnExit);
+    const stop = id ? watchPositionOnExit(id) : undefined;
     return () => {
-      document.removeEventListener("visibilitychange", onVisibility);
-      window.removeEventListener("beforeunload", flushOnExit);
-      const saved = flushOnExit();
+      stop?.();
+      const saved = id ? flushReadingPosition(id).catch(() => {}) : undefined;
       reset(null);
-      void Promise.resolve(saved).then(() => useLibrary.getState().refreshDocuments()).catch(() => {});
+      void Promise.resolve(saved)
+        .then(() => useLibrary.getState().refreshDocuments())
+        .catch(() => {});
     };
   }, [id, reset]);
 
@@ -628,7 +840,13 @@ function ReaderContent() {
     const moveRibbon = (added: boolean) => {
       const current = useReader.getState();
       const icon = ribbon.current;
-      if (window.matchMedia("(prefers-reduced-motion: reduce)").matches || !icon?.animate || current.doc?.id !== doc.id || current.engine?.bookmarkTarget()?.locator !== t.locator) return;
+      if (
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches ||
+        !icon?.animate ||
+        current.doc?.id !== doc.id ||
+        current.engine?.bookmarkTarget()?.locator !== t.locator
+      )
+        return;
       const lifted = { transform: "translateY(-8px)", opacity: 0 };
       const dropped = { transform: "translateY(0)", opacity: 1 };
       const style = getComputedStyle(icon);
@@ -660,7 +878,10 @@ function ReaderContent() {
     const next = !fullscreen;
     setFullscreen(next);
     setChromeHidden(next);
-    if (isTauri()) await getCurrentWindow().setFullscreen(next).catch(() => {});
+    if (isTauri())
+      await getCurrentWindow()
+        .setFullscreen(next)
+        .catch(() => {});
     else if (next) document.documentElement.requestFullscreen?.().catch(() => {});
     else if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
   }, [fullscreen, touchReader, toggleImmersive]);
@@ -671,15 +892,22 @@ function ReaderContent() {
     if (isTauri()) {
       const win = getCurrentWindow();
       const enter = win.setFullscreen(true).catch((e) => console.warn("Could not enter PDF presentation full screen", e));
-      return () => { void enter.then(() => win.setFullscreen(false)).catch((e) => console.warn("Could not leave PDF presentation full screen", e)); };
+      return () => {
+        void enter.then(() => win.setFullscreen(false)).catch((e) => console.warn("Could not leave PDF presentation full screen", e));
+      };
     }
     if (!root.requestFullscreen || document.fullscreenElement) return;
     const enter = root.requestFullscreen().catch((e) => console.warn("Could not enter PDF presentation full screen", e));
-    const onChange = () => { if (!document.fullscreenElement) setPresenting(false); };
+    const onChange = () => {
+      if (!document.fullscreenElement) setPresenting(false);
+    };
     document.addEventListener("fullscreenchange", onChange);
     return () => {
       document.removeEventListener("fullscreenchange", onChange);
-      void enter.then(() => { if (document.fullscreenElement === root) return document.exitFullscreen(); })
+      void enter
+        .then(() => {
+          if (document.fullscreenElement === root) return document.exitFullscreen();
+        })
         .catch((e) => console.warn("Could not leave PDF presentation full screen", e));
     };
   }, [presenting, fullscreen]);
@@ -690,7 +918,15 @@ function ReaderContent() {
       if (!shouldHandleReaderNavigation(e)) return;
       const eng = useReader.getState().engine;
       if (!eng) return;
-      if (doc?.format === "pdf" && !isMobile() && e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && ["ArrowLeft", "ArrowRight"].includes(e.key)) {
+      if (
+        doc?.format === "pdf" &&
+        !isMobile() &&
+        e.altKey &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.shiftKey &&
+        ["ArrowLeft", "ArrowRight"].includes(e.key)
+      ) {
         e.preventDefault();
         eng.history?.[e.key === "ArrowLeft" ? "back" : "forward"]?.();
         return;
@@ -708,14 +944,26 @@ function ReaderContent() {
         if (!e.repeat) eng.rotate(e.shiftKey ? -1 : 1);
         return;
       }
-      if (["ArrowRight", "PageDown"].includes(e.key) || (e.key === " " && !e.shiftKey && (doc?.format === "epub" || doc?.format === "cbz" || doc?.format === "pptx"))) {
-        if (doc?.format === "pdf" && e.key === "ArrowRight" && useSettings.getState().values["reading.pdfLayout"] === "continuous") return;
+      const rtl = readingRtlNow(doc?.format, surface.current, presenting);
+      const turn =
+        arrowTurn(e.key, rtl) ??
+        (e.key === "PageDown" ||
+        (e.key === " " && !e.shiftKey && (doc?.format === "epub" || doc?.format === "cbz" || doc?.format === "pptx"))
+          ? "next"
+          : e.key === "PageUp"
+            ? "prev"
+            : undefined);
+      if (turn) {
+        if (
+          doc?.format === "pdf" &&
+          ["ArrowLeft", "ArrowRight"].includes(e.key) &&
+          useSettings.getState().values["reading.pdfLayout"] === "continuous"
+        )
+          return;
         e.preventDefault();
-        eng.next();
-      } else if (["ArrowLeft", "PageUp"].includes(e.key)) {
-        if (doc?.format === "pdf" && e.key === "ArrowLeft" && useSettings.getState().values["reading.pdfLayout"] === "continuous") return;
-        e.preventDefault();
-        eng.prev();
+        // Mid-slide, the key turn waits for the animation instead of racing its scroll.
+        if (eng.swipe?.busy()) eng.swipe.turn(turn === "next" ? 1 : -1);
+        else eng[turn]();
       } else if (e.key === "Escape") {
         const st = useReader.getState();
         if (st.selection || st.activeHighlight) set({ selection: null, activeHighlight: null });
@@ -731,10 +979,26 @@ function ReaderContent() {
     if (doc?.format !== "pdf" || !isTypingTarget(event)) action();
   };
   const shortcutOptions = { allowInInputs: doc?.format !== "pdf", enabled: !presenting };
-  useShortcut("readerLeftPanel", readerShortcut(() => showLeft(!shownLeft)), shortcutOptions);
-  useShortcut("readerRightPanel", readerShortcut(() => showRight(!shownRight)), shortcutOptions);
-  useShortcut("readerBookmark", readerShortcut(() => void toggleBookmark()), shortcutOptions);
-  useShortcut("readerFullscreen", readerShortcut(() => void toggleFullscreen()), shortcutOptions);
+  useShortcut(
+    "readerLeftPanel",
+    readerShortcut(() => showLeft(!shownLeft)),
+    shortcutOptions,
+  );
+  useShortcut(
+    "readerRightPanel",
+    readerShortcut(() => showRight(!shownRight)),
+    shortcutOptions,
+  );
+  useShortcut(
+    "readerBookmark",
+    readerShortcut(() => void toggleBookmark()),
+    shortcutOptions,
+  );
+  useShortcut(
+    "readerFullscreen",
+    readerShortcut(() => void toggleFullscreen()),
+    shortcutOptions,
+  );
   const zoomShortcut = (direction: 1 | -1) => (event: KeyboardEvent) => {
     if (!isTypingTarget(event) && !document.querySelector(openOverlay)) engine?.zoom?.(direction);
   };
@@ -743,7 +1007,15 @@ function ReaderContent() {
   useEffect(() => {
     if (doc?.format !== "pdf" || !engine || presenting) return;
     const onKey = (e: KeyboardEvent) => {
-      if (isTypingTarget(e) || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || (e.key !== "0" && e.key !== "1") || document.querySelector(openOverlay)) return;
+      if (
+        isTypingTarget(e) ||
+        !(e.ctrlKey || e.metaKey) ||
+        e.altKey ||
+        e.shiftKey ||
+        (e.key !== "0" && e.key !== "1") ||
+        document.querySelector(openOverlay)
+      )
+        return;
       e.preventDefault();
       const zoom: ZoomMode = e.key === "0" ? "fit-width" : 1;
       window.dispatchEvent(new CustomEvent("bookshelf:set-pdf-zoom", { detail: zoom }));
@@ -769,7 +1041,12 @@ function ReaderContent() {
     if (!doc) return;
     const h = useReader.getState().highlights.find((x) => x.id === highlightId);
     try {
-      const n = await api.createNote({ documentId: doc.id, highlightId, title: h ? h.text.slice(0, 60) : "", body: h ? `> ${h.text.replace(/\n+/g, " ")}\n\n` : "" });
+      const n = await api.createNote({
+        documentId: doc.id,
+        highlightId,
+        title: h ? h.text.slice(0, 60) : "",
+        body: h ? `> ${h.text.replace(/\n+/g, " ")}\n\n` : "",
+      });
       set({ activeHighlight: null });
       showRight(true);
       setRightTab("notes");
@@ -790,30 +1067,68 @@ function ReaderContent() {
   useBackHandler(presenting, () => setPresenting(false), BackPriority.readerPanel);
 
   // The full-page states have no header, so on Windows they get a caption strip for the window buttons.
-  if (error) return <div className="flex h-full flex-col"><CaptionStrip /><div className="min-h-0 flex-1"><EngineError message={error} onRetry={retry} /></div></div>;
-  if (!doc || doc.id !== id || (!doc.missing && !readerReady)) return <div className="flex h-full flex-col bg-bg"><CaptionStrip /><div className="min-h-0 flex-1"><EngineLoading /></div></div>;
+  if (error)
+    return (
+      <div className="flex h-full flex-col">
+        <CaptionStrip />
+        <div className="min-h-0 flex-1">
+          <EngineError message={error} onRetry={retry} />
+        </div>
+      </div>
+    );
+  if (!doc || doc.id !== id || (!doc.missing && !readerReady))
+    return (
+      <div className="flex h-full flex-col bg-bg">
+        <CaptionStrip />
+        <div className="min-h-0 flex-1">
+          <EngineLoading />
+        </div>
+      </div>
+    );
   if (doc.missing) {
     return (
       <div className="flex h-full flex-col bg-bg">
-      <CaptionStrip />
-      <div className="grid min-h-0 flex-1 place-items-center">
-        <EmptyState
-          icon={Bookmark}
-          title="File not found"
-          description={<>BookShelf can't find <span className="font-medium">{doc.fileName}</span> at its saved location. Your highlights and notes are safe — locate the file to continue.</>}
-          action={
-            <div className="flex gap-2">
-              <Button onClick={back}>Go back</Button>
-              <Button variant="primary" onClick={async () => { await relinkDocument(doc); const d = await api.getDocument(doc.id); if (!d.missing) navigate(0); }}>Locate file…</Button>
-            </div>
-          }
-        />
-      </div>
+        <CaptionStrip />
+        <div className="grid min-h-0 flex-1 place-items-center">
+          <EmptyState
+            icon={Bookmark}
+            title="File not found"
+            description={
+              <>
+                BookShelf can't find <span className="font-medium">{doc.fileName}</span> at its saved location. Your highlights and notes
+                are safe — locate the file to continue.
+              </>
+            }
+            action={
+              <div className="flex gap-2">
+                <Button onClick={back}>Go back</Button>
+                <Button
+                  variant="primary"
+                  onClick={async () => {
+                    await relinkDocument(doc);
+                    const d = await api.getDocument(doc.id);
+                    if (!d.missing) navigate(0);
+                  }}
+                >
+                  Locate file…
+                </Button>
+              </div>
+            }
+          />
+        </div>
       </div>
     );
   }
 
-  const Engine = { pdf: PdfEngine, epub: EpubEngine, txt: TextEngine, md: TextEngine, cbz: ComicEngine, docx: DocxEngine, pptx: PptxEngine }[doc.format];
+  const Engine = {
+    pdf: PdfEngine,
+    epub: EpubEngine,
+    txt: TextEngine,
+    md: TextEngine,
+    cbz: ComicEngine,
+    docx: DocxEngine,
+    pptx: PptxEngine,
+  }[doc.format];
   const progress = location?.progress ?? doc.progress;
   const readingStyle = {
     "--reading-bg": palette.bg,
@@ -846,7 +1161,9 @@ function ReaderContent() {
     setPresenting(true);
   };
   const showReadAloud = doc.format !== "cbz" && doc.format !== "pptx";
-  const startReadAloud = () => { if (readAloudSource) readAloud.start(readAloudSource); };
+  const startReadAloud = () => {
+    if (readAloudSource) readAloud.start(readAloudSource);
+  };
   const restoreReadAloudFocus = () => {
     const trigger = document.getElementById(phone ? "reader-controls" : "reader-read-aloud");
     const headerVisible = !immersive && !presenting && !(fullscreen && chromeHidden);
@@ -855,37 +1172,115 @@ function ReaderContent() {
   const footerHidden = fullscreen || immersive || presenting;
 
   return (
-    <div className={cn("flex h-full flex-col bg-bg", phoneChrome)} style={readingStyle} onMouseMove={(e) => fullscreen && setChromeHidden(e.clientY > 70 && !(e.target instanceof Element && e.target.closest("header, [role='search']")))}>
-      <header ref={headerRef} {...dragRegion(!fullscreen)} className={cn("z-20 flex min-h-12 shrink-0 items-center gap-1 border-b border-border bg-bg px-2 pt-safe-t transition-[transform,translate,opacity] duration-(--motion-fast) ease-(--motion-ease) max-md:min-h-10 max-md:[&_button]:size-10 max-md:[&_button_svg]:size-4", phoneChrome, (immersive || presenting) && "hidden", fullscreen && "absolute inset-x-0 top-0 shadow-md", ownTitleBar() && !fullscreen && "pe-0", fullscreen && chromeHidden && "pointer-events-none -translate-y-full opacity-0", idleChromeHidden && "pointer-events-none opacity-0 has-[:focus-visible]:pointer-events-auto has-[:focus-visible]:opacity-100")}>
-        <IconButton label="Back" onClick={back}><ArrowLeft className="rtl:-scale-x-100" /></IconButton>
+    <div
+      className={cn("flex h-full flex-col bg-bg", phoneChrome)}
+      style={readingStyle}
+      onMouseMove={(e) =>
+        fullscreen && setChromeHidden(e.clientY > 70 && !(e.target instanceof Element && e.target.closest("header, [role='search']")))
+      }
+    >
+      <header
+        ref={headerRef}
+        {...dragRegion(!fullscreen)}
+        className={cn(
+          "z-20 flex min-h-12 shrink-0 items-center gap-1 border-b border-border bg-bg px-2 pt-safe-t transition-[transform,translate,opacity] duration-(--motion-fast) ease-(--motion-ease) max-md:min-h-10 max-md:[&_button]:size-10 max-md:[&_button_svg]:size-4",
+          phoneChrome,
+          (immersive || presenting) && "hidden",
+          fullscreen && "absolute inset-x-0 top-0 shadow-md",
+          ownTitleBar() && !fullscreen && "pe-0",
+          fullscreen && chromeHidden && "pointer-events-none -translate-y-full opacity-0",
+          idleChromeHidden && "pointer-events-none opacity-0 has-[:focus-visible]:pointer-events-auto has-[:focus-visible]:opacity-100",
+        )}
+      >
+        <IconButton label="Back" onClick={back}>
+          <ArrowLeft className="rtl:-scale-x-100" />
+        </IconButton>
         {doc.format === "pdf" && <PdfHistoryControls history={engine?.history} />}
-        {!phone && <IconButton data-tour="reader-contents" label="Contents & bookmarks" shortcut="Ctrl+[" active={leftOpen} onClick={() => showLeft(!shownLeft)}><PanelLeft className="rtl:-scale-x-100" /></IconButton>}
+        {!phone && (
+          <IconButton
+            data-tour="reader-contents"
+            label="Contents & bookmarks"
+            shortcut="Ctrl+["
+            active={leftOpen}
+            onClick={() => showLeft(!shownLeft)}
+          >
+            <PanelLeft className="rtl:-scale-x-100" />
+          </IconButton>
+        )}
         <div className="mx-2 min-w-0 flex-1">
-          <div className="truncate text-[13px] font-semibold leading-tight"><bdi dir="auto">{doc.title}</bdi></div>
-          <div className="truncate text-[12px] text-muted max-md:text-[10px] max-md:text-(color:--reading-fg) max-md:opacity-70"><bdi dir="auto">{(phone ? [location?.label] : [doc.author, location?.label]).filter(Boolean).join(" · ")}</bdi></div>
+          <div className="truncate text-[13px] font-semibold leading-tight">
+            <bdi dir="auto">{doc.title}</bdi>
+          </div>
+          <div className="truncate text-[12px] text-muted max-md:text-[10px] max-md:text-(color:--reading-fg) max-md:opacity-70">
+            <bdi dir="auto">{(phone ? [location?.label] : [doc.author, location?.label]).filter(Boolean).join(" · ")}</bdi>
+          </div>
         </div>
         {!phone && (
           <>
             {doc.format === "pdf" && <PdfZoomControls state={pdfZoom} />}
             <span className="hidden md:contents">
               <div className="mx-1 h-5 w-px bg-border" />
-              <IconButton label="Previous" onClick={() => engine?.prev()}><ChevronLeft className="rtl:-scale-x-100" /></IconButton>
-              <IconButton label="Next" onClick={() => engine?.next()}><ChevronRight className="rtl:-scale-x-100" /></IconButton>
-              <IconButton label="Find in document" shortcut="Ctrl+F" onClick={openFind}><Search /></IconButton>
+              <IconButton label="Previous" onClick={() => engine?.prev()}>
+                <ChevronLeft className="rtl:-scale-x-100" />
+              </IconButton>
+              <IconButton label="Next" onClick={() => engine?.next()}>
+                <ChevronRight className="rtl:-scale-x-100" />
+              </IconButton>
+              <IconButton label="Find in document" shortcut="Ctrl+F" onClick={openFind}>
+                <Search />
+              </IconButton>
             </span>
             {showReadAloud && (
-              <IconButton id="reader-read-aloud" label="Read aloud" active={readAloudOpen} disabled={!readAloudSource} onClick={startReadAloud}><Headphones /></IconButton>
+              <IconButton
+                id="reader-read-aloud"
+                label="Read aloud"
+                active={readAloudOpen}
+                disabled={!readAloudSource}
+                onClick={startReadAloud}
+              >
+                <Headphones />
+              </IconButton>
             )}
-            <ResponsivePopover open={desktopDisplay} onOpenChange={setDesktopDisplay} title="Display settings" trigger={<Button data-tour="reader-display" variant="ghost" size="icon" aria-label="Display settings"><Type /></Button>} align="end" className="p-4">
-              {desktopDisplay && <TypographyPopover format={doc.format} onPresent={startPresentation} book={bookTypography} defaults={defaults} effective={typography} />}
+            <ResponsivePopover
+              open={desktopDisplay}
+              onOpenChange={setDesktopDisplay}
+              title="Display settings"
+              trigger={
+                <Button data-tour="reader-display" variant="ghost" size="icon" aria-label="Display settings">
+                  <Type />
+                </Button>
+              }
+              align="end"
+              className="p-4"
+            >
+              {desktopDisplay && (
+                <TypographyPopover
+                  format={doc.format}
+                  onPresent={startPresentation}
+                  book={bookTypography}
+                  defaults={defaults}
+                  effective={typography}
+                />
+              )}
             </ResponsivePopover>
           </>
         )}
-        {phone && doc.format === "pdf" && <IconButton label="Find in PDF" onClick={openFind}><Search /></IconButton>}
-        <IconButton label={currentBookmark ? "Remove bookmark" : "Bookmark this page"} shortcut="Ctrl+D" onClick={toggleBookmark} active={!!currentBookmark}>
+        {phone && doc.format === "pdf" && (
+          <IconButton label="Find in PDF" onClick={openFind}>
+            <Search />
+          </IconButton>
+        )}
+        <IconButton
+          label={currentBookmark ? "Remove bookmark" : "Bookmark this page"}
+          shortcut="Ctrl+D"
+          onClick={toggleBookmark}
+          active={!!currentBookmark}
+        >
           <span aria-hidden="true" className="relative grid place-items-center">
             <Bookmark className={cn(currentBookmark && "opacity-0")} />
-            <span ref={ribbon} className={cn("absolute inset-0 grid place-items-center text-accent", !currentBookmark && "opacity-0")}><BookmarkCheck /></span>
+            <span ref={ribbon} className={cn("absolute inset-0 grid place-items-center text-accent", !currentBookmark && "opacity-0")}>
+              <BookmarkCheck />
+            </span>
           </span>
         </IconButton>
         {phone ? (
@@ -893,25 +1288,72 @@ function ReaderContent() {
             open={menu !== null}
             onOpenChange={(open) => setMenu(open ? "actions" : null)}
             title={menu === "display" ? "Display settings" : "Reader controls"}
-            trigger={<Button id="reader-controls" data-tour="reader-controls" variant="ghost" size="icon" aria-label="Reader controls"><Ellipsis /></Button>}
+            trigger={
+              <Button id="reader-controls" data-tour="reader-controls" variant="ghost" size="icon" aria-label="Reader controls">
+                <Ellipsis />
+              </Button>
+            }
           >
             {menu === "display" ? (
               <>
-                <ReaderMenuRow icon={ArrowLeft} directional onClick={() => setMenu("actions")}>Reader controls</ReaderMenuRow>
-                <TypographyPopover format={doc.format} onPresent={startPresentation} book={bookTypography} defaults={defaults} effective={typography} />
+                <ReaderMenuRow icon={ArrowLeft} directional onClick={() => setMenu("actions")}>
+                  Reader controls
+                </ReaderMenuRow>
+                <TypographyPopover
+                  format={doc.format}
+                  onPresent={startPresentation}
+                  book={bookTypography}
+                  defaults={defaults}
+                  effective={typography}
+                />
               </>
             ) : (
               <>
-                <ReaderMenuRow icon={PanelLeft} directional onClick={() => selectMenuAction(() => { setLeftTab("contents"); showLeft(true); })}>Contents & bookmarks</ReaderMenuRow>
-                <ReaderMenuRow icon={Search} onClick={() => selectMenuAction(openFind)}>Find in document</ReaderMenuRow>
-                {readAloudSource && <ReaderMenuRow icon={Headphones} onClick={() => selectMenuAction(startReadAloud)}>Read aloud</ReaderMenuRow>}
-                <ReaderMenuRow icon={Type} onClick={() => setMenu("display")}>Display settings</ReaderMenuRow>
-                {doc.format === "pdf" && <div className="flex min-h-12 flex-wrap items-center justify-between px-3"><span className="text-sm font-medium">Zoom</span><PdfZoomControls state={pdfZoom} /></div>}
-                <ReaderMenuRow icon={PanelRight} directional onClick={() => selectMenuAction(() => showRight(true))}>Highlights, notes & info</ReaderMenuRow>
-                <ReaderMenuRow icon={Maximize} onClick={() => selectMenuAction(toggleImmersive)}>Full screen</ReaderMenuRow>
+                <ReaderMenuRow
+                  icon={PanelLeft}
+                  directional
+                  onClick={() =>
+                    selectMenuAction(() => {
+                      setLeftTab("contents");
+                      showLeft(true);
+                    })
+                  }
+                >
+                  Contents & bookmarks
+                </ReaderMenuRow>
+                <ReaderMenuRow icon={Search} onClick={() => selectMenuAction(openFind)}>
+                  Find in document
+                </ReaderMenuRow>
+                <ReaderMenuRow icon={Search} onClick={() => selectMenuAction(() => setToolsOpen(true))}>
+                  Translate & dictionary
+                </ReaderMenuRow>
+                {readAloudSource && (
+                  <ReaderMenuRow icon={Headphones} onClick={() => selectMenuAction(startReadAloud)}>
+                    Read aloud
+                  </ReaderMenuRow>
+                )}
+                <ReaderMenuRow icon={Type} onClick={() => setMenu("display")}>
+                  Display settings
+                </ReaderMenuRow>
+                {doc.format === "pdf" && (
+                  <div className="flex min-h-12 flex-wrap items-center justify-between px-3">
+                    <span className="text-sm font-medium">Zoom</span>
+                    <PdfZoomControls state={pdfZoom} />
+                  </div>
+                )}
+                <ReaderMenuRow icon={PanelRight} directional onClick={() => selectMenuAction(() => showRight(true))}>
+                  Highlights, notes & info
+                </ReaderMenuRow>
+                <ReaderMenuRow icon={Maximize} onClick={() => selectMenuAction(toggleImmersive)}>
+                  Full screen
+                </ReaderMenuRow>
                 <div className="grid grid-cols-2 border-t border-border">
-                  <ReaderMenuRow icon={ChevronLeft} directional onClick={() => selectMenuAction(() => engine?.prev())}>Previous</ReaderMenuRow>
-                  <ReaderMenuRow icon={ChevronRight} directional onClick={() => selectMenuAction(() => engine?.next())}>Next</ReaderMenuRow>
+                  <ReaderMenuRow icon={ChevronLeft} directional onClick={() => selectMenuAction(() => engine?.prev())}>
+                    Previous
+                  </ReaderMenuRow>
+                  <ReaderMenuRow icon={ChevronRight} directional onClick={() => selectMenuAction(() => engine?.next())}>
+                    Next
+                  </ReaderMenuRow>
                 </div>
               </>
             )}
@@ -919,11 +1361,18 @@ function ReaderContent() {
         ) : (
           <>
             <span className="hidden md:contents">
+              <IconButton label="Translate & dictionary" onClick={() => setToolsOpen(true)}>
+                <Languages />
+              </IconButton>
               <EyeComfortToggle />
               <ThemeToggle />
-              <IconButton label={fullscreen ? "Exit full screen" : "Full screen"} shortcut="F11" onClick={toggleFullscreen}>{fullscreen ? <Minimize /> : <Maximize />}</IconButton>
+              <IconButton label={fullscreen ? "Exit full screen" : "Full screen"} shortcut="F11" onClick={toggleFullscreen}>
+                {fullscreen ? <Minimize /> : <Maximize />}
+              </IconButton>
             </span>
-            <IconButton label="Highlights, notes & info" shortcut="Ctrl+]" active={rightOpen} onClick={() => showRight(!shownRight)}><PanelRight className="rtl:-scale-x-100" /></IconButton>
+            <IconButton label="Highlights, notes & info" shortcut="Ctrl+]" active={rightOpen} onClick={() => showRight(!shownRight)}>
+              <PanelRight className="rtl:-scale-x-100" />
+            </IconButton>
           </>
         )}
         {!fullscreen && <WindowControls className="ms-1" />}
@@ -931,7 +1380,13 @@ function ReaderContent() {
 
       <div ref={panelWidths.rowRef} className="relative flex min-h-0 flex-1">
         <SidePanel side="left" open={leftPanelOpen} onClose={() => showLeft(false)} {...panelWidths.left}>
-          <LeftPanel tab={leftTab} setTab={setLeftTab} onPickSearchResult={() => { if (phone) showLeft(false); }} />
+          <LeftPanel
+            tab={leftTab}
+            setTab={setLeftTab}
+            onPickSearchResult={() => {
+              if (phone) showLeft(false);
+            }}
+          />
         </SidePanel>
         <main data-reader-surface="" data-tour="reader-surface" tabIndex={-1} className="relative min-w-0 flex-1 focus:outline-none">
           <div className="absolute inset-0 overflow-clip">
@@ -940,9 +1395,16 @@ function ReaderContent() {
                 <ReaderRetry.Provider value={retry}>
                   <Suspense key={attempt} fallback={<EngineLoading />}>
                     {doc.format === "pdf" ? (
-                      <PdfEngine key={doc.id} doc={doc} initial={initial ?? null} presenting={presenting}
-                        findTarget={routeQuery ? { key: routeKey, query: routeQuery, locator: routeLocator ?? undefined } : undefined} />
-                    ) : <Engine key={doc.id} doc={doc} initial={initial ?? null} />}
+                      <PdfEngine
+                        key={doc.id}
+                        doc={doc}
+                        initial={initial ?? null}
+                        presenting={presenting}
+                        findTarget={routeQuery ? { key: routeKey, query: routeQuery, locator: routeLocator ?? undefined } : undefined}
+                      />
+                    ) : (
+                      <Engine key={doc.id} doc={doc} initial={initial ?? null} />
+                    )}
                   </Suspense>
                 </ReaderRetry.Provider>
               </ReadingTypographyContext>
@@ -964,20 +1426,78 @@ function ReaderContent() {
             returnFocus={restoreReadAloudFocus}
           />
         )}
-        <footer className={cn("flex min-h-7 items-center gap-3 border-t border-border bg-bg px-4 pb-safe-b text-[11px] tabular-nums text-subtle transition-opacity duration-(--motion-fast) ease-(--motion-ease)", phoneChrome, footerHidden && "hidden", idleChromeHidden && "pointer-events-none opacity-0")}>
+        <footer
+          className={cn(
+            "flex min-h-7 items-center gap-3 border-t border-border bg-bg px-4 pb-safe-b text-[11px] tabular-nums text-subtle transition-opacity duration-(--motion-fast) ease-(--motion-ease)",
+            phoneChrome,
+            footerHidden && "hidden",
+            idleChromeHidden && "pointer-events-none opacity-0",
+          )}
+        >
           {doc.format === "pdf" && engine && location?.page && location.total ? (
             <PdfPageBox page={location.page} total={location.total} jump={(page) => engine.goTo(String(page))} />
-          ) : <span>{location?.page && location.total && doc.format !== "epub" ? <bdi dir="ltr">{location.page} / {location.total}</bdi> : <bdi dir="auto">{location?.label}</bdi>}</span>}
+          ) : (
+            <span>
+              {location?.page && location.total && doc.format !== "epub" ? (
+                <bdi dir="ltr">
+                  {location.page} / {location.total}
+                </bdi>
+              ) : (
+                <bdi dir="auto">{location?.label}</bdi>
+              )}
+            </span>
+          )}
           <div className="relative h-1 flex-1 overflow-hidden rounded-full bg-border/70">
             <div className="h-full origin-left bg-accent rtl:origin-right" style={{ transform: `scaleX(${progress})` }} />
             <ChapterProgressTicks surface={surface} />
           </div>
-          <Tooltip content="Overall progress" side="top"><span>{Math.round(progress * 100)}%</span></Tooltip>
+          <Tooltip content="Overall progress" side="top">
+            <span>{Math.round(progress * 100)}%</span>
+          </Tooltip>
         </footer>
       </div>
 
+      <Dialog open={toolsOpen} onOpenChange={setToolsOpen}>
+        <DialogContent
+          title="Translate & dictionary"
+          description="Enter text or select it in the book. Download a language pack here on first use or in Settings > Library."
+        >
+          <Textarea
+            aria-label="Text to look up"
+            value={lookupText}
+            onChange={(e) => setLookupText(e.target.value)}
+          />
+          <div className="flex flex-wrap gap-2">
+            <Button
+              disabled={!lookupText.trim()}
+              onClick={() => {
+                setToolsOpen(false);
+                openTranslate({
+                  text: lookupText.trim(),
+                  rect: { x: innerWidth / 2, y: 80, w: 1, h: 1 },
+                  docId: doc.id,
+                  language: doc.language,
+                });
+              }}
+            >
+              Translate
+            </Button>
+            <Button
+              disabled={!lookupText.trim() || /\s/.test(lookupText.trim())}
+              onClick={() => {
+                setToolsOpen(false);
+                useDefine.getState().open({ word: lookupText.trim(), rect: { x: innerWidth / 2, y: 80, w: 1, h: 1 } });
+              }}
+            >
+              Define one word
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
       {!presenting && <TranslateCard />}
-      {!presenting && <SelectionPopover onReadAloud={readAloudSource ? (selection) => readAloud.start(readAloudSource, selection) : undefined} />}
+      {!presenting && (
+        <SelectionPopover onReadAloud={readAloudSource ? (selection) => readAloud.start(readAloudSource, selection) : undefined} />
+      )}
       {!presenting && <DefineHost />}
       {!presenting && <HighlightPopover onAddNote={addNoteForHighlight} />}
       {!presenting && <HighlightMotion surface={surface} />}

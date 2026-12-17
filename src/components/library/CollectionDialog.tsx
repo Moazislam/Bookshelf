@@ -23,7 +23,19 @@ export function collectionOptions(collections: Collection[], exclude?: string) {
   return out;
 }
 
-export function CollectionDialog({ open, onOpenChange, collection, parentId, onCreated }: { open: boolean; onOpenChange: (v: boolean) => void; collection?: Collection; parentId?: string | null; onCreated?: (c: Collection) => void }) {
+export function CollectionDialog({
+  open,
+  onOpenChange,
+  collection,
+  parentId,
+  onCreated,
+}: {
+  open: boolean;
+  onOpenChange: (v: boolean) => void;
+  collection?: Collection;
+  parentId?: string | null;
+  onCreated?: (c: Collection) => void;
+}) {
   const formId = useId();
   const collections = useLibrary((s) => s.collections);
   const refresh = useLibrary((s) => s.refreshCollections);
@@ -67,24 +79,46 @@ export function CollectionDialog({ open, onOpenChange, collection, parentId, onC
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent title={collection ? "Edit collection" : "New collection"} description="A book can belong to several collections." footer={
+      <DialogContent
+        title={collection ? "Edit collection" : "New collection"}
+        description="A book can belong to several collections."
+        footer={
           <DialogFooter className="mt-0">
             <Button onClick={() => onOpenChange(false)}>Cancel</Button>
             <Button variant="primary" type="submit" form={formId} disabled={!name.trim() || busy}>
               {busy ? "Saving…" : collection ? "Save" : "Create collection"}
             </Button>
           </DialogFooter>
-      }>
+        }
+      >
         <form id={formId} onSubmit={submit} className="flex flex-col gap-4">
           <Field label="Name">
-            <Input dir="auto" autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Philosophy, Thesis research" maxLength={80} />
+            <Input
+              dir="auto"
+              autoFocus
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="e.g. Philosophy, Thesis research"
+              maxLength={80}
+            />
           </Field>
           <Field label="Description">
-            <Textarea dir="auto" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Optional" className="min-h-16" />
+            <Textarea
+              dir="auto"
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              placeholder="Optional"
+              className="min-h-16"
+            />
           </Field>
           <Field label="Inside">
-            <Picker title="Inside" className="w-full" value={parent} onChange={setParent}
-              options={[{ id: "", label: "Top level" }, ...collectionOptions(collections, collection?.id)]} />
+            <Picker
+              title="Inside"
+              className="w-full"
+              value={parent}
+              onChange={setParent}
+              options={[{ id: "", label: "Top level" }, ...collectionOptions(collections, collection?.id)]}
+            />
           </Field>
           <Field label="Colour">
             <div className="flex flex-wrap gap-2">
@@ -95,7 +129,10 @@ export function CollectionDialog({ open, onOpenChange, collection, parentId, onC
                   onClick={() => setColor(k)}
                   aria-label={k}
                   aria-pressed={color === k}
-                  className={cn("grid size-7 max-md:size-11 place-items-center rounded-full ring-offset-2 ring-offset-surface transition", color === k && "ring-2 ring-fg/40")}
+                  className={cn(
+                    "grid size-7 max-md:size-11 place-items-center rounded-full ring-offset-2 ring-offset-surface transition",
+                    color === k && "ring-2 ring-fg/40",
+                  )}
                   style={{ background: v }}
                 >
                   {color === k && <Check className="size-3.5 text-white" />}

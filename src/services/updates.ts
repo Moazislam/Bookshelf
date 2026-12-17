@@ -29,7 +29,8 @@ const APK_PATH = "/Moazislam/Bookshelf/releases/download/";
 // Build-time opt-in for emulator testing: a JSON release payload used instead of the GitHub API.
 // Unset in normal builds, so the production bundle never reads it.
 const TEST_RELEASE = import.meta.env.VITE_BOOKSHELF_TEST_RELEASE as string | undefined;
-const SEMVER = /^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
+const SEMVER =
+  /^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
 
 export function usesMobileUpdates() {
   return isTauri() && isMobile();
@@ -145,8 +146,13 @@ function isReleaseUrl(value: unknown): value is string {
   if (typeof value !== "string") return false;
   try {
     const url = new URL(value);
-    return url.origin === "https://github.com" && !url.username && !url.password
-      && url.pathname.startsWith(RELEASE_PATH) && url.pathname.length > RELEASE_PATH.length;
+    return (
+      url.origin === "https://github.com" &&
+      !url.username &&
+      !url.password &&
+      url.pathname.startsWith(RELEASE_PATH) &&
+      url.pathname.length > RELEASE_PATH.length
+    );
   } catch {
     return false;
   }
@@ -157,10 +163,16 @@ function describeRelease(body: string) {
   const renderer = parser.textRenderer;
   renderer.html = () => "";
   renderer.image = () => "";
-  const description = body.split(/\r?\n/).filter((line) => line.trim()).slice(0, 2).map((line) => {
-    const text = line.trim().replace(/^(?:#{1,6}|>|[-*+]|\d+[.)])\s+/, "");
-    return parser.parseInline(Lexer.lexInline(text), renderer).trim();
-  }).filter(Boolean).join("\n");
+  const description = body
+    .split(/\r?\n/)
+    .filter((line) => line.trim())
+    .slice(0, 2)
+    .map((line) => {
+      const text = line.trim().replace(/^(?:#{1,6}|>|[-*+]|\d+[.)])\s+/, "");
+      return parser.parseInline(Lexer.lexInline(text), renderer).trim();
+    })
+    .filter(Boolean)
+    .join("\n");
   const characters = Array.from(description);
   return characters.length > 180 ? `${characters.slice(0, 179).join("").trimEnd()}…` : description;
 }
@@ -168,13 +180,15 @@ function describeRelease(body: string) {
 let versionRequest: Promise<string> | undefined;
 
 export function getCurrentVersion() {
-  versionRequest ??= (isTauri() ? getVersion() : Promise.resolve(browserVersion)).then((version) => {
-    useUpdates.setState({ currentVersion: version });
-    return version;
-  }).catch((error) => {
-    versionRequest = undefined;
-    throw error;
-  });
+  versionRequest ??= (isTauri() ? getVersion() : Promise.resolve(browserVersion))
+    .then((version) => {
+      useUpdates.setState({ currentVersion: version });
+      return version;
+    })
+    .catch((error) => {
+      versionRequest = undefined;
+      throw error;
+    });
   return versionRequest;
 }
 
@@ -185,8 +199,12 @@ async function restoreUpdateState() {
     const cached = readStorage(LATEST_KEY);
     if (!cached) return;
     const latest: Partial<BookShelfRelease> | null = JSON.parse(cached);
-    if (typeof latest?.version === "string" && typeof latest.description === "string" && isReleaseUrl(latest.url)
-      && compareVersions(latest.version, currentVersion) > 0) {
+    if (
+      typeof latest?.version === "string" &&
+      typeof latest.description === "string" &&
+      isReleaseUrl(latest.url) &&
+      compareVersions(latest.version, currentVersion) > 0
+    ) {
       useUpdates.setState({ latest: { version: latest.version, url: latest.url, description: latest.description }, available: true });
     } else {
       writeStorage(LATEST_KEY, null);
@@ -311,7 +329,7 @@ async function runAndroidInstall(release: BookShelfRelease) {
     showDownload(null);
     let accepting = true;
     const unlisten = await api.onAndroidUpdateProgress(({ downloaded, total }) => {
-      if (accepting && total) showDownload(Math.min(100, Math.floor(downloaded / total * 100)));
+      if (accepting && total) showDownload(Math.min(100, Math.floor((downloaded / total) * 100)));
     });
     stopProgress = () => {
       accepting = false;
@@ -323,7 +341,7 @@ async function runAndroidInstall(release: BookShelfRelease) {
 
     if (!info.canInstall) {
       toast.dismiss(PROGRESS_TOAST);
-      if (!await confirmInstallPermission()) return;
+      if (!(await confirmInstallPermission())) return;
     }
     useUpdates.setState({ installation: { phase: "installing" } });
     toast.loading(`Installing BookShelf ${release.version}…`, {
@@ -401,7 +419,7 @@ async function runInstall(release: BookShelfRelease) {
             break;
           case "Progress":
             downloaded += event.data.chunkLength;
-            if (total) showDownload(Math.min(100, Math.floor(downloaded / total * 100)));
+            if (total) showDownload(Math.min(100, Math.floor((downloaded / total) * 100)));
             break;
         }
       });
@@ -487,18 +505,37 @@ function notifyRelease(release: BookShelfRelease, manual: boolean) {
 
   toast(title, {
     ...options,
-    description: createElement("div", null,
+    description: createElement(
+      "div",
+      null,
       release.description || null,
-      createElement("div", { className: "mt-2 flex flex-wrap gap-2" },
+      createElement(
+        "div",
+        { className: "mt-2 flex flex-wrap gap-2" },
         createElement(Button, { size: "sm", variant: "primary", onClick: () => installUpdate(release) }, "Install"),
-        createElement(Button, { size: "sm", onClick: () => {
-          toast.dismiss(RELEASE_TOAST);
-          showRelease();
-        } }, "What's new"),
-        createElement(Button, { size: "sm", variant: "ghost", onClick: () => {
-          dismiss();
-          toast.dismiss(RELEASE_TOAST);
-        } }, "Later"),
+        createElement(
+          Button,
+          {
+            size: "sm",
+            onClick: () => {
+              toast.dismiss(RELEASE_TOAST);
+              showRelease();
+            },
+          },
+          "What's new",
+        ),
+        createElement(
+          Button,
+          {
+            size: "sm",
+            variant: "ghost",
+            onClick: () => {
+              dismiss();
+              toast.dismiss(RELEASE_TOAST);
+            },
+          },
+          "Later",
+        ),
       ),
     ),
   });
@@ -527,9 +564,10 @@ async function fetchRelease() {
   if (draft === true || prerelease === true) throw new Error("GitHub did not return a stable release");
   if (typeof tag_name !== "string" || !isReleaseUrl(html_url)) throw new Error("Invalid GitHub release response");
 
-  const latest = compareVersions(tag_name, installed) > 0
-    ? { version: tag_name.replace(/^v/, ""), url: html_url, description: typeof body === "string" ? describeRelease(body) : "" }
-    : null;
+  const latest =
+    compareVersions(tag_name, installed) > 0
+      ? { version: tag_name.replace(/^v/, ""), url: html_url, description: typeof body === "string" ? describeRelease(body) : "" }
+      : null;
   return { latest, assets };
 }
 
@@ -585,7 +623,9 @@ export async function checkForUpdates({ manual = false } = {}): Promise<void> {
     return;
   }
   manualRequested = manual;
-  activeCheck = requestLatestRelease().finally(() => { activeCheck = undefined; });
+  activeCheck = requestLatestRelease().finally(() => {
+    activeCheck = undefined;
+  });
   return activeCheck;
 }
 

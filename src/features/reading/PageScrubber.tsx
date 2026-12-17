@@ -23,17 +23,19 @@ export function chapterPageTicks(items: TocItem[], total: number) {
     entry.children.forEach(visit);
   };
   items.forEach(visit);
-  return [...positions].sort((a, b) => a - b).map((page) => ({
-    page,
-    progress: (page - 1) / total,
-    scrubber: total > 1 ? (page - 1) / (total - 1) : 0,
-  }));
+  return [...positions]
+    .sort((a, b) => a - b)
+    .map((page) => ({
+      page,
+      progress: (page - 1) / total,
+      scrubber: total > 1 ? (page - 1) / (total - 1) : 0,
+    }));
 }
 
 function usePdfChapterTicks() {
   const toc = useReader((s) => s.toc);
-  const total = useReader((s) => s.doc?.format === "pdf" ? s.location?.total ?? 0 : 0);
-  return useMemo(() => total > 0 ? chapterPageTicks(toc, total) : [], [toc, total]);
+  const total = useReader((s) => (s.doc?.format === "pdf" ? (s.location?.total ?? 0) : 0));
+  return useMemo(() => (total > 0 ? chapterPageTicks(toc, total) : []), [toc, total]);
 }
 
 export function ChapterProgressTicks({ surface }: { surface: RefObject<HTMLElement | null> }) {
@@ -48,7 +50,9 @@ export function ChapterProgressTicks({ surface }: { surface: RefObject<HTMLEleme
     const markdown = format === "md";
     // Word documents render inside the DOCX engine's sandboxed frame.
     const frame = markdown ? null : host.querySelector("iframe");
-    const content = markdown ? host.querySelector<HTMLElement>(".prose-reader") : frame?.contentDocument?.querySelector<HTMLElement>(".bs-docx-wrapper");
+    const content = markdown
+      ? host.querySelector<HTMLElement>(".prose-reader")
+      : frame?.contentDocument?.querySelector<HTMLElement>(".bs-docx-wrapper");
     const scroll = markdown ? content?.parentElement?.parentElement : frame?.closest<HTMLElement>("[data-docx-scroll]");
     if (!content || !scroll) return;
 
@@ -57,13 +61,16 @@ export function ChapterProgressTicks({ surface }: { surface: RefObject<HTMLEleme
       const top = scroll.getBoundingClientRect().top - (frame?.getBoundingClientRect().top ?? 0);
       const elements = content.querySelectorAll(markdown ? "h1,h2,h3" : ":scope > section.bs-docx > article p");
       // These offsets mirror the engines' chapter jumps and keep the markers on the scroll scale.
-      const positions = range > 0 ? toc.flatMap((entry, index) => {
-        const paragraph = /^p(\d+)@0$/.exec(entry.locator ?? "");
-        const target = markdown ? elements[index] : paragraph && elements[Number(paragraph[1])];
-        if (!target) return [];
-        const offset = scroll.scrollTop + target.getBoundingClientRect().top - top - (markdown ? 40 : 16);
-        return [Math.min(1, Math.max(0, offset / range))];
-      }) : [];
+      const positions =
+        range > 0
+          ? toc.flatMap((entry, index) => {
+              const paragraph = /^p(\d+)@0$/.exec(entry.locator ?? "");
+              const target = markdown ? elements[index] : paragraph && elements[Number(paragraph[1])];
+              if (!target) return [];
+              const offset = scroll.scrollTop + target.getBoundingClientRect().top - top - (markdown ? 40 : 16);
+              return [Math.min(1, Math.max(0, offset / range))];
+            })
+          : [];
       setMeasured({ toc, positions: [...new Set(positions)] });
     };
     const resize = new ResizeObserver(measure);
@@ -72,9 +79,7 @@ export function ChapterProgressTicks({ surface }: { surface: RefObject<HTMLEleme
     return () => resize.disconnect();
   }, [format, surface, toc]);
 
-  const positions = format === "pdf"
-    ? pdfTicks.map((tick) => tick.progress)
-    : measured?.toc === toc ? measured.positions : [];
+  const positions = format === "pdf" ? pdfTicks.map((tick) => tick.progress) : measured?.toc === toc ? measured.positions : [];
 
   return (
     <div aria-hidden className="pointer-events-none absolute inset-0">
@@ -321,16 +326,23 @@ export function PageScrubber({ surface }: { surface: RefObject<HTMLElement | nul
                   alt=""
                   decoding="async"
                   className="h-full w-full rounded-xs object-contain opacity-0 transition-opacity duration-(--motion-fast) ease-(--motion-ease)"
-                  onLoad={(event) => { event.currentTarget.style.opacity = "1"; }}
+                  onLoad={(event) => {
+                    event.currentTarget.style.opacity = "1";
+                  }}
                   onError={() => console.warn("Could not load comic page preview", shown)}
                 />
               )}
             </div>
-            <span dir="ltr">{shown} <span className="text-muted">/ {total}</span></span>
+            <span dir="ltr">
+              {shown} <span className="text-muted">/ {total}</span>
+            </span>
           </div>
         )}
         {/* Only the thumb column takes input; the bubble must not block the page underneath. */}
-        <div className="pointer-events-none absolute end-0 top-0 flex items-center" style={{ height: THUMB_H, transform: `translateY(${y}px)` }}>
+        <div
+          className="pointer-events-none absolute end-0 top-0 flex items-center"
+          style={{ height: THUMB_H, transform: `translateY(${y}px)` }}
+        >
           {!preview && (
             <div
               className={cn(
@@ -338,12 +350,17 @@ export function PageScrubber({ surface }: { surface: RefObject<HTMLElement | nul
                 dragging ? "scale-105" : "scale-100",
               )}
             >
-              <bdi dir="ltr">{shown} <span className="text-muted">/ {total}</span></bdi>
+              <bdi dir="ltr">
+                {shown} <span className="text-muted">/ {total}</span>
+              </bdi>
             </div>
           )}
           <div className="grid h-full w-[32px] place-items-center">
             <div
-              className={cn("h-full w-1.5 rounded-full bg-accent shadow-sm transition-transform duration-(--motion-fast) ease-(--motion-ease)", dragging ? "scale-x-[1.6]" : "scale-x-100")}
+              className={cn(
+                "h-full w-1.5 rounded-full bg-accent shadow-sm transition-transform duration-(--motion-fast) ease-(--motion-ease)",
+                dragging ? "scale-x-[1.6]" : "scale-x-100",
+              )}
             />
           </div>
         </div>

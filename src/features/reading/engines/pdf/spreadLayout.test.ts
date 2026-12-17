@@ -1,14 +1,41 @@
 import { describe, expect, it } from "vitest";
-import { createPdfRows, getFitScale, getPdfRowGeometry, getPdfRowSize, getPdfRowSizes } from "./spreadLayout";
+import {
+  createPdfRows,
+  fitRows,
+  getFitScale,
+  getPdfRowGeometry,
+  getPdfRowSize,
+  getPdfRowSizes,
+  pageVisible,
+  reflowOffset,
+} from "./spreadLayout";
 import { anchorScroll } from "./zoomMath";
 
 describe("PDF rows", () => {
   it.each([
     { spread: false, cover: true, rtl: true, expected: [[1], [2], [3], [4], [5], [6]] },
-    { spread: true, cover: false, rtl: false, expected: [[1, 2], [3, 4], [5, 6]] },
+    {
+      spread: true,
+      cover: false,
+      rtl: false,
+      expected: [
+        [1, 2],
+        [3, 4],
+        [5, 6],
+      ],
+    },
     { spread: true, cover: true, rtl: false, expected: [[1], [2, 3], [4, 5], [6]] },
     { spread: true, cover: true, rtl: true, expected: [[1], [3, 2], [5, 4], [6]] },
-    { spread: true, cover: false, rtl: true, expected: [[2, 1], [4, 3], [6, 5]] },
+    {
+      spread: true,
+      cover: false,
+      rtl: true,
+      expected: [
+        [2, 1],
+        [4, 3],
+        [6, 5],
+      ],
+    },
   ])("groups six pages with spread=$spread, cover=$cover and rtl=$rtl", ({ spread, cover, rtl, expected }) => {
     const rows = createPdfRows(6, spread, cover, rtl);
     expect(Array.from({ length: rows.count }, (_, row) => rows.pagesAt(row))).toEqual(expected);
@@ -26,7 +53,38 @@ describe("PDF rows", () => {
 });
 
 describe("PDF spread geometry", () => {
-  const sizeOf = (page: number) => page === 1 ? { w: 600, h: 800 } : { w: 800, h: 600 };
+  it("fits the widest and tallest measured pages even when the cover is smaller", () => {
+    const rows = createPdfRows(420, false, false, false);
+    const sizes = getPdfRowSizes(rows, [411, 416], (page) => ({ w: page === 411 ? 900 : 400, h: page === 416 ? 1200 : 500 }));
+    expect(fitRows([...sizes], 948, 648, 24, 16, "fit-width")).toBe(1);
+    expect(fitRows([...sizes], 948, 648, 24, 16, "fit-page")).toBe(0.5);
+  });
+
+  it("distinguishes a short partner, the gutter and a horizontally panned page", () => {
+    const frame = { x: 416, w: 500, h: 400 };
+    const box = { w: 400, h: 300 };
+    expect(pageVisible(frame, 24, { x: 16, y: 0 }, box)).toBe(false);
+    expect(pageVisible(frame, 24, { x: 17, y: 423 }, box)).toBe(true);
+    expect(pageVisible(frame, 24, { x: 17, y: 424 }, box)).toBe(false);
+  });
+
+  it.each([false, true])("keeps the full-page point centered through trim and resize (rtl=%s)", (rtl) => {
+    const pages = createPdfRows(3, true, true, rtl).pagesAt(1);
+    const frame = (trim: number, scale: number) => {
+      const size = (page: number) => ({ w: (page === 2 ? 1000 : 800) * (1 - 2 * trim), h: 1200 });
+      return getPdfRowGeometry(pages, size, scale, 16, 1800 * (1 - 2 * trim) * scale + 64).pages.find((p) => p.page === 2)!;
+    };
+    const before = { frame: frame(0, 1), trim: 0, top: 920, width: 600 };
+    const after = { frame: frame(0.1, 1.5), trim: 0.1, top: 1310, width: 480 };
+    const offset = { x: before.frame.x + 300, y: 1220 };
+    const next = reflowOffset(before, after, offset);
+    expect(next.x + after.width / 2 - after.frame.x).toBeCloseTo(750);
+    expect(next.y).toBeCloseTo(1760);
+    expect(reflowOffset(after, before, next).x).toBeCloseTo(offset.x);
+    expect(reflowOffset(before, after, { ...offset, y: 896 }).y).toBe(1286);
+  });
+
+  const sizeOf = (page: number) => (page === 1 ? { w: 600, h: 800 } : { w: 800, h: 600 });
   const pages = [2, 1];
 
   it("accounts for both singletons and spreads when measured rows differ from the default", () => {
@@ -37,7 +95,12 @@ describe("PDF spread geometry", () => {
     ]);
     const rows = createPdfRows(8, true, true, false);
     const sizes = getPdfRowSizes(rows, known.keys(), (page) => known.get(page) ?? { w: 600, h: 800 });
-    expect(sizes).toEqual(new Map([[1, { w: 1600, h: 1000 }], [2, { w: 1200, h: 800 }]]));
+    expect(sizes).toEqual(
+      new Map([
+        [1, { w: 1600, h: 1000 }],
+        [2, { w: 1200, h: 800 }],
+      ]),
+    );
   });
 
   it("fits a mixed-size pair in a phone-width viewport with a fixed gutter", () => {

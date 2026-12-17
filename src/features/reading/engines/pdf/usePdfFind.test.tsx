@@ -27,12 +27,14 @@ it("opens a library result when ready and navigates among native, OCR, and boxle
   const doc = { id: "scanned-pdf", textSource: "none", textIndexed: true } as Document;
   let page = 1;
   const currentPage = () => page;
-  const navigate = vi.fn((target: number, _recordHistory: boolean) => { page = target; });
+  const navigate = vi.fn((target: number, _recordHistory: boolean) => {
+    page = target;
+  });
   // A stopped OCR run leaves indexed text and some boxes before setting textSource.
   vi.mocked(api.hasOcrLines).mockResolvedValue(true);
-  vi.mocked(api.getOcrLines).mockImplementation(async (_id, page) => page === 2 ? [
-    { text: "OCR match", x: 0.1, y: 0.1, w: 0.3, h: 0.1, conf: 1 },
-  ] : []);
+  vi.mocked(api.getOcrLines).mockImplementation(async (_id, page) =>
+    page === 2 ? [{ text: "OCR match", x: 0.1, y: 0.1, w: 0.3, h: 0.1, conf: 1 }] : [],
+  );
   vi.mocked(api.getIndexedPdfText).mockResolvedValue([["3", "Legacy match"]]);
   const target = { key: "library-result", query: "match", locator: "3" };
   let find!: ReturnType<typeof usePdfFind>;
@@ -52,12 +54,17 @@ it("opens a library result when ready and navigates among native, OCR, and boxle
     expect(find.isOpen).toBe(true);
     expect(find.request.query).toBe("match");
     expect(navigate).toHaveBeenLastCalledWith(3, false);
-    await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(100);
+    });
     expect(find.total).toBe(3);
     expect(find.index).toBe(3);
     expect(find.activeMatch).toMatchObject({ page: 3, unpositioned: true });
     expect(api.hasOcrLines).toHaveBeenCalledExactlyOnceWith(doc.id);
-    expect(vi.mocked(api.getOcrLines).mock.calls).toEqual([[doc.id, 3], [doc.id, 2]]);
+    expect(vi.mocked(api.getOcrLines).mock.calls).toEqual([
+      [doc.id, 3],
+      [doc.id, 2],
+    ]);
     expect(api.getIndexedPdfText).toHaveBeenCalledExactlyOnceWith(doc.id);
 
     act(() => find.step(1));

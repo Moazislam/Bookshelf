@@ -1,0 +1,15 @@
+Android 17 API 37 x86_64, WebView 145.0.7632.218, PID 5367.
+Main thread excerpts from the Android ANR report. Addresses and build IDs omitted.
+native: #00 /apex/com.android.runtime/lib64/bionic/libc.so (read+7)
+native: #01 /vendor/lib64/hw/vulkan.ranchu.so (qemu_pipe_read+18)
+native: #02 /vendor/lib64/hw/vulkan.ranchu.so (QemuPipeStream::commitBufferAndReadFully+367)
+native: #03 /vendor/lib64/hw/vulkan.ranchu.so (gfxstream::vk::VulkanStreamGuest::read+84)
+native: #04 /vendor/lib64/hw/vulkan.ranchu.so (gfxstream::aemu::Stream::getBe64+43)
+native: #05 /vendor/lib64/hw/vulkan.ranchu.so (gfxstream::vk::VkEncoder::vkEnumerateInstanceExtensionProperties+607)
+native: #06 /vendor/lib64/hw/vulkan.ranchu.so (gfxstream::vk::ResourceTracker::on_vkEnumerateInstanceExtensionProperties+968)
+native: #07 /vendor/lib64/hw/vulkan.ranchu.so ((anonymous namespace)::get_instance_extensions+110)
+native: #08 /vendor/lib64/hw/vulkan.ranchu.so (gfxstream_vk_EnumerateInstanceExtensionProperties+31)
+native: #09 /system/lib64/libvulkan.so (vulkan::driver::OpenHAL+2079)
+native: #10 /system/lib64/libvulkan.so (vulkan::api::::EnsureInitialized+59)
+native: #11 /system/lib64/libvulkan.so (vulkan::api::EnumerateInstanceVersion+29)
+at android.webkit.WebView.onDraw(WebView.java:2969)

@@ -32,6 +32,9 @@ describe("anchorScroll", () => {
 
 describe("zoom limits and steps", () => {
   it("clamps to the supported zoom range", () => {
+    expect(clampZoom(0.12, 0.41)).toBe(0.41);
+    expect(nextStep(0.5, -1, 0.41)).toBe(0.41);
+    expect(nextStep(0.1, -1, 0.04)).toBe(0.04);
     expect(clampZoom(0.01)).toBe(0.1);
     expect(clampZoom(1.33)).toBe(1.33);
     expect(clampZoom(30)).toBe(16);
@@ -62,8 +65,7 @@ describe("trimScrollPadding", () => {
   });
 
   it("keeps the visible portion of the leading padding", () => {
-    expect(trimScrollPadding({ ...padding, scrollOffset: 30.5 }))
-      .toEqual({ start: 50, end: 0, scrollOffset: 0.5 });
+    expect(trimScrollPadding({ ...padding, scrollOffset: 30.5 })).toEqual({ start: 50, end: 0, scrollOffset: 0.5 });
   });
 
   it("keeps only enough trailing padding to preserve the current scroll offset", () => {

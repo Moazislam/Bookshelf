@@ -10,12 +10,14 @@ import { cn } from "@/utils";
 import type { Document } from "@/types";
 import { EngineError, EngineLoading, useReadingPalette, useTypography } from "./common";
 import { PdfBitmapCache } from "./pdf/bitmapCache";
+import { createMarginDetector, croppedOffset, fullPageX } from "./pdf/margins";
 import { PdfPage } from "./pdf/PdfPage";
-import { PdfRenderQueue } from "./pdf/renderQueue";
+import { bitmapKey, previewOutputScale, releaseCanvas, renderCanvas } from "./pdf/pageRendering";
+import { OVERSCAN_PRIORITY, PdfRenderQueue } from "./pdf/renderQueue";
 import { usePdfZoom } from "./pdf/usePdfZoom";
 import { clampZoom, CSS_PIXELS_PER_POINT, trimScrollPadding, type Point, type ZoomMode } from "./pdf/zoomMath";
-import { createPdfRows, getFitScale, getPdfRowGeometry, getPdfRowSize, getPdfRowSizes } from "./pdf/spreadLayout";
-import { rotatePdfPoint, rotatePdfRect } from "./pdf/rotation";
+import { createPdfRows, fitRows, getPdfRowGeometry, getPdfRowSize, getPdfRowSizes, pageVisible, reflowOffset } from "./pdf/spreadLayout";
+import { normalizePdfRotation, rotatePdfPoint, rotatePdfRect } from "./pdf/rotation";
 import { PdfFindBar } from "./pdf/PdfFindBar";
 import { usePdfFind, type PdfFindTarget } from "./pdf/usePdfFind";
 import { usePdfTextSources } from "./pdf/usePdfTextSources";
@@ -80,15 +82,22 @@ function mergeRects(rects: Rect[]): Rect[] {
   for (const r of sorted) {
     const last = out[out.length - 1];
     if (last && last.p === r.p && Math.abs(last.y - r.y) < Math.min(last.h, r.h) * 0.5 && r.x <= last.x + last.w + 0.012) {
-      const x1 = Math.min(last.x, r.x), y1 = Math.min(last.y, r.y);
-      const x2 = Math.max(last.x + last.w, r.x + r.w), y2 = Math.max(last.y + last.h, r.y + r.h);
+      const x1 = Math.min(last.x, r.x),
+        y1 = Math.min(last.y, r.y);
+      const x2 = Math.max(last.x + last.w, r.x + r.w),
+        y2 = Math.max(last.y + last.h, r.y + r.h);
       Object.assign(last, { x: x1, y: y1, w: x2 - x1, h: y2 - y1 });
     } else out.push({ ...r });
   }
   return out;
 }
 
-export function PdfEngine({ doc, initial, presenting = false, findTarget }: {
+export const PdfEngine = memo(function PdfEngine({
+  doc,
+  initial,
+  presenting = false,
+  findTarget,
+}: {
   doc: Document;
   initial: string | null;
   presenting?: boolean;
@@ -112,8 +121,7 @@ export function PdfEngine({ doc, initial, presenting = false, findTarget }: {
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [base, setBase] = useState({ w: 612, h: 792 });
-  const sizes = useRef(new Map<number, { w: number; h: number }>());
-  const [sizeVersion, setSizeVersion] = useState(0);
+  const [sizes, setSizes] = useState(new Map<number, { w: number; h: number }>());
   const [zoom, setZoom] = useState<ZoomMode>(zoomSetting);
   // Track the device pixel ratio: when the WebView's own page zoom changes it,
   // pages must re-render or their canvases stay low-resolution bitmaps that the
@@ -123,20 +131,26 @@ export function PdfEngine({ doc, initial, presenting = false, findTarget }: {
   const stageRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const edgePadding = useRef(NO_EDGE_PADDING);
-  const [viewOffset, setViewOffset] = useState<Point>({ x: 0, y: 0 });
+  const viewOffset = useRef<Point>({ x: 0, y: 0 });
+  const [, refreshPriorities] = useState(0);
   const [box, setBox] = useState({ w: 0, h: 0 });
   const [singlePage, setSinglePage] = useState(1);
   const [rotation, setRotation] = useState(() => sessionRotations.get(doc.id) ?? 0);
   const restored = useRef(false);
 
-  const rotate = useCallback((direction: 1 | -1) => {
-    const next = ((sessionRotations.get(doc.id) ?? 0) + direction * 90 + 360) % 360;
-    sessionRotations.set(doc.id, next);
-    window.getSelection()?.removeAllRanges();
-    set({ selection: null, activeHighlight: null });
-    setRotation(next);
-  }, [doc.id, set]);
+  const rotate = useCallback(
+    (direction: 1 | -1) => {
+      const next = ((sessionRotations.get(doc.id) ?? 0) + direction * 90 + 360) % 360;
+      sessionRotations.set(doc.id, next);
+      window.getSelection()?.removeAllRanges();
+      set({ selection: null, activeHighlight: null });
+      setRotation(next);
+    },
+    [doc.id, set],
+  );
   const print = usePdfPrint(pdf, doc.title, rotation);
+  const margins = useMemo(() => (pdf ? createMarginDetector(doc, pdf) : null), [doc, pdf]);
+  useLayoutEffect(() => margins?.cancel, [margins]);
 
   useEffect(() => {
     let mq: MediaQueryList | null = null;
@@ -156,10 +170,13 @@ export function PdfEngine({ doc, initial, presenting = false, findTarget }: {
   const { queue, cache } = useMemo(() => {
     return { queue: queueFor(pdf), cache: new PdfBitmapCache() };
   }, [pdf]);
-  useLayoutEffect(() => () => {
-    queue.clear();
-    cache.clear();
-  }, [queue, cache]);
+  useLayoutEffect(
+    () => () => {
+      queue.clear();
+      cache.clear();
+    },
+    [queue, cache],
+  );
 
   const smartColors = useMemo(() => {
     if (!invertSetting || !dark || pdfDarkMode !== "smart") return undefined;
@@ -206,15 +223,20 @@ export function PdfEngine({ doc, initial, presenting = false, findTarget }: {
         }
         // Discover differing page sizes in the background for small/medium documents.
         if (p.numPages <= 400) {
+          let batch = new Map<number, { w: number; h: number }>();
           for (let n = 2; n <= p.numPages && alive; n++) {
-            const pg = await p.getPage(n);
-            const v = pg.getViewport({ scale: 1 });
-            if (Math.abs(v.width - vp.width) > 0.5 || Math.abs(v.height - vp.height) > 0.5) {
-              sizes.current.set(n, { w: v.width, h: v.height });
-              if (n % 20 === 0) setSizeVersion((x) => x + 1);
+            const pg = await p.getPage(n).catch(() => null);
+            if (!alive) return;
+            const v = pg?.getViewport({ scale: 1 });
+            if (v && (Math.abs(v.width - vp.width) > 0.5 || Math.abs(v.height - vp.height) > 0.5)) {
+              batch.set(n, { w: v.width, h: v.height });
+            }
+            if (batch.size && (n % 20 === 0 || n === p.numPages)) {
+              const measured = batch;
+              setSizes((prior) => new Map([...prior, ...measured]));
+              batch = new Map();
             }
           }
-          if (alive) setSizeVersion((x) => x + 1);
         }
       })
       .catch((e) => alive && setError(e?.message ?? String(e)));
@@ -231,7 +253,7 @@ export function PdfEngine({ doc, initial, presenting = false, findTarget }: {
     const readBox = () => {
       // Keep the fit calculation stable when a zoom adds a horizontal scrollbar.
       const { clientWidth: w, offsetHeight: h } = el;
-      setBox((prev) => prev.w === w && prev.h === h ? prev : { w, h });
+      setBox((prev) => (prev.w === w && prev.h === h ? prev : { w, h }));
     };
     readBox();
     const ro = new ResizeObserver(readBox);
@@ -239,29 +261,44 @@ export function PdfEngine({ doc, initial, presenting = false, findTarget }: {
     return () => ro.disconnect();
   }, [pdf]);
 
-  const sizeOf = useCallback((page: number) => sizes.current.get(page) ?? base, [base]);
-  const displaySizeOf = useCallback((page: number) => {
-    const { w, h } = sizeOf(page);
-    return rotation % 180 ? { w: h, h: w } : { w, h };
-  }, [rotation, sizeOf]);
+  const sizeOf = useCallback((page: number) => sizes.get(page) ?? base, [base, sizes]);
+  const savedTrim = useSettings((s) => s.values["reading.sideTrim"]?.[doc.id]);
+  const sideTrim = presenting || rotation % 180 || !Number.isFinite(savedTrim) ? 0 : Math.min(20, Math.max(0, savedTrim)) / 100;
+  // Search can land on text the side trim hides. The margins show until it moves back to the main text.
+  const [showMargins, setShowMargins] = useState(false);
+  const trim = showMargins ? 0 : sideTrim;
+  const fullSizeOf = useCallback(
+    (page: number) => {
+      const { w, h } = sizeOf(page);
+      return rotation % 180 ? { w: h, h: w } : { w, h };
+    },
+    [rotation, sizeOf],
+  );
+  const displaySizeOf = useCallback(
+    (page: number) => {
+      const { w, h } = fullSizeOf(page);
+      return { w: w * (1 - 2 * trim), h };
+    },
+    [fullSizeOf, trim],
+  );
   const numPages = pdf?.numPages ?? 0;
   const rowLayout = useMemo(() => createPdfRows(numPages, spread && !presenting, cover, rtl), [numPages, spread, presenting, cover, rtl]);
   const singleRow = rowLayout.rowOf(singlePage);
-  const rowSizes = useMemo(() => [...getPdfRowSizes(rowLayout, sizes.current.keys(), displaySizeOf)], [displaySizeOf, rowLayout, sizeVersion]);
+  const rowSizes = useMemo(() => [...getPdfRowSizes(rowLayout, sizes.keys(), displaySizeOf)], [displaySizeOf, rowLayout, sizes]);
   const singlePages = rowLayout.pagesAt(singleRow);
   const singleSize = getPdfRowSize(singlePages, displaySizeOf);
-  const scaleForZoom = useCallback((mode: ZoomMode) => {
-    const fitMode = presenting ? "fit-page" : mode;
-    if (typeof fitMode === "number") return clampZoom(fitMode) * CSS_PIXELS_PER_POINT;
-    if (!box.w) return CSS_PIXELS_PER_POINT;
-    const fitOf = (size: { w: number; h: number }, count: number) => getFitScale(size, count, box.w, box.h, pad, GAP, fitMode);
-    const fit = layout === "single" ? fitOf(singleSize, singlePages.length) : spread
-      ? Math.min(...rowSizes.map(([count, size]) => fitOf(size, count)))
-      : fitOf(displaySizeOf(1), 1);
-    if (!Number.isFinite(fit)) return CSS_PIXELS_PER_POINT;
-    if (presenting) return Math.max(0.01, fit);
-    return Math.max(0.01, Math.min(fit, clampZoom(fit / CSS_PIXELS_PER_POINT) * CSS_PIXELS_PER_POINT));
-  }, [box, layout, pad, presenting, singleSize.w, singleSize.h, singlePages.length, spread, rowSizes, displaySizeOf]);
+  const scaleForZoom = useCallback(
+    (mode: ZoomMode) => {
+      const fitMode = presenting || typeof mode === "number" ? "fit-page" : mode;
+      if (!box.w) return CSS_PIXELS_PER_POINT;
+      const fit = fitRows(layout === "single" ? [[singlePages.length, singleSize]] : rowSizes, box.w, box.h, pad, GAP, fitMode);
+      if (!Number.isFinite(fit)) return CSS_PIXELS_PER_POINT;
+      if (presenting) return Math.max(0.01, fit);
+      if (typeof mode === "number") return clampZoom(mode, Math.max(0.01, fit) / CSS_PIXELS_PER_POINT) * CSS_PIXELS_PER_POINT;
+      return Math.max(0.01, Math.min(fit, clampZoom(fit / CSS_PIXELS_PER_POINT) * CSS_PIXELS_PER_POINT));
+    },
+    [box, layout, pad, presenting, singleSize.w, singleSize.h, singlePages.length, rowSizes],
+  );
   const scale = scaleForZoom(zoom);
   const { zoomBy, requestZoom, cancelZoom, hud, commitAnchor, finishCommit, focalPage, previewing, previewRange } = usePdfZoom({
     enabled: !!pdf && !presenting,
@@ -273,38 +310,44 @@ export function PdfEngine({ doc, initial, presenting = false, findTarget }: {
     onCommit: setZoom,
   });
 
-  const rowHeight = useCallback((row: number) => getPdfRowSize(rowLayout.pagesAt(row), displaySizeOf).h * scale, [rowLayout, displaySizeOf, scale]);
+  const rowHeight = useCallback(
+    (row: number) => getPdfRowSize(rowLayout.pagesAt(row), displaySizeOf).h * scale,
+    [rowLayout, displaySizeOf, scale],
+  );
   const virtualizer = useVirtualizer({
     count: layout === "continuous" ? rowLayout.count : 0,
     getScrollElement: () => scrollRef.current,
-    estimateSize: (i) => rowHeight(i) + GAP,
+    estimateSize: rowHeight,
+    gap: GAP,
     overscan: 2,
     paddingStart: pad,
     paddingEnd: pad,
-    observeElementOffset: (instance, callback) => observeElementOffset(
-      instance,
-      (offset, scrolling) => callback(offset - edgePadding.current.top, scrolling),
-    ),
+    observeElementOffset: (instance, callback) =>
+      observeElementOffset(instance, (offset, scrolling) => callback(offset - edgePadding.current.top, scrolling)),
   });
 
   const widthOf = (width: number, count: number) => width * scale + Math.max(0, count - 1) * GAP;
-  const neededWidth = (layout === "single" ? widthOf(singleSize.w, singlePages.length) : Math.max(0, ...rowSizes.map(([count, size]) => widthOf(size.w, count)))) + pad * 2;
+  const neededWidth =
+    (layout === "single"
+      ? widthOf(singleSize.w, singlePages.length)
+      : Math.max(0, ...rowSizes.map(([count, size]) => widthOf(size.w, count)))) +
+    pad * 2;
   // clientWidth is rounded: on a scaled display the real width can be a fraction less
   // (a 10px scrollbar is 10.4px at 125%). Content that fits leaves 1px slack, or a
   // horizontal scrollbar appears that scrolls by one device pixel.
   const contentWidth = neededWidth - box.w < 1 ? box.w - 1 : neededWidth;
-  const geometryOf = useCallback((index: number) => getPdfRowGeometry(rowLayout.pagesAt(index), displaySizeOf, scale, GAP, contentWidth), [rowLayout, displaySizeOf, scale, contentWidth]);
-  const singleTop = presenting ? Math.max(0, (box.h - singleSize.h * scale) / 2) : pad;
-  const contentHeight = () => Math.max(
-    box.h,
-    layout === "single" ? singleSize.h * scale + pad * 2 : virtualizer.getTotalSize(),
+  const geometryOf = useCallback(
+    (index: number) => getPdfRowGeometry(rowLayout.pagesAt(index), displaySizeOf, scale, GAP, contentWidth),
+    [rowLayout, displaySizeOf, scale, contentWidth],
   );
+  const singleTop = Math.max(pad, (box.h - singleSize.h * scale) / 2);
+  const contentHeight = () => Math.max(box.h, layout === "single" ? singleSize.h * scale + pad * 2 : virtualizer.getTotalSize());
   const height = contentHeight();
 
   const lastLoc = useRef<Position>({ page: 1, frac: 0, pageFraction: 0 });
   const preferredPage = useRef<number | null>(null);
   const pendingSingleScroll = useRef<SingleScroll | null>(null);
-  const previousLayout = useRef({ scale, sizeVersion, layout, box, contentWidth, rowLayout, rotation, presenting });
+  const previousLayout = useRef({ scale, sizes, layout, box, contentWidth, rowLayout, rotation, presenting, geometryOf, trim, singleTop });
   const history = useRef<PdfHistory<HistoryPosition>>({ back: [], forward: [] });
   const [historyVersion, setHistoryVersion] = useState(0);
 
@@ -337,8 +380,11 @@ export function PdfEngine({ doc, initial, presenting = false, findTarget }: {
     const scrollTop = el.scrollTop;
     const viewportHeight = el.clientHeight;
     const x = trimScrollPadding({
-      scrollOffset: el.scrollLeft, viewportSize: el.clientWidth, contentSize: content.offsetWidth,
-      start: left, end: right,
+      scrollOffset: el.scrollLeft,
+      viewportSize: el.clientWidth,
+      contentSize: content.offsetWidth,
+      start: left,
+      end: right,
     });
     if (x.start !== left || x.end !== right) {
       setEdgePadding({ ...padding, left: x.start, right: x.end });
@@ -350,8 +396,11 @@ export function PdfEngine({ doc, initial, presenting = false, findTarget }: {
     const grownViewport = el.clientHeight > viewportHeight;
     const visibleBottom = Math.ceil(scrollTop + el.clientHeight - top - contentHeight);
     const y = trimScrollPadding({
-      scrollOffset: scrollTop, viewportSize: el.clientHeight, contentSize: contentHeight,
-      start: top, end: grownViewport ? Math.max(bottom, visibleBottom) : bottom,
+      scrollOffset: scrollTop,
+      viewportSize: el.clientHeight,
+      contentSize: contentHeight,
+      start: top,
+      end: grownViewport ? Math.max(bottom, visibleBottom) : bottom,
     });
     if (y.start !== top || y.end !== bottom) {
       setEdgePadding({ ...edgePadding.current, top: y.start, bottom: y.end });
@@ -366,23 +415,44 @@ export function PdfEngine({ doc, initial, presenting = false, findTarget }: {
     const y = el.scrollTop - edgePadding.current.top;
     // Update the virtualizer before the browser dispatches a scroll event for a layout write.
     virtualizer.scrollOffset = y;
-    setViewOffset((prior) => prior.x === x && prior.y === y ? prior : { x, y });
-  }, [virtualizer]);
+    const prior = viewOffset.current;
+    if (prior.x === x && prior.y === y) return;
+    const next = { x, y };
+    viewOffset.current = next;
+    // The virtualizer already updates on row changes. Only crossings of actual
+    // page edges (including shorter spread partners and horizontal pans) need more.
+    const changed = (row: number, top: number) =>
+      geometryOf(row).pages.some((frame) => pageVisible(frame, top, prior, box) !== pageVisible(frame, top, next, box));
+    if (
+      layout === "single" ? changed(singleRow, singleTop) : virtualizer.getVirtualItems().some((item) => changed(item.index, item.start))
+    ) {
+      refreshPriorities((v) => v + 1);
+    }
+  }, [virtualizer, layout, singleRow, singleTop, geometryOf, box]);
 
-  const publishPosition = useCallback((position: Position) => {
-    if (!pdf) return;
-    lastLoc.current = position;
-    const { page, frac } = position;
-    const total = pdf.numPages;
-    set({ location: {
-      locator: `${page}@${frac.toFixed(3)}`,
-      progress: Math.min(1, (page - 1 + (layout === "single" ? 1 : frac)) / total),
-      label: `Page ${page} of ${total}`,
-      page,
-      total,
-      readKey: String(page),
-    } });
-  }, [pdf, layout, set]);
+  const publishPosition = useCallback(
+    (position: Position) => {
+      if (!pdf) return;
+      lastLoc.current = position;
+      const { page, frac } = position;
+      const total = pdf.numPages;
+      const locator = `${page}@${frac.toFixed(3)}`;
+      const progress = Math.min(1, (page - 1 + (layout === "single" ? 1 : frac)) / total);
+      const current = useReader.getState().location;
+      if (current?.locator === locator && current.total === total && current.progress === progress) return;
+      set({
+        location: {
+          locator,
+          progress,
+          label: `Page ${page} of ${total}`,
+          page,
+          total,
+          readKey: String(page),
+        },
+      });
+    },
+    [pdf, layout, set],
+  );
 
   const scrollToPage = useCallback(
     (page: number, frac = 0, point?: Point) => {
@@ -404,27 +474,51 @@ export function PdfEngine({ doc, initial, presenting = false, findTarget }: {
         // Initial restore and layout switches can measure new rows before React writes their height.
         contentRef.current.style.height = `${Math.max(box.h, virtualizer.getTotalSize())}px`;
       }
-      const top = layout === "single" ? singleTop : virtualizer.measurementsCache[row]?.start ?? 0;
+      const top = layout === "single" ? singleTop : (virtualizer.measurementsCache[row]?.start ?? 0);
       const geometry = geometryOf(row);
       const target = geometry.pages.find((item) => item.page === p);
       if (target && !presenting) {
-        if (point) el.scrollLeft = target.x + point.x * target.w;
+        if (point) el.scrollLeft = target.x + croppedOffset(point.x, trim, target.w);
         else if (geometry.pages.length > 1 && (target.x < el.scrollLeft || target.x >= el.scrollLeft + el.clientWidth)) {
           el.scrollLeft = target.x - pad;
         }
       }
-      el.scrollTop = point && target && !presenting ? top + point.y * target.h : layout === "single"
-        ? frac * Math.max(0, geometry.h + pad * 2 - el.clientHeight)
-        : top + frac * (target?.h ?? geometry.h);
+      el.scrollTop =
+        point && target && !presenting
+          ? top + point.y * target.h
+          : layout === "single"
+            ? frac * Math.max(0, geometry.h + pad * 2 - el.clientHeight)
+            : top + frac * (target?.h ?? geometry.h);
       if (target) {
-        const actualPoint = { x: (el.scrollLeft - target.x) / target.w, y: (el.scrollTop - top) / target.h };
+        const actualPoint = { x: fullPageX((el.scrollLeft - target.x) / target.w, trim), y: (el.scrollTop - top) / target.h };
         const pageFraction = Math.min(1, Math.max(0, actualPoint.y));
         const scrollRange = Math.max(1, geometry.h + pad * 2 - el.clientHeight);
-        publishPosition({ page: p, frac: layout === "single" ? el.scrollTop / scrollRange : pageFraction, pageFraction, point: actualPoint });
+        publishPosition({
+          page: p,
+          frac: layout === "single" ? el.scrollTop / scrollRange : pageFraction,
+          pageFraction,
+          point: actualPoint,
+        });
       }
       syncViewOffset();
     },
-    [pdf, layout, singlePage, singleTop, rowLayout, geometryOf, pad, presenting, box.h, virtualizer, cancelZoom, clearEdgePadding, publishPosition, syncViewOffset],
+    [
+      pdf,
+      layout,
+      singlePage,
+      singleTop,
+      rowLayout,
+      geometryOf,
+      pad,
+      trim,
+      presenting,
+      box.h,
+      virtualizer,
+      cancelZoom,
+      clearEdgePadding,
+      publishPosition,
+      syncViewOffset,
+    ],
   );
 
   useLayoutEffect(() => {
@@ -442,18 +536,20 @@ export function PdfEngine({ doc, initial, presenting = false, findTarget }: {
     } else if (previewing && !commitAnchor.current) return;
 
     const viewportChanged = previous.scale !== scale || layoutChanged || boxChanged || rotationChanged;
-    const sizesChanged = previous.sizeVersion !== sizeVersion;
-    previousLayout.current = { scale, sizeVersion, layout, box, contentWidth, rowLayout, rotation, presenting };
+    const sizesChanged = previous.sizes !== sizes;
+    const trimChanged = previous.trim !== trim;
+    previousLayout.current = { scale, sizes, layout, box, contentWidth, rowLayout, rotation, presenting, geometryOf, trim, singleTop };
     const anchorIndex = rowLayout.rowOf(lastLoc.current.page);
-    const oldPageStart = virtualizer.measurementsCache[anchorIndex]?.start;
+    const oldPageStart = layout === "single" ? previous.singleTop : virtualizer.measurementsCache[anchorIndex]?.start;
 
     if (layoutChanged) {
       pendingSingleScroll.current = null;
       if (layout === "single" && restored.current) {
         const { page, pageFraction } = lastLoc.current;
-        pendingSingleScroll.current = previous.presenting !== presenting
-          ? { page, frac: 0 }
-          : { page, pageFraction, centerOffsetX: viewOffset.x - previous.contentWidth / 2 };
+        pendingSingleScroll.current =
+          previous.presenting !== presenting
+            ? { page, frac: 0 }
+            : { page, pageFraction, centerOffsetX: viewOffset.current.x - previous.contentWidth / 2 };
         if (page !== singlePage) {
           setSinglePage(page);
           return;
@@ -465,30 +561,33 @@ export function PdfEngine({ doc, initial, presenting = false, findTarget }: {
     if (commitAnchor.current?.zoom === zoom) {
       const measuredHeight = contentHeight();
       content.style.height = `${measuredHeight}px`;
-      finishCommit((page) => {
-        if (page === null) return { x: 0, y: 0 };
-        const index = rowLayout.rowOf(page);
-        const y = layout === "single" ? singleTop : virtualizer.measurementsCache[index]?.start;
-        const target = geometryOf(index).pages.find((item) => item.page === page);
-        if (target && y !== undefined) return { x: target.x, y };
-      }, ({ x, y }) => {
-        if (typeof zoom !== "number") {
-          clearEdgePadding();
-          el.scrollLeft = x;
-          el.scrollTop = y;
-          return;
-        }
-        // Allow the anchor to stay put even when the page is narrower or shorter
-        // than the viewport, or the scroll position would pass a document edge.
-        const left = Math.max(0, Math.ceil(-x));
-        const top = Math.max(0, Math.ceil(-y));
-        const right = Math.max(0, Math.ceil(x + el.clientWidth - contentWidth));
-        setEdgePadding({ ...NO_EDGE_PADDING, left, right });
-        const bottom = Math.max(0, Math.ceil(y + el.clientHeight - measuredHeight));
-        setEdgePadding({ left, top, right, bottom });
-        el.scrollLeft = x + left;
-        el.scrollTop = y + top;
-      });
+      finishCommit(
+        (page) => {
+          if (page === null) return { x: 0, y: 0 };
+          const index = rowLayout.rowOf(page);
+          const y = layout === "single" ? singleTop : virtualizer.measurementsCache[index]?.start;
+          const target = geometryOf(index).pages.find((item) => item.page === page);
+          if (target && y !== undefined) return { x: target.x - (trim * target.w) / (1 - 2 * trim), y };
+        },
+        ({ x, y }) => {
+          if (typeof zoom !== "number") {
+            clearEdgePadding();
+            el.scrollLeft = x;
+            el.scrollTop = y;
+            return;
+          }
+          // Allow the anchor to stay put even when the page is narrower or shorter
+          // than the viewport, or the scroll position would pass a document edge.
+          const left = Math.max(0, Math.ceil(-x));
+          const top = Math.max(0, Math.ceil(-y));
+          const right = Math.max(0, Math.ceil(x + el.clientWidth - contentWidth));
+          setEdgePadding({ ...NO_EDGE_PADDING, left, right });
+          const bottom = Math.max(0, Math.ceil(y + el.clientHeight - measuredHeight));
+          setEdgePadding({ left, top, right, bottom });
+          el.scrollLeft = x + left;
+          el.scrollTop = y + top;
+        },
+      );
       trimEdgePadding();
       syncViewOffset();
     } else if (layout === "single" && pendingSingleScroll.current?.page === singlePage) {
@@ -501,18 +600,25 @@ export function PdfEngine({ doc, initial, presenting = false, findTarget }: {
       } else {
         scrollToPage(position.page, position.frac, position.point);
       }
-    } else if ((viewportChanged || sizesChanged) && layout === "continuous" && restored.current) {
+    } else if ((viewportChanged || sizesChanged || trimChanged) && restored.current) {
       content.style.height = `${contentHeight()}px`;
-      if (viewportChanged) {
+      if (layoutChanged || rotationChanged) {
         const { page, frac, pageFraction } = lastLoc.current;
         scrollToPage(page, layoutChanged ? pageFraction : frac);
-        if (layoutChanged && !previous.presenting) el.scrollLeft = viewOffset.x + (contentWidth - previous.contentWidth) / 2;
-      } else {
-        // Dimensions discovered in the background can move earlier rows.
-        // Preserve the exact scroll position relative to the current page.
-        const newPageStart = virtualizer.measurementsCache[anchorIndex]?.start;
-        if (oldPageStart !== undefined && newPageStart !== undefined) el.scrollTop += newPageStart - oldPageStart;
-        el.scrollLeft += (contentWidth - previous.contentWidth) / 2;
+      } else if (!presenting) {
+        const page = lastLoc.current.page;
+        const before = previous.geometryOf(anchorIndex).pages.find((item) => item.page === page);
+        const after = geometryOf(anchorIndex).pages.find((item) => item.page === page);
+        const top = layout === "single" ? singleTop : virtualizer.measurementsCache[anchorIndex]?.start;
+        if (before && after && oldPageStart !== undefined && top !== undefined) {
+          const next = reflowOffset(
+            { frame: before, top: oldPageStart, trim: previous.trim, width: previous.box.w },
+            { frame: after, top, trim, width: box.w },
+            viewOffset.current,
+          );
+          el.scrollLeft = next.x + edgePadding.current.left;
+          el.scrollTop = next.y + edgePadding.current.top;
+        }
       }
       trimEdgePadding();
       syncViewOffset();
@@ -536,8 +642,15 @@ export function PdfEngine({ doc, initial, presenting = false, findTarget }: {
       const picked = preferredPage.current;
       const pickedItem = picked === null ? undefined : virtualizer.measurementsCache[rowLayout.rowOf(picked)];
       const pickedFrame = pickedItem && geometryOf(pickedItem.index).pages.find((frame) => frame.page === picked);
-      if (picked !== null && pickedItem && pickedFrame && pickedItem.start < scrollTop + el.clientHeight && pickedItem.start + pickedFrame.h > scrollTop
-        && pickedFrame.x < scrollLeft + el.clientWidth && pickedFrame.x + pickedFrame.w > scrollLeft) {
+      if (
+        picked !== null &&
+        pickedItem &&
+        pickedFrame &&
+        pickedItem.start < scrollTop + el.clientHeight &&
+        pickedItem.start + pickedFrame.h > scrollTop &&
+        pickedFrame.x < scrollLeft + el.clientWidth &&
+        pickedFrame.x + pickedFrame.w > scrollLeft
+      ) {
         page = picked;
         row = pickedItem.index;
         top = pickedItem.start;
@@ -553,12 +666,12 @@ export function PdfEngine({ doc, initial, presenting = false, findTarget }: {
     const geometry = geometryOf(row);
     const target = geometry.pages.find((entry) => entry.page === page);
     if (!target) return null;
-    const point = { x: (scrollLeft - target.x) / target.w, y: (scrollTop - top) / target.h };
+    const point = { x: fullPageX((scrollLeft - target.x) / target.w, trim), y: (scrollTop - top) / target.h };
     const pageFraction = Math.min(1, Math.max(0, point.y));
     const range = geometry.h + pad * 2 - el.clientHeight;
     const frac = layout === "single" ? Math.min(1, Math.max(0, scrollTop / Math.max(1, range))) : pageFraction;
     return { page, frac, pageFraction, point };
-  }, [pdf, layout, singlePage, singleRow, singleTop, rowLayout, virtualizer, geometryOf, pad]);
+  }, [pdf, layout, singlePage, singleRow, singleTop, rowLayout, virtualizer, geometryOf, pad, trim]);
 
   // Report location on scroll.
   const report = useCallback(() => {
@@ -571,17 +684,28 @@ export function PdfEngine({ doc, initial, presenting = false, findTarget }: {
     if (!el) return;
     let raf = 0;
     let trimTimer = 0;
+    let publishedAt = -Infinity;
     const on = () => {
-      cancelAnimationFrame(raf);
-      raf = requestAnimationFrame(() => {
-        syncViewOffset();
-        report();
-      });
+      if (!raf) {
+        raf = requestAnimationFrame((now) => {
+          raf = 0;
+          const position = readPosition();
+          if (position) {
+            // Keep anchors exact, but avoid updating every reader control on each pixel.
+            if (position.page !== lastLoc.current.page || now - publishedAt >= 80) {
+              publishPosition(position);
+              publishedAt = now;
+            } else lastLoc.current = position;
+          }
+          syncViewOffset();
+        });
+      }
       // Rebasing a leading edge writes scroll offsets, so wait for smooth or inertial scrolling to settle.
       window.clearTimeout(trimTimer);
       trimTimer = window.setTimeout(() => {
         trimEdgePadding();
         syncViewOffset();
+        report();
       }, PADDING_SCROLL_IDLE);
     };
     el.addEventListener("scroll", on, { passive: true });
@@ -590,7 +714,7 @@ export function PdfEngine({ doc, initial, presenting = false, findTarget }: {
       cancelAnimationFrame(raf);
       window.clearTimeout(trimTimer);
     };
-  }, [report, syncViewOffset, trimEdgePadding]);
+  }, [readPosition, publishPosition, report, syncViewOffset, trimEdgePadding]);
   useEffect(report, [report, singlePage]);
 
   // Restore initial position once the layout is known.
@@ -602,60 +726,82 @@ export function PdfEngine({ doc, initial, presenting = false, findTarget }: {
     scrollToPage(page, frac);
   }, [pdf, box.w, initial, scrollToPage]);
 
-  const navigate = useCallback((page: number, frac = 0, point?: Point, recordSamePage = false) => {
-    if (!pdf) return;
-    const current = readPosition() ?? lastLoc.current;
-    const nextPage = Math.min(pdf.numPages, Math.max(1, page));
-    if (recordSamePage || current.page !== nextPage || Math.abs(current.frac - frac) > 0.001 || point) {
-      history.current = pushPdfHistory(history.current, { ...current, rotation });
-      setHistoryVersion((version) => version + 1);
-    }
-    scrollToPage(nextPage, frac, point);
-  }, [pdf, readPosition, scrollToPage, rotation]);
+  const navigate = useCallback(
+    (page: number, frac = 0, point?: Point, recordSamePage = false) => {
+      if (!pdf) return;
+      const current = readPosition() ?? lastLoc.current;
+      const nextPage = Math.min(pdf.numPages, Math.max(1, page));
+      if (recordSamePage || current.page !== nextPage || Math.abs(current.frac - frac) > 0.001 || point) {
+        history.current = pushPdfHistory(history.current, { ...current, rotation });
+        setHistoryVersion((version) => version + 1);
+      }
+      scrollToPage(nextPage, frac, point);
+    },
+    [pdf, readPosition, scrollToPage, rotation],
+  );
 
   const annotationNavigate = useCallback((page: number, point?: Point) => navigate(page, 0, point), [navigate]);
   const currentPage = useCallback(() => (readPosition() ?? lastLoc.current).page, [readPosition]);
-  const findNavigate = useCallback((page: number, record: boolean) => {
-    if (record) navigate(page, 0, undefined, true);
-    else if (currentPage() !== page) scrollToPage(page);
-  }, [navigate, currentPage, scrollToPage]);
+  const findNavigate = useCallback(
+    (page: number, record: boolean) => {
+      if (record) navigate(page, 0, undefined, true);
+      else if (currentPage() !== page) scrollToPage(page);
+    },
+    [navigate, currentPage, scrollToPage],
+  );
   const { readOcrLines, readIndexedText } = usePdfTextSources(pdf, doc);
   const find = usePdfFind(pdf, currentPage, findNavigate, {
-    readOcrLines, readIndexedText, enabled: !presenting && box.w > 0, target: findTarget,
+    readOcrLines,
+    readIndexedText,
+    enabled: !presenting && box.w > 0,
+    target: findTarget,
   });
   const closeFind = find.close;
   const stopFollowing = find.stopFollowing;
+  useEffect(() => {
+    if (!find.activeMatch) setShowMargins(false);
+  }, [find.activeMatch]);
   const readAloud = usePdfReadAloud({
-    pdf, scrollRef, language: doc.language, currentPage, readOcrLines,
+    pdf,
+    scrollRef,
+    language: doc.language,
+    currentPage,
+    readOcrLines,
     openPage: (page) => {
       stopFollowing();
       scrollToPage(page);
     },
   });
-  const stepHistory = useCallback((direction: -1 | 1) => {
-    const result = stepPdfHistory(history.current, direction, { ...(readPosition() ?? lastLoc.current), rotation });
-    if (!result) return;
-    stopFollowing();
-    history.current = result.history;
-    setHistoryVersion((version) => version + 1);
-    const { page, frac, point, rotation: previousRotation } = result.position;
-    scrollToPage(page, frac, point && rotatePdfPoint(point, rotation - previousRotation));
-  }, [readPosition, scrollToPage, stopFollowing, rotation]);
+  const stepHistory = useCallback(
+    (direction: -1 | 1) => {
+      const result = stepPdfHistory(history.current, direction, { ...(readPosition() ?? lastLoc.current), rotation });
+      if (!result) return;
+      stopFollowing();
+      history.current = result.history;
+      setHistoryVersion((version) => version + 1);
+      const { page, frac, point, rotation: previousRotation } = result.position;
+      scrollToPage(page, frac, point && rotatePdfPoint(point, rotation - previousRotation));
+    },
+    [readPosition, scrollToPage, stopFollowing, rotation],
+  );
   useBackHandler(find.isOpen && !presenting, closeFind, BackPriority.search);
   useEffect(() => {
     if (presenting) closeFind();
   }, [presenting, closeFind]);
 
-  const turn = useCallback((direction: -1 | 1) => {
-    if (layout === "single") {
-      const pages = rowLayout.pagesAt(singleRow + direction);
-      if (pages.length) scrollToPage(Math.min(...pages));
-    } else {
-      const el = scrollRef.current;
-      const behavior = matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
-      if (el) el.scrollBy({ top: direction * el.clientHeight * 0.9, behavior });
-    }
-  }, [layout, rowLayout, singleRow, scrollToPage]);
+  const turn = useCallback(
+    (direction: -1 | 1) => {
+      if (layout === "single") {
+        const pages = rowLayout.pagesAt(singleRow + direction);
+        if (pages.length) scrollToPage(Math.min(...pages));
+      } else {
+        const el = scrollRef.current;
+        const behavior = matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+        if (el) el.scrollBy({ top: direction * el.clientHeight * 0.9, behavior });
+      }
+    },
+    [layout, rowLayout, singleRow, scrollToPage],
+  );
 
   // Register imperative API.
   useEffect(() => {
@@ -685,6 +831,7 @@ export function PdfEngine({ doc, initial, presenting = false, findTarget }: {
           forward: history.current.forward.length ? () => stepHistory(1) : undefined,
         },
         rotate,
+        detectMargin: margins?.detect,
         print: isMobile() ? undefined : print,
         bookmarkTarget: () => {
           const l = lastLoc.current;
@@ -693,7 +840,23 @@ export function PdfEngine({ doc, initial, presenting = false, findTarget }: {
         clearSelection: () => window.getSelection()?.removeAllRanges(),
       },
     });
-  }, [pdf, set, scrollToPage, navigate, turn, zoomBy, find.open, historyVersion, stepHistory, rotate, rotation, print, readAloud, presenting]);
+  }, [
+    pdf,
+    set,
+    scrollToPage,
+    navigate,
+    turn,
+    zoomBy,
+    find.open,
+    historyVersion,
+    stepHistory,
+    rotate,
+    rotation,
+    margins,
+    print,
+    readAloud,
+    presenting,
+  ]);
 
   // Expose zoom state to the toolbar.
   const percent = Math.round((scale / CSS_PIXELS_PER_POINT) * 100);
@@ -707,45 +870,56 @@ export function PdfEngine({ doc, initial, presenting = false, findTarget }: {
   }, [requestZoom]);
 
   // A text selection inside the pages → pending highlight.
-  const captureSelection = useCallback((sel: Selection, root: HTMLElement) => {
-    const range = sel.getRangeAt(0);
-    if ([range.startContainer, range.endContainer].some((node) => selectionElement(node)?.closest(".annotationLayer"))) return;
-    const text = sel.toString().replace(/\s+\n/g, "\n").trim();
-    if (!text) return;
-    const pages = [...root.querySelectorAll<HTMLElement>("[data-page]")].filter((el) => range.intersectsNode(el));
-    if (!pages.length) return;
-    const rects: Rect[] = [];
-    const clientRects = [...range.getClientRects()];
-    for (const el of pages) {
-      const page = Number(el.dataset.page);
-      const b = el.getBoundingClientRect();
-      for (const r of clientRects) {
-        if (r.width < 1 || r.height < 1 || (rotation % 180 ? r.width > b.width * 0.15 : r.height > b.height * 0.15)) continue;
-        const x1 = Math.max(r.left, b.left), y1 = Math.max(r.top, b.top);
-        const x2 = Math.min(r.right, b.right), y2 = Math.min(r.bottom, b.bottom);
-        if (x2 <= x1 || y2 <= y1) continue;
-        rects.push({ ...rotatePdfRect({ x: (x1 - b.left) / b.width, y: (y1 - b.top) / b.height, w: (x2 - x1) / b.width, h: (y2 - y1) / b.height }, -rotation), p: page });
+  const captureSelection = useCallback(
+    (sel: Selection, root: HTMLElement) => {
+      const range = sel.getRangeAt(0);
+      if ([range.startContainer, range.endContainer].some((node) => selectionElement(node)?.closest(".annotationLayer"))) return;
+      const text = sel.toString().replace(/\s+\n/g, "\n").trim();
+      if (!text) return;
+      const pages = [...root.querySelectorAll<HTMLElement>("[data-page]")].filter((el) => range.intersectsNode(el));
+      if (!pages.length) return;
+      const rects: Rect[] = [];
+      const clientRects = [...range.getClientRects()];
+      for (const el of pages) {
+        const page = Number(el.dataset.page);
+        const b = el.getBoundingClientRect();
+        for (const r of clientRects) {
+          if (r.width < 1 || r.height < 1 || (rotation % 180 ? r.width > b.width * 0.15 : r.height > b.height * 0.15)) continue;
+          const x1 = Math.max(r.left, b.left),
+            y1 = Math.max(r.top, b.top);
+          const x2 = Math.min(r.right, b.right),
+            y2 = Math.min(r.bottom, b.bottom);
+          if (x2 <= x1 || y2 <= y1) continue;
+          rects.push({
+            ...rotatePdfRect(
+              { x: (x1 - b.left) / b.width, y: (y1 - b.top) / b.height, w: (x2 - x1) / b.width, h: (y2 - y1) / b.height },
+              -rotation,
+            ),
+            p: page,
+          });
+        }
       }
-    }
-    if (!rects.length) return;
-    const firstPage = Math.min(...rects.map((rect) => rect.p ?? 1));
-    const layer = root.querySelector(`[data-page="${firstPage}"] .textLayer`);
-    const { pageText, start, end } = pdfSelectionOffsets(range, layer);
-    const merged = mergeRects(rects);
-    const bounds = range.getBoundingClientRect();
-    set({
-      activeHighlight: null,
-      selection: {
-        text,
-        range: range.cloneRange(),
-        anchor: { kind: "pdf", page: firstPage, rects: merged, quote: quoteFrom(pageText, start, end), start },
-        locator: String(firstPage),
-        label: `Page ${firstPage}`,
-        sortKey: firstPage + (merged[0]?.y ?? 0),
-        rect: { x: bounds.left, y: bounds.top, w: bounds.width, h: bounds.height },
-      },
-    });
-  }, [rotation, set]);
+      if (!rects.length) return;
+      const firstPage = Math.min(...rects.map((rect) => rect.p ?? 1));
+      const layer = root.querySelector(`[data-page="${firstPage}"] .textLayer`);
+      const { pageText, start, end } = pdfSelectionOffsets(range, layer);
+      const merged = mergeRects(rects);
+      const bounds = range.getBoundingClientRect();
+      set({
+        activeHighlight: null,
+        selection: {
+          text,
+          range: range.cloneRange(),
+          anchor: { kind: "pdf", page: firstPage, rects: merged, quote: quoteFrom(pageText, start, end), start },
+          locator: String(firstPage),
+          label: `Page ${firstPage}`,
+          sortKey: firstPage + (merged[0]?.y ?? 0),
+          rect: { x: bounds.left, y: bounds.top, w: bounds.width, h: bounds.height },
+        },
+      });
+    },
+    [rotation, set],
+  );
 
   useTouchSelection(!presenting, () => scrollRef.current, captureSelection, syncAnnotationHitTesting);
 
@@ -764,9 +938,15 @@ export function PdfEngine({ doc, initial, presenting = false, findTarget }: {
           const page = Number(pageEl.dataset.page);
           const b = pageEl.getBoundingClientRect();
           const { x, y } = rotatePdfPoint({ x: (e.clientX - b.left) / b.width, y: (e.clientY - b.top) / b.height }, -rotation);
-          const hit = useReader.getState().highlights.find(
-            (h) => h.anchor.kind === "pdf" && (h.anchor.rects as Rect[]).some((r) => (r.p ?? (h.anchor as { page: number }).page) === page && x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h),
-          );
+          const hit = useReader
+            .getState()
+            .highlights.find(
+              (h) =>
+                h.anchor.kind === "pdf" &&
+                (h.anchor.rects as Rect[]).some(
+                  (r) => (r.p ?? (h.anchor as { page: number }).page) === page && x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h,
+                ),
+            );
           if (hit) {
             set({ activeHighlight: { id: hit.id, rect: { x: e.clientX - 1, y: e.clientY - 8, w: 2, h: 16 } }, selection: null });
           } else set({ selection: null, activeHighlight: null });
@@ -778,19 +958,50 @@ export function PdfEngine({ doc, initial, presenting = false, findTarget }: {
     [presenting, rotation, set, captureSelection],
   );
 
-  const onSize = useCallback((page: number, w: number, h: number) => {
-    const prior = sizes.current.get(page);
-    if (prior?.w === w && prior.h === h) return;
-    sizes.current.set(page, { w, h });
-    setSizeVersion((v) => v + 1);
-  }, []);
+  const onSize = useCallback(
+    (page: number, w: number, h: number) => {
+      if (Math.abs(w - base.w) <= 0.5 && Math.abs(h - base.h) <= 0.5) return;
+      setSizes((prior) => (prior.has(page) ? prior : new Map(prior).set(page, { w, h })));
+    },
+    [base],
+  );
+
+  // Single-page mode has no virtual overscan. Warm adjacent turns without
+  // mounting hidden pages that could interfere with selection and search.
+  useEffect(() => {
+    if (!pdf || layout !== "single" || previewing || typeof createImageBitmap !== "function") return;
+    const adjacent = [...rowLayout.pagesAt(singleRow + 1), ...rowLayout.pagesAt(singleRow - 1)];
+    const jobs = adjacent.map((page) => {
+      const key = bitmapKey(page, smartColors, rotation);
+      if (cache.get(key)) return;
+      return queue.enqueue({}, OVERSCAN_PRIORITY, async (signal) => {
+        const proxy = await pdf.getPage(page);
+        if (signal.aborted || cache.get(key)) return;
+        const base = proxy.getViewport({ scale: 1 });
+        onSize(page, base.width, base.height);
+        const viewport = proxy.getViewport({ scale: 1, rotation: normalizePdfRotation(proxy.rotate + rotation) });
+        const canvas = document.createElement("canvas");
+        try {
+          const outputScale = previewOutputScale(viewport.width, viewport.height, isMobile());
+          await renderCanvas({ page: proxy, viewport, canvas, outputScale, colors: smartColors, signal });
+          if (signal.aborted) return;
+          const bitmap = await createImageBitmap(canvas);
+          if (signal.aborted) bitmap.close();
+          else cache.set(key, bitmap);
+        } finally {
+          releaseCanvas(canvas);
+        }
+      });
+    });
+    return () => jobs.forEach((job) => job?.cancel());
+  }, [pdf, layout, previewing, rowLayout, singleRow, smartColors, rotation, cache, queue, onSize]);
 
   if (error) return <EngineError message={error} />;
   if (!pdf) return <EngineLoading />;
 
   const invert = invertSetting && dark && !smartColors;
   const renderPage = (page: number, priority: number) => {
-    const { w, h } = displaySizeOf(page);
+    const { w, h } = fullSizeOf(page);
     return (
       <PdfPage
         pdf={pdf}
@@ -815,6 +1026,9 @@ export function PdfEngine({ doc, initial, presenting = false, findTarget }: {
         priority={priority}
         pageColors={smartColors}
         previewing={previewing}
+        sideTrim={sideTrim}
+        trimmed={trim > 0}
+        onFindMargin={setShowMargins}
       />
     );
   };
@@ -830,12 +1044,19 @@ export function PdfEngine({ doc, initial, presenting = false, findTarget }: {
     }
   }
   const center = focalPage.current ?? lastLoc.current.page;
-  const renderRow = (index: number, top: number) => geometryOf(index).pages.map(({ page, x, w, h }) => {
-    const visible = top < viewOffset.y + box.h && top + h > viewOffset.y && x < viewOffset.x + box.w && x + w > viewOffset.x;
-    const distance = Math.abs(page - center) / numPages;
-    const priority = !visible ? 20 + distance : page === center ? 0 : 10 + distance;
-    return <div key={`${page}-${spread}-${cover}-${rtl}`} className="absolute" style={{ top, left: x }}>{renderPage(page, priority)}</div>;
-  });
+  const renderRow = (index: number, top: number) =>
+    geometryOf(index).pages.map(({ page, x, w, h }) => {
+      const visible = pageVisible({ x, w, h }, top, viewOffset.current, box);
+      const distance = Math.abs(page - center) / numPages;
+      const priority = !visible ? OVERSCAN_PRIORITY + distance : page === center ? 0 : 10 + distance;
+      return (
+        <div key={page} className="absolute" style={{ top, left: x, width: w, height: h, overflow: trim ? "clip" : "visible" }}>
+          <div style={{ width: fullSizeOf(page).w * scale, marginLeft: -trim * fullSizeOf(page).w * scale }}>
+            {renderPage(page, priority)}
+          </div>
+        </div>
+      );
+    });
   return (
     <div className="relative flex h-full flex-col">
       {/* The zoom HUD is anchored to the scroll viewport, so it stays below the Find row. */}
@@ -845,28 +1066,46 @@ export function PdfEngine({ doc, initial, presenting = false, findTarget }: {
           ref={scrollRef}
           dir="ltr"
           data-pdf-dark-pages={invertSetting && dark ? "" : undefined}
-          className={cn("pdf-scroll min-h-0 flex-1", presenting ? "select-none overflow-hidden bg-black [&_.textLayer]:pointer-events-none" : "reader-scroll overflow-auto bg-bg-subtle")}
+          className={cn(
+            "pdf-scroll min-h-0 flex-1",
+            presenting
+              ? "select-none overflow-hidden bg-black [&_.textLayer]:pointer-events-none"
+              : "reader-scroll overflow-auto bg-bg-subtle",
+          )}
           // --pdf-view-*: native PDF comment popups size themselves against this viewport.
-          style={{
-            ...(box.w > 0 && { "--pdf-view-w": `${box.w}px`, "--pdf-view-h": `${box.h}px` }),
-            ...(presenting ? { touchAction: "pan-y", scrollbarGutter: "auto" } : { background: bg, color: fg }),
-            ...(invert && { "--pdf-invert-page-bg": bg }),
-            ...(readingTheme === "true-black" && { "--pdf-invert": 1, "--pdf-invert-brightness": 0.85 }),
-          } as CSSProperties}
+          style={
+            {
+              ...(box.w > 0 && { "--pdf-view-w": `${box.w}px`, "--pdf-view-h": `${box.h}px` }),
+              ...(presenting ? { touchAction: "pan-y", scrollbarGutter: "auto" } : { background: bg, color: fg }),
+              // A fitted page owns horizontal swipes. Leave native horizontal panning enabled when zoomed in.
+              ...(layout === "single" && contentWidth <= box.w ? { touchAction: "pan-y" } : {}),
+              ...(invert && { "--pdf-invert-page-bg": bg }),
+              ...(readingTheme === "true-black" && { "--pdf-invert": 1, "--pdf-invert-brightness": 0.85 }),
+            } as CSSProperties
+          }
           onMouseUp={onMouseUp}
-          onClick={presenting ? (e) => {
-            if (!(e.target as Element).closest(ANNOTATION_ACTIONS) && window.getSelection()?.isCollapsed !== false) turn(1);
-          } : undefined}
+          onClick={
+            presenting
+              ? (e) => {
+                  if (!(e.target as Element).closest(ANNOTATION_ACTIONS) && window.getSelection()?.isCollapsed !== false) turn(1);
+                }
+              : undefined
+          }
         >
           <div ref={stageRef} className="pdf-scroll-stage">
             <div ref={contentRef} className="relative" style={{ width: contentWidth, height }}>
-              {layout === "continuous" ? [...rows.values()].sort((a, b) => a.index - b.index).flatMap((item) => renderRow(item.index, item.start)) : renderRow(singleRow, singleTop)}
+              {layout === "continuous"
+                ? [...rows.values()].sort((a, b) => a.index - b.index).flatMap((item) => renderRow(item.index, item.start))
+                : renderRow(singleRow, singleTop)}
             </div>
           </div>
         </div>
         <div
           aria-hidden="true"
-          className={cn("pdf-zoom-hud pointer-events-none absolute left-1/2 top-4 z-10 -translate-x-1/2 rounded-full bg-surface px-3 py-1.5 text-[12px] font-medium tabular-nums shadow-md", hud === null || presenting ? "opacity-0" : "opacity-100")}
+          className={cn(
+            "pdf-zoom-hud pointer-events-none absolute left-1/2 top-4 z-10 -translate-x-1/2 rounded-full bg-surface px-3 py-1.5 text-[12px] font-medium tabular-nums shadow-md",
+            hud === null || presenting ? "opacity-0" : "opacity-100",
+          )}
         >
           {hud ?? percent}%
         </div>
@@ -874,7 +1113,7 @@ export function PdfEngine({ doc, initial, presenting = false, findTarget }: {
       {!presenting && <PdfFindBar find={find} />}
     </div>
   );
-}
+});
 
 /** Lazily rendered page thumbnails for the side panel. */
 export function PdfThumbnails({ onPick, current }: { onPick: (page: number) => void; current: number }) {
@@ -897,7 +1136,9 @@ export function PdfThumbnails({ onPick, current }: { onPick: (page: number) => v
             style={{ top: it.start, height: it.size }}
           >
             <Thumb pdf={pdf} page={it.index + 1} active={current === it.index + 1} />
-            <span className={cn("text-[11px] tabular-nums", current === it.index + 1 ? "font-semibold text-accent" : "text-subtle")}>{it.index + 1}</span>
+            <span className={cn("text-[11px] tabular-nums", current === it.index + 1 ? "font-semibold text-accent" : "text-subtle")}>
+              {it.index + 1}
+            </span>
           </button>
         ))}
       </div>
@@ -934,5 +1175,13 @@ const Thumb = memo(function Thumb({ pdf, page, active }: { pdf: PDFDocumentProxy
       canvas.height = 0;
     };
   }, [pdf, page]);
-  return <canvas ref={ref} className={cn("h-[150px] w-auto max-w-[110px] rounded-[3px] bg-white object-contain shadow-sm ring-1 ring-border", active && "ring-2 ring-accent")} />;
+  return (
+    <canvas
+      ref={ref}
+      className={cn(
+        "h-[150px] w-auto max-w-[110px] rounded-[3px] bg-white object-contain shadow-sm ring-1 ring-border",
+        active && "ring-2 ring-accent",
+      )}
+    />
+  );
 });

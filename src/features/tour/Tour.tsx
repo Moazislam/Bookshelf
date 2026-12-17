@@ -1,4 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { api, errorMessage, isMobile } from "@/services/api";
+import { toast } from "sonner";
 import { X } from "lucide-react";
 import { Button } from "@/components/ui";
 import { BackPriority, useBackHandler } from "@/hooks/useBackHandler";
@@ -25,9 +27,12 @@ function Welcome() {
   const act = useTour((s) => s.dismissWelcome);
   const start = useTour((s) => s.start);
   const titleId = useId();
+  const [busy, setBusy] = useState(false);
   useBackHandler(true, act, BackPriority.overlay);
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") act(); };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") act();
+    };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [act]);
@@ -35,16 +40,53 @@ function Welcome() {
     <div
       role="dialog"
       aria-labelledby={titleId}
-      className="fixed inset-x-3 bottom-[calc(8.25rem+env(safe-area-inset-bottom,0px))] z-[80] rounded-2xl border border-border bg-surface p-4 shadow-lg motion-safe:animate-slide-up md:inset-x-auto md:bottom-6 md:end-6 md:w-80"
+      className="fixed inset-x-3 bottom-[calc(8.25rem+env(safe-area-inset-bottom,0px))] z-[80] rounded-xl border border-border bg-surface p-4 shadow-lg motion-safe:animate-slide-up md:inset-x-auto md:bottom-6 md:end-6 md:w-80"
     >
-      <button onClick={act} aria-label="Close" className="absolute end-1.5 top-1.5 grid size-8 place-items-center rounded-md text-muted hover:bg-bg-subtle hover:text-fg max-md:size-11">
+      <button
+        onClick={act}
+        aria-label="Close"
+        className="absolute end-1.5 top-1.5 grid size-8 place-items-center rounded-md text-muted hover:bg-bg-subtle hover:text-fg max-md:size-11"
+      >
         <X className="size-4" />
       </button>
-      <h2 id={titleId} className="pe-8 font-serif text-[18px] font-medium">Welcome to BookShelf</h2>
-      <p className="mt-1 text-[13px] text-muted">Take a 1-minute tour?</p>
+      <h2 id={titleId} className="pe-8 font-serif text-[17px] font-medium">
+        Welcome to BookShelf
+      </h2>
+      <p className="mt-1 text-[13px] text-muted">
+        Open a sample, select a sentence, then find it in Highlights. Add your own books from Home.
+      </p>
+      {isMobile() && (
+        <p className="mt-2 text-sm text-muted">
+          Android backups are off. Before uninstalling, save your library in Settings &gt; Data &amp; backup and keep your book files
+          separately.
+        </p>
+      )}
+      <Button
+        className="mt-3 w-full"
+        disabled={busy}
+        onClick={async () => {
+          setBusy(true);
+          try {
+            const id = await api.openSample();
+            await useLibrary.getState().loadAll();
+            useTour.getState().sampleOpened();
+            window.location.hash = "/read/" + id;
+          } catch (e) {
+            toast.error(errorMessage(e));
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        Open The Night Library
+      </Button>
       <div className="mt-4 flex justify-end gap-2">
-        <Button variant="ghost" className="max-md:min-h-11" onClick={act}>Skip</Button>
-        <Button variant="primary" className="max-md:min-h-11" onClick={() => void start("library")}>Show me around</Button>
+        <Button variant="ghost" className="max-md:min-h-11" onClick={act}>
+          Skip
+        </Button>
+        <Button variant="primary" className="max-md:min-h-11" onClick={() => void start("library")}>
+          Show me around
+        </Button>
       </div>
     </div>
   );
@@ -78,7 +120,9 @@ function Coach({ run }: { run: TourRun }) {
       const r = live.getBoundingClientRect();
       setTarget({ x: r.left - PAD, y: r.top - PAD, w: r.width + PAD * 2, h: r.height + PAD * 2 });
     };
-    const schedule = () => { if (!raf) raf = requestAnimationFrame(measure); };
+    const schedule = () => {
+      if (!raf) raf = requestAnimationFrame(measure);
+    };
     measure();
     window.addEventListener("resize", schedule);
     window.addEventListener("scroll", schedule, true);
@@ -117,8 +161,10 @@ function Coach({ run }: { run: TourRun }) {
       if (hasActionSurface()) return;
       const onControl = e.target instanceof Element && e.target.closest("button, a[href]");
       // Next sits at the end of the card, so the arrow pointing that way moves on in either direction.
-      const [forward, backward] = getComputedStyle(document.documentElement).direction === "rtl" ? ["ArrowLeft", "ArrowRight"] : ["ArrowRight", "ArrowLeft"];
-      const action = e.key === forward || (e.key === "Enter" && !onControl) ? "next" : e.key === backward ? "back" : e.key === "Escape" ? "skip" : null;
+      const [forward, backward] =
+        getComputedStyle(document.documentElement).direction === "rtl" ? ["ArrowLeft", "ArrowRight"] : ["ArrowRight", "ArrowLeft"];
+      const action =
+        e.key === forward || (e.key === "Enter" && !onControl) ? "next" : e.key === backward ? "back" : e.key === "Escape" ? "skip" : null;
       if (!action) return;
       e.preventDefault();
       e.stopPropagation();
@@ -148,7 +194,10 @@ function Coach({ run }: { run: TourRun }) {
       )}
       <div
         aria-hidden="true"
-        className={cn("pointer-events-none absolute rounded-xl shadow-[0_0_0_9999px_rgb(0_0_0/0.55)] transition-[left,top,width,height]", GLIDE)}
+        className={cn(
+          "pointer-events-none absolute rounded-xl shadow-[0_0_0_9999px_rgb(0_0_0/0.55)] transition-[left,top,width,height]",
+          GLIDE,
+        )}
         style={box(hole)}
       />
       <div
@@ -157,12 +206,19 @@ function Coach({ run }: { run: TourRun }) {
         aria-labelledby={titleId}
         aria-describedby={bodyId}
         tabIndex={-1}
-        className={cn("pointer-events-auto absolute left-0 top-0 w-[min(320px,calc(100vw-24px))] rounded-2xl border border-border bg-surface p-4 shadow-lg outline-none transition-transform", GLIDE)}
+        className={cn(
+          "pointer-events-auto absolute left-0 top-0 w-[min(320px,calc(100vw-24px))] rounded-xl border border-border bg-surface p-4 shadow-lg outline-none transition-transform",
+          GLIDE,
+        )}
         style={{ transform: `translate(${x}px, ${y}px)` }}
       >
-        <h2 id={titleId} className="font-serif text-[17px] font-medium">{step.title}</h2>
+        <h2 id={titleId} className="font-serif text-[17px] font-medium">
+          {step.title}
+        </h2>
         <p id={bodyId} className="mt-1 text-[13px] text-muted">
-          <span className="sr-only">Step {run.index + 1} of {run.steps.length}. </span>
+          <span className="sr-only">
+            Step {run.index + 1} of {run.steps.length}.{" "}
+          </span>
           {stepBody(step, ctx)}
         </p>
         <div className="mt-4 flex items-center gap-1.5" aria-hidden="true">
@@ -171,10 +227,18 @@ function Coach({ run }: { run: TourRun }) {
           ))}
         </div>
         <div className="mt-3 flex items-center gap-2">
-          <Button variant="ghost" size="sm" className="-ms-2 max-md:min-h-11" onClick={() => act("skip")}>Skip tour</Button>
+          <Button variant="ghost" size="sm" className="-ms-2 max-md:min-h-11" onClick={() => act("skip")}>
+            Skip tour
+          </Button>
           <div className="ms-auto flex gap-2">
-            {run.index > 0 && <Button size="sm" className="max-md:min-h-11" onClick={() => act("back")}>Back</Button>}
-            <Button variant="primary" size="sm" className="max-md:min-h-11" onClick={() => act("next")}>{last ? "Done" : "Next"}</Button>
+            {run.index > 0 && (
+              <Button size="sm" className="max-md:min-h-11" onClick={() => act("back")}>
+                Back
+              </Button>
+            )}
+            <Button variant="primary" size="sm" className="max-md:min-h-11" onClick={() => act("next")}>
+              {last ? "Done" : "Next"}
+            </Button>
           </div>
         </div>
       </div>
@@ -193,7 +257,8 @@ export function Tour({ pathname }: { pathname: string }) {
 
   useEffect(() => {
     // A failed load leaves an empty list; don't mistake an existing user for a new one.
-    if (settingsLoaded && libraryLoaded && !useLibrary.getState().loadFailed) useTour.getState().evaluateStartup(useLibrary.getState().documents.length);
+    if (settingsLoaded && libraryLoaded && !useLibrary.getState().loadFailed)
+      useTour.getState().evaluateStartup(useLibrary.getState().documents.length);
   }, [settingsLoaded, libraryLoaded]);
 
   // A tour belongs to its own screen: leaving it ends it without touching the saved state.

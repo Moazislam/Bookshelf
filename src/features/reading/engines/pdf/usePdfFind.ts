@@ -2,7 +2,12 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { PDFDocumentProxy } from "@/services/pdf";
 import { isTypingTarget } from "@/utils";
 import {
-  createOcrPageFindText, createPageFindText, findMatchesInPageOrder, findPageMatches, prepareFindQuery, type PdfFindMatch,
+  createOcrPageFindText,
+  createPageFindText,
+  findMatchesInPageOrder,
+  findPageMatches,
+  prepareFindQuery,
+  type PdfFindMatch,
 } from "./findMatches";
 import { markPdfFindRevealed } from "./usePdfFindHighlights";
 import type { PdfIndexedTextLoader, PdfOcrLineLoader } from "./usePdfTextSources";
@@ -16,10 +21,12 @@ const ocrTextCaches = new WeakMap<PdfOcrLineLoader, Map<number, PageText>>();
 
 function readNativePageText(pdf: PDFDocumentProxy, page: number) {
   let cache = nativeTextCaches.get(pdf);
-  if (!cache) nativeTextCaches.set(pdf, cache = new Map());
+  if (!cache) nativeTextCaches.set(pdf, (cache = new Map()));
   const cached = cache.get(page);
   if (cached) return cached;
-  const pending = pdf.getPage(page).then((proxy) => proxy.getTextContent())
+  const pending = pdf
+    .getPage(page)
+    .then((proxy) => proxy.getTextContent())
     .then(({ items }) => createPageFindText(items))
     .catch((error: unknown) => {
       cache.delete(page);
@@ -30,15 +37,18 @@ function readNativePageText(pdf: PDFDocumentProxy, page: number) {
 }
 
 export async function readPageText(
-  pdf: PDFDocumentProxy, page: number, readOcrLines: PdfOcrLineLoader | undefined,
-  readIndexedText: PdfIndexedTextLoader | undefined, signal: AbortSignal,
+  pdf: PDFDocumentProxy,
+  page: number,
+  readOcrLines: PdfOcrLineLoader | undefined,
+  readIndexedText: PdfIndexedTextLoader | undefined,
+  signal: AbortSignal,
 ) {
   const native = await readNativePageText(pdf, page);
   if (signal.aborted || native.text.trim()) return native;
 
   if (readOcrLines) {
     let cache = ocrTextCaches.get(readOcrLines);
-    if (!cache) ocrTextCaches.set(readOcrLines, cache = new Map());
+    if (!cache) ocrTextCaches.set(readOcrLines, (cache = new Map()));
     const cached = cache.get(page);
     if (cached) return cached;
     const lines = await readOcrLines(page);
@@ -66,10 +76,13 @@ function waitForIdle(signal: AbortSignal) {
     };
     let stop: () => void;
     if (typeof window.requestIdleCallback === "function") {
-      const id = window.requestIdleCallback((deadline) => {
-        const budgetEnd = performance.now() + 8;
-        run(() => Math.min(deadline.timeRemaining(), budgetEnd - performance.now()));
-      }, { timeout: 160 });
+      const id = window.requestIdleCallback(
+        (deadline) => {
+          const budgetEnd = performance.now() + 8;
+          run(() => Math.min(deadline.timeRemaining(), budgetEnd - performance.now()));
+        },
+        { timeout: 160 },
+      );
       stop = () => window.cancelIdleCallback(id);
     } else {
       const id = window.setTimeout(() => {
@@ -131,7 +144,9 @@ export function usePdfFind(
   const selectedMatch = useRef<FindSelection | null>(null);
   const stoppedRequest = useRef<FindRequest | null>(null);
   const navigation = useRef({ currentPage, onNavigate });
-  useLayoutEffect(() => { navigation.current = { currentPage, onNavigate }; }, [currentPage, onNavigate]);
+  useLayoutEffect(() => {
+    navigation.current = { currentPage, onNavigate };
+  }, [currentPage, onNavigate]);
 
   const select = useCallback((source: FindRequest, match: PdfFindMatch) => {
     const visit = { request: source, match: { ...match } };
@@ -206,7 +221,7 @@ export function usePdfFind(
         const remaining = await waitForIdle(signal);
         if (!remaining || signal.aborted) return;
         do {
-          const page = (firstPage - 1 + offset++) % pdf.numPages + 1;
+          const page = ((firstPage - 1 + offset++) % pdf.numPages) + 1;
           let source: PageText;
           try {
             source = await readPageText(pdf, page, readOcrLines, readIndexedText, signal);
@@ -233,13 +248,16 @@ export function usePdfFind(
         }
       }
     };
-    const timer = window.setTimeout(() => {
-      void search().catch((error) => {
-        if (signal.aborted) return;
-        console.warn("PDF find failed", error);
-        setResults({ request, pages: EMPTY_MATCHES, searching: false });
-      });
-    }, request.targetPage === undefined ? 100 : 0);
+    const timer = window.setTimeout(
+      () => {
+        void search().catch((error) => {
+          if (signal.aborted) return;
+          console.warn("PDF find failed", error);
+          setResults({ request, pages: EMPTY_MATCHES, searching: false });
+        });
+      },
+      request.targetPage === undefined ? 100 : 0,
+    );
     return () => {
       window.clearTimeout(timer);
       controller.abort();
@@ -251,18 +269,21 @@ export function usePdfFind(
   const matches = useMemo(() => findMatchesInPageOrder(matchesByPage), [matchesByPage]);
   const activeIndex = activeMatch ? matches.findIndex((match) => match.start === activeMatch.start) : -1;
 
-  const step = useCallback((direction: 1 | -1) => {
-    if (!matches.length) return;
-    let index = activeIndex + direction;
-    if (activeIndex < 0) {
-      const page = navigation.current.currentPage();
-      index = direction === 1 ? matches.findIndex((match) => match.page >= page) : matches.findLastIndex((match) => match.page <= page);
-      if (index < 0) index = direction === 1 ? 0 : matches.length - 1;
-    }
-    const match = matches[(index + matches.length) % matches.length];
-    navigation.current.onNavigate(match.page, true);
-    select(request, match);
-  }, [activeIndex, matches, request, select]);
+  const step = useCallback(
+    (direction: 1 | -1) => {
+      if (!matches.length) return;
+      let index = activeIndex + direction;
+      if (activeIndex < 0) {
+        const page = navigation.current.currentPage();
+        index = direction === 1 ? matches.findIndex((match) => match.page >= page) : matches.findLastIndex((match) => match.page <= page);
+        if (index < 0) index = direction === 1 ? 0 : matches.length - 1;
+      }
+      const match = matches[(index + matches.length) % matches.length];
+      navigation.current.onNavigate(match.page, true);
+      select(request, match);
+    },
+    [activeIndex, matches, request, select],
+  );
 
   useEffect(() => {
     if (!enabled || !pdf) return;
@@ -281,7 +302,16 @@ export function usePdfFind(
   }, [pdf, enabled, isOpen, open, close, step]);
 
   return {
-    isOpen, open, close, inputRef, request, updateRequest, step, matchesByPage, activeMatch, stopFollowing,
+    isOpen,
+    open,
+    close,
+    inputRef,
+    request,
+    updateRequest,
+    step,
+    matchesByPage,
+    activeMatch,
+    stopFollowing,
     index: activeIndex + 1,
     total: matches.length,
     searching: Boolean(query.value) && (results?.request !== request || results.searching),

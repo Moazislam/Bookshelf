@@ -156,30 +156,33 @@ fn streak(conn: &Connection) -> i64 {
 #[tauri::command]
 pub fn get_stats(state: State<AppState>, days: Option<i64>) -> AppResult<Stats> {
     let conn = state.db.conn();
-    let days = days.unwrap_or(30).clamp(7, 366);
+    stats_for(&conn, days.unwrap_or(30).clamp(7, 366))
+}
+
+fn stats_for(conn: &Connection, days: i64) -> AppResult<Stats> {
     Ok(Stats {
-        totals: totals(&conn),
-        activity: activity(&conn, days)?,
+        totals: totals(conn),
+        activity: activity(conn, days)?,
         added_per_month: buckets(
-            &conn,
+            conn,
             "SELECT strftime('%Y-%m', added_at/1000, 'unixepoch', 'localtime') m, count(*), 0
              FROM documents WHERE added_at >= (strftime('%s', 'now', '-12 months') * 1000) GROUP BY m ORDER BY m",
         )?,
         by_format: buckets(
-            &conn,
+            conn,
             "SELECT d.format, count(DISTINCT d.id), coalesce((SELECT sum(s.active_seconds) FROM reading_sessions s JOIN documents d2 ON d2.id = s.document_id WHERE d2.format = d.format), 0)
              FROM documents d GROUP BY d.format ORDER BY 2 DESC",
         )?,
-        by_status: buckets(&conn, "SELECT status, count(*), 0 FROM documents GROUP BY status")?,
+        by_status: buckets(conn, "SELECT status, count(*), 0 FROM documents GROUP BY status")?,
         by_collection: buckets(
-            &conn,
+            conn,
             "SELECT c.name, count(DISTINCT dc.document_id), coalesce(sum(s.active_seconds), 0)
              FROM collections c
              LEFT JOIN document_collections dc ON dc.collection_id = c.id
              LEFT JOIN reading_sessions s ON s.document_id = dc.document_id
-             GROUP BY c.id ORDER BY 3 DESC, 2 DESC LIMIT 12",
+             GROUP BY c.id ORDER BY 3 DESC, 2 DESC",
         )?,
-        streak_days: streak(&conn),
+        streak_days: streak(conn),
     })
 }
 
@@ -241,12 +244,14 @@ pub async fn get_resume_details(state: State<'_, AppState>, document_id: String)
             [&document_id],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
-        let epub_position = conn.query_row(
-            "SELECT d.path, p.locator FROM documents d JOIN reading_positions p ON d.id = p.document_id
+        let epub_position = conn
+            .query_row(
+                "SELECT d.path, p.locator FROM documents d JOIN reading_positions p ON d.id = p.document_id
              WHERE d.id = ?1 AND d.format = 'epub' AND d.missing = 0",
-            [&document_id],
-            |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
-        ).optional()?;
+                [&document_id],
+                |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
+            )
+            .optional()?;
         (active_seconds, pages_read, epub_position)
     };
     // Reading the EPUB archive can be slow on external drives. Release the
@@ -277,15 +282,40 @@ mod tests {
             "CREATE TABLE reading_sessions (started_at INTEGER, active_seconds INTEGER);
              INSERT INTO reading_sessions VALUES (unixepoch('now') * 1000, 0),
                                                (unixepoch('now', '+2 days') * 1000, 60);",
-        ).unwrap();
+        )
+        .unwrap();
         assert_eq!(streak(&db), 0);
         db.execute_batch(
             "WITH RECURSIVE days(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM days WHERE n < 401)
              INSERT INTO reading_sessions
              SELECT unixepoch(date('now','localtime', '-' || n || ' days') || ' 12:00', 'utc') * 1000, 30 FROM days;",
-        ).unwrap();
+        )
+        .unwrap();
         assert_eq!(streak(&db), 401);
         db.execute_batch("INSERT INTO reading_sessions VALUES (unixepoch('now') * 1000, 15);").unwrap();
         assert_eq!(streak(&db), 402);
+    }
+}
+
+#[test]
+fn selected_range_and_all_collections() {
+    let db = crate::database::Db::open_in_memory().unwrap();
+    let conn = db.conn();
+    for id in 1..=15 {
+        conn.execute("INSERT INTO collections(id, name, created_at) VALUES(?1, ?1, 1)", [id]).unwrap();
+        conn.execute(
+            "INSERT INTO documents(id,path,hash,format,file_name,title,added_at,updated_at) VALUES(?1,?1,?1,'txt',?1,?1,1,1)",
+            [id],
+        )
+        .unwrap();
+        conn.execute("INSERT INTO document_collections(document_id,collection_id,added_at) VALUES(?1,?1,1)", [id]).unwrap();
+        conn.execute("INSERT INTO reading_sessions(document_id,started_at,ended_at,active_seconds) VALUES(?1,1,20000,?1)", [id]).unwrap();
+    }
+    for days in [7, 365, 7, 365] {
+        let result = stats_for(&conn, days).unwrap();
+        assert_eq!(result.activity.len(), days as usize);
+        assert_eq!(result.by_collection.len(), 15);
+        assert_eq!(result.by_collection.iter().map(|b| b.seconds).sum::<i64>(), 120);
+        assert_eq!(result.totals.reading_seconds, 120);
     }
 }
