@@ -235,8 +235,7 @@ function DocumentMenuItems({ doc, kind }: { doc: Document; kind: "context" | "dr
         <BookOpen /> {doc.progress > 0 ? "Continue reading" : "Open"}
       </C.Item>
       <C.Item onSelect={() => toggleFavorite(doc)}>
-        <Star className={doc.favorite ? "fill-current text-warning!" : ""} />{" "}
-        {doc.favorite ? "Remove from favorites" : "Add to favorites"}
+        <Star className={doc.favorite ? "fill-current text-warning!" : ""} /> {doc.favorite ? "Remove from favorites" : "Add to favorites"}
       </C.Item>
       <C.Sub>
         <C.SubTrigger>

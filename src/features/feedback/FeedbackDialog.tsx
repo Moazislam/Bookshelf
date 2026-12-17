@@ -144,7 +144,11 @@ function FeedbackForm() {
           <Switch checked={include} onChange={(value) => updateFeedbackDraft({ include: value })} label="Include app details" />
           <span className="text-[13px] text-fg">Include app details</span>
         </div>
-        <Disclosure title="Show details" className="text-[12px] text-muted" headerClassName="w-auto justify-start text-[12px] font-normal text-muted">
+        <Disclosure
+          title="Show details"
+          className="text-[12px] text-muted"
+          headerClassName="w-auto justify-start text-[12px] font-normal text-muted"
+        >
           <pre className="mt-2 overflow-x-auto whitespace-pre-wrap rounded-md bg-bg-subtle p-2 text-start text-[12px] text-muted" dir="ltr">
             {diagnostics ? formatDiagnostics(diagnostics) : "Collecting details…"}
           </pre>

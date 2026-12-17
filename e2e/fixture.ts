@@ -100,8 +100,17 @@ mockIPC(
         return location.search.includes("range")
           ? { supported: true, installedPacks: ["core"], packs: [] }
           : { supported: false, installedPacks: [], packs: [] };
-      case "ocr_recognise_image":
-        return { text: "Lantern Library", lines: [] };
+      case "ocr_recognise_image": {
+        // Stands in for PaddleOCR: only a page with dark pixels (the scanned words) yields text.
+        const bitmap = await createImageBitmap(new Blob([args as Uint8Array], { type: "image/png" }));
+        const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+        const ctx = canvas.getContext("2d")!;
+        ctx.drawImage(bitmap, 0, 0);
+        const { data } = ctx.getImageData(0, 0, bitmap.width, bitmap.height);
+        let dark = 0;
+        for (let i = 0; i < data.length; i += 4) if (data[i] + data[i + 1] + data[i + 2] < 200) dark++;
+        return { text: dark > 100 ? "Lantern Library" : "", lines: [] };
+      }
       case "index_document_text":
         sessionStorage.setItem("indexed", JSON.stringify(args.chunks));
         books[0].textIndexed = args.done;

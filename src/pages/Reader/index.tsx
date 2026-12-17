@@ -1462,11 +1462,7 @@ function ReaderContent() {
           title="Translate & dictionary"
           description="Enter text or select it in the book. Download a language pack here on first use or in Settings > Library."
         >
-          <Textarea
-            aria-label="Text to look up"
-            value={lookupText}
-            onChange={(e) => setLookupText(e.target.value)}
-          />
+          <Textarea aria-label="Text to look up" value={lookupText} onChange={(e) => setLookupText(e.target.value)} />
           <div className="flex flex-wrap gap-2">
             <Button
               disabled={!lookupText.trim()}

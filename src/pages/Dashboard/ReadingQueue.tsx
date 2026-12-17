@@ -154,8 +154,7 @@ function QueueRow({
         next && "rounded-t-[11px] bg-accent-soft/40",
         last && "rounded-b-[11px]",
         dragging && "opacity-40",
-        dropEdge &&
-          "after:pointer-events-none after:absolute after:inset-x-2 after:z-10 after:h-0.5 after:rounded-full after:bg-accent",
+        dropEdge && "after:pointer-events-none after:absolute after:inset-x-2 after:z-10 after:h-0.5 after:rounded-full after:bg-accent",
         dropEdge === "before" && "after:-top-px",
         dropEdge === "after" && "after:-bottom-px",
       )}
@@ -237,10 +236,22 @@ function QueueRow({
         />
       ) : (
         <div className="flex shrink-0 items-center opacity-60 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
-          <IconButton label="Move up" aria-label={`Move up ${doc.title}`} size="icon-sm" disabled={index === 0} onClick={() => onMove(index - 1)}>
+          <IconButton
+            label="Move up"
+            aria-label={`Move up ${doc.title}`}
+            size="icon-sm"
+            disabled={index === 0}
+            onClick={() => onMove(index - 1)}
+          >
             <ChevronUp />
           </IconButton>
-          <IconButton label="Move down" aria-label={`Move down ${doc.title}`} size="icon-sm" disabled={last} onClick={() => onMove(index + 1)}>
+          <IconButton
+            label="Move down"
+            aria-label={`Move down ${doc.title}`}
+            size="icon-sm"
+            disabled={last}
+            onClick={() => onMove(index + 1)}
+          >
             <ChevronDown />
           </IconButton>
           <IconButton label="Remove from queue" aria-label={`Remove ${doc.title} from queue`} size="icon-sm" onClick={onRemove}>

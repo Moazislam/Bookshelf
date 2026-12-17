@@ -79,11 +79,7 @@ function Activity({ days }: { days: Stats["activity"] }) {
 
 function Breakdown({ title, rows }: { title: string; rows: [string, string | number][] }) {
   return (
-    <Disclosure
-      title={title}
-      className="rounded-xl border border-border bg-surface px-4 shadow-sm"
-      headerClassName="min-h-12 font-medium"
-    >
+    <Disclosure title={title} className="rounded-xl border border-border bg-surface px-4 shadow-sm" headerClassName="min-h-12 font-medium">
       <dl className="divide-y divide-border border-t border-border pb-1 text-[13px]">
         {rows.map(([key, value], i) => (
           <div key={i} className="flex flex-wrap justify-between gap-2 py-2">

@@ -164,10 +164,7 @@ export function Disclosure({
         )}
       >
         <span className="min-w-0">{title}</span>
-        <ChevronDown
-          aria-hidden
-          className={cn("size-4 shrink-0 text-muted motion-safe:transition-transform", expanded && "rotate-180")}
-        />
+        <ChevronDown aria-hidden className={cn("size-4 shrink-0 text-muted motion-safe:transition-transform", expanded && "rotate-180")} />
       </button>
       <div id={id} hidden={!expanded}>
         {expanded && children}
@@ -182,7 +179,13 @@ export const Checkbox = React.forwardRef<
 >(({ className, label, disabled, ...props }, ref) => {
   const box = (
     <span className={cn("relative inline-grid size-4 shrink-0 place-items-center", !label && className)}>
-      <input ref={ref} type="checkbox" disabled={disabled} className="peer absolute inset-0 m-0 size-full cursor-pointer opacity-0 disabled:cursor-default" {...props} />
+      <input
+        ref={ref}
+        type="checkbox"
+        disabled={disabled}
+        className="peer absolute inset-0 m-0 size-full cursor-pointer opacity-0 disabled:cursor-default"
+        {...props}
+      />
       <span
         aria-hidden
         className={cn(
