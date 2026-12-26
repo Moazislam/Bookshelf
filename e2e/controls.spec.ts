@@ -159,3 +159,19 @@ for (const { width, height, query } of [
     await expect(page.getByRole("dialog", { name: "Menu" })).toBeVisible();
   });
 }
+
+test("Add books leaves the view buttons uncovered on the narrowest phones", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.goto("/e2e/fixture.html?large#/library");
+  const add = page.getByRole("button", { name: "Add books", exact: true });
+  await expect(page.getByRole("radio")).toHaveCount(2);
+  const box = (await add.boundingBox())!;
+  expect(box.width).toBeLessThanOrEqual(64);
+  for (const view of await page.getByRole("radio").all()) {
+    const other = (await view.boundingBox())!;
+    const apart =
+      other.x >= box.x + box.width || other.x + other.width <= box.x || other.y >= box.y + box.height || other.y + other.height <= box.y;
+    expect(apart).toBe(true);
+  }
+  await capture(page, "add-320");
+});

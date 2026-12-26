@@ -4,7 +4,11 @@ import { ChartColumn } from "lucide-react";
 import { api } from "@/services/api";
 import { useAsync, useBreadcrumbs } from "@/hooks";
 import { Badge, Button, Disclosure, EmptyState, SegmentedControl, Skeleton } from "@/components/ui";
-import { cn, formatDuration, FORMAT_LABEL, STATUS_LABEL } from "@/utils";
+import { formatDuration, FORMAT_LABEL, STATUS_LABEL } from "@/utils";
+import { usePhoneLayout } from "@/components/ui/Sheet";
+import { ActivityBars } from "@/components/charts/ActivityBars";
+import { YearCalendar } from "@/components/charts/YearCalendar";
+import { calendarDate } from "@/components/charts/calendarLayout";
 import type { DocFormat, ReadingStatus, Stats } from "@/types";
 
 const ranges = [
@@ -15,13 +19,16 @@ const ranges = [
 ] as const;
 
 function dateLabel(day: string) {
-  return new Date(day + "T12:00").toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  return calendarDate(day).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
 
 function Activity({ days }: { days: Stats["activity"] }) {
   const [selection, select] = useState<number>();
-  // Limit the chart to six or seven large touch targets, including the final partial interval.
-  const step = days.length === 7 ? 1 : Math.ceil(days.length / 6);
+  // A year is one square per day, except on phones, where 53 weeks would be too small to tap.
+  const phone = usePhoneLayout();
+  const daily = days.length > 90 && !phone;
+  // Limit the bars to six or seven large touch targets, including the final partial interval.
+  const step = daily || days.length === 7 ? 1 : Math.ceil(days.length / 6);
   const groups = [];
   for (let i = 0; i < days.length; i += step) {
     const block = days.slice(i, i + step);
@@ -40,28 +47,20 @@ function Activity({ days }: { days: Stats["activity"] }) {
   const current = groups[index];
   return (
     <div className="mt-4">
-      <p className="mb-2 text-[12px] text-muted">Tap a bar for dates, time and pages.</p>
-      <div dir="ltr" role="group" aria-label="Reading time by date" className="flex h-28 items-end border-b border-border">
-        {groups.map((group, i) => (
-          <button
-            key={group.label}
-            type="button"
-            aria-pressed={i === index}
-            aria-label={group.label + ", " + formatDuration(group.seconds)}
-            onClick={() => select(i)}
-            className="flex h-full min-w-0 flex-1 items-end justify-center rounded-t-lg hover:bg-bg-subtle"
-          >
-            <span
-              className={cn("w-2/3 max-w-12 rounded-t-md", i === index ? "bg-accent" : group.seconds ? "bg-accent/45" : "bg-border-strong")}
-              style={{ height: group.seconds ? Math.max(4, (group.seconds / peak) * 100) + "%" : "2px" }}
-            />
-          </button>
-        ))}
-      </div>
-      <div dir="ltr" className="mt-1 flex justify-between text-[12px] text-muted">
-        <span>{dateLabel(days[0].date)}</span>
-        <span>{dateLabel(days[days.length - 1].date)}</span>
-      </div>
+      <p className="mb-2 text-[12px] text-muted">
+        {daily ? "Select a day for its date, time and pages." : "Select a bar for its dates, time and pages."}
+      </p>
+      {daily ? (
+        <YearCalendar days={days} selected={index} onSelect={select} />
+      ) : (
+        <>
+          <ActivityBars className="h-28" bars={groups} selected={index} onSelect={select} />
+          <div dir="ltr" className="mt-1 flex justify-between text-[12px] text-muted">
+            <span>{dateLabel(days[0].date)}</span>
+            <span>{dateLabel(days[days.length - 1].date)}</span>
+          </div>
+        </>
+      )}
       <div aria-live="polite" className="mt-3 flex flex-wrap justify-between gap-1 rounded-xl bg-accent-soft p-3 text-[13px]">
         <span>
           {selection === undefined && "Most time · "}
@@ -99,7 +98,9 @@ function Breakdown({ title, rows }: { title: string; rows: [string, string | num
 export function StatisticsPage() {
   useBreadcrumbs([{ label: "Statistics" }]);
   const [range, setRange] = useState<(typeof ranges)[number]["value"]>("7");
-  const { data, error, reload } = useAsync(() => api.getStats(Number(range)), [range]);
+  const phone = usePhoneLayout();
+  // Keep the range with its numbers, so the old ones aren't shown under the new heading while it loads.
+  const { data: loaded, error, reload } = useAsync(async () => ({ stats: await api.getStats(Number(range)), shown: range }), [range]);
   if (error)
     return (
       <EmptyState
@@ -109,13 +110,14 @@ export function StatisticsPage() {
         action={<Button onClick={reload}>Try again</Button>}
       />
     );
-  if (!data)
+  if (!loaded)
     return (
       <div className="p-5">
         <Skeleton className="h-9 w-48" />
         <Skeleton className="mt-5 h-72 rounded-xl" />
       </div>
     );
+  const { stats: data, shown } = loaded;
   const t = data.totals;
   if (!t.documents && !t.sessions)
     return (
@@ -131,7 +133,7 @@ export function StatisticsPage() {
         className="h-full"
       />
     );
-  const days = data.activity.slice(-Number(range));
+  const days = data.activity.slice(-Number(shown));
   const sum = (field: "seconds" | "pages" | "completed" | "highlights" | "sessions") => days.reduce((total, day) => total + day[field], 0);
   const active = days.filter((d) => d.seconds > 0).length;
   const collections = data.byCollection.filter((b) => b.seconds > 0);
@@ -147,7 +149,7 @@ export function StatisticsPage() {
       <section className="rounded-xl border border-border bg-surface p-4 shadow-sm md:p-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="font-serif text-[19px] font-medium">Reading time</h2>
-          <span className="text-[13px] text-muted">Last {range} days</span>
+          <span className="text-[13px] text-muted">Last {shown} days</span>
         </div>
         <p className="mt-2 font-serif text-4xl font-medium tabular-nums">
           <bdi>{formatDuration(sum("seconds"))}</bdi>
@@ -155,7 +157,7 @@ export function StatisticsPage() {
         <p className="mt-1 text-[13px] text-muted">
           {active} active {active === 1 ? "day" : "days"} · {sum("sessions")} {sum("sessions") === 1 ? "session" : "sessions"}
         </p>
-        <Activity key={range} days={days} />
+        <Activity key={shown + (phone ? "-phone" : "")} days={days} />
         <dl className="mt-4 grid grid-cols-3 gap-2 [overflow-wrap:anywhere]">
           {(
             [

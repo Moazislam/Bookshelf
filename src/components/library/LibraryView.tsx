@@ -483,7 +483,8 @@ export function LibraryView({
               {filtered.length} {filtered.length === 1 ? "document" : "documents"}
             </bdi>
           </span>
-          <div className="ms-auto">
+          {/* Wraps to its own line on the narrowest phones: keep it clear of the floating Add books button. */}
+          <div className="ms-auto max-[359px]:ms-0">
             <SegmentedControl
               size="sm"
               value={view}

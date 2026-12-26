@@ -124,7 +124,7 @@ Scanned PDFs and image-only comics become searchable and highlightable. Recognit
 
 - **Dashboard** with configurable sections: continue reading, recently added, collections, activity, stats.
 - **History** of reading sessions, paged.
-- **Statistics** (Recharts): totals, daily activity with zero-days filled in, added per month, by format, by status, by collection, reading streak.
+- **Statistics**: totals, daily activity with zero-days filled in (bars, or a calendar with one square per day for the year), added per month, by format, by status, by collection, reading streak.
 - Everything comes from **measured sessions only**: time counts while the window is visible and the user interacted in the last two minutes, and a page counts as read after a few seconds on screen (`features/reading/session.ts`). Sessions flush periodically and on exit.
 
 ### 2.9 Appearance and comfort
@@ -376,7 +376,7 @@ Migrations are append-only and tracked with `PRAGMA user_version`.
 ### 6.1 Frontend (`package.json`)
 
 - **Framework**: React 19, React Router 7 (hash router), Zustand 5
-- **UI**: Tailwind CSS 4, Radix (context menu, dialog, dropdown, popover, tooltip), class-variance-authority, clsx, tailwind-merge, lucide-react, sonner (toasts), cmdk, Recharts 3, @tanstack/react-virtual
+- **UI**: Tailwind CSS 4, Radix (context menu, dialog, dropdown, popover, tooltip), class-variance-authority, clsx, tailwind-merge, lucide-react, sonner (toasts), cmdk, @tanstack/react-virtual
 - **Fonts**: Inter, Literata, Source Serif 4 (Fontsource variable)
 - **Readers**: pdfjs-dist 6.5, epubjs 0.3, docx-preview 0.4, pptx-glimpse 5.3.1 + @pptx-glimpse/document 0.16.0
 - **Notes**: Tiptap 3 (starter kit, link, placeholder, task list/item, markdown), marked, DOMPurify

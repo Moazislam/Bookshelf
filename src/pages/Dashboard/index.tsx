@@ -1,5 +1,5 @@
 import { Picker } from "@/components/ui/Picker";
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { useMemo } from "react";
 import { Link } from "react-router-dom";
 import { BookOpen, Flame, Folder, Settings2 } from "lucide-react";
 import { Button, EmptyState, Progress, Skeleton } from "@/components/ui";
@@ -9,40 +9,13 @@ import { useLibrary } from "@/stores/library";
 import { useSettings } from "@/stores/settings";
 import { FirstBookCard } from "@/components/library/FirstBookCard";
 import { backupDue } from "@/services/backup";
+import { ActivityChart } from "./ActivityChart";
 import { ReadingQueue } from "./ReadingQueue";
 import { Section } from "./Section";
 import { api } from "@/services/api";
 import { formatDuration, relativeTime, swatch } from "@/utils";
 import type { Document } from "@/types";
 import { dashboardGreeting, estimateReadingTimeLeft, summarizeWeeks } from "./dashboardStats";
-
-const ActivityChart = lazy(() => import("./ActivityChart"));
-
-/** Keep the chart bundle and layout work off the startup path on short screens. */
-function ReadingActivity({ days }: { days: { date: string; seconds: number }[] }) {
-  const container = useRef<HTMLDivElement>(null);
-  const [visible, setVisible] = useState(() => typeof IntersectionObserver === "undefined");
-  useEffect(() => {
-    if (visible || !container.current) return;
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry.isIntersecting) setVisible(true);
-      },
-      { root: document.getElementById("main-scroll"), rootMargin: "200px 0px" },
-    );
-    observer.observe(container.current);
-    return () => observer.disconnect();
-  }, [visible]);
-  return (
-    <div ref={container} className="h-full">
-      {visible && (
-        <Suspense fallback={<Skeleton className="h-full" />}>
-          <ActivityChart days={days} />
-        </Suspense>
-      )}
-    </div>
-  );
-}
 
 function ResumeLabel() {
   return <span className="font-medium">Continue</span>;
@@ -395,7 +368,7 @@ export function DashboardPage() {
             <div className="h-[200px] rounded-xl border border-border bg-surface p-4 shadow-sm">
               {stats.data ? (
                 stats.data.activity.some((d) => d.seconds > 0) ? (
-                  <ReadingActivity days={stats.data.activity} />
+                  <ActivityChart days={stats.data.activity} />
                 ) : (
                   <div className="grid h-full place-items-center text-center text-[13px] text-muted">
                     <div>

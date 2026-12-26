@@ -65,7 +65,8 @@ export function FloatingAddBooks() {
         <span
           aria-hidden="true"
           className={cn(
-            "overflow-hidden whitespace-nowrap motion-safe:transition-[max-width,opacity] motion-safe:duration-200 motion-safe:ease-(--motion-ease)",
+            // The narrowest phones have no room for the words beside the page's own controls.
+            "overflow-hidden whitespace-nowrap max-[359px]:hidden motion-safe:transition-[max-width,opacity] motion-safe:duration-200 motion-safe:ease-(--motion-ease)",
             compact ? "max-w-0 opacity-0" : "max-w-[8em] opacity-100",
           )}
         >

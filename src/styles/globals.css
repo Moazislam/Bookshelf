@@ -336,6 +336,11 @@ body:has([data-state]:is([role="dialog"], [role="alertdialog"], [role="menu"]), 
   display: none;
 }
 
+@keyframes bar-grow {
+  from {
+    transform: scaleY(0);
+  }
+}
 @keyframes fade-in {
   from {
     opacity: 0;

@@ -233,7 +233,8 @@ mockIPC(
           },
           activity: Array.from({ length: args.days }, (_, i) => ({
             date: new Date(now - (args.days - 1 - i) * 86400000).toISOString().slice(0, 10),
-            seconds: 600 + ((i * 701) % 2400),
+            // Long ranges have days without reading.
+            seconds: args.days > 90 && i % 6 === 0 ? 0 : 600 + ((i * 701) % 2400),
             pages: 5 + (i % 10),
             highlights: i % 3,
             completed: 0,
