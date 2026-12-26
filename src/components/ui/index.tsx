@@ -399,12 +399,14 @@ export function Separator({ className, vertical }: { className?: string; vertica
 }
 
 export function SegmentedControl<T extends string>({
+  groupLabel,
   value,
   onChange,
   options,
   className,
   size = "md",
 }: {
+  groupLabel?: string;
   value: T;
   onChange: (v: T) => void;
   options: { value: T; label: React.ReactNode; title?: string }[];
@@ -437,6 +439,7 @@ export function SegmentedControl<T extends string>({
       ref={container}
       className={cn("relative inline-flex rounded-md border border-border bg-bg-subtle p-0.5", className)}
       role="radiogroup"
+      aria-label={groupLabel}
     >
       <span
         ref={indicator}

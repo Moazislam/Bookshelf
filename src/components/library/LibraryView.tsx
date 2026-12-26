@@ -1,5 +1,5 @@
 import { Picker } from "@/components/ui/Picker";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   ArrowUpDown,
@@ -7,6 +7,7 @@ import {
   CircleDot,
   FolderPlus,
   LayoutGrid,
+  LibraryBig,
   List,
   ListFilter,
   Search,
@@ -22,6 +23,8 @@ import { usePhoneLayout } from "@/components/ui/Sheet";
 import { DocumentCard, DocumentRow, documentListColumns } from "./DocumentCard";
 import { useBookReturn } from "./DocumentCover";
 import { requestLibraryRemoval, useDocDialogs } from "./DocumentDialogs";
+import { ShelfView } from "./ShelfView";
+import { useContainerWidth, useScrollParent } from "./virtualLayout";
 import { collectionOptions } from "./CollectionDialog";
 import { useLibrary } from "@/stores/library";
 import { useSettings } from "@/stores/settings";
@@ -108,6 +111,7 @@ export function LibraryView({
   const collections = useLibrary((s) => s.collections);
   const tags = useLibrary((s) => s.tags);
   const view = useSettings((s) => s.values["library.view"]);
+  const layout = useSettings((s) => s.values["library.layout"]);
   const sortSetting = useSettings((s) => s.values["library.sort"]);
   const shelfSetting = useSettings((s) => s.values["library.shelf"]);
   const setSetting = useSettings((s) => s.set);
@@ -254,6 +258,15 @@ export function LibraryView({
                 <Skeleton className="h-2.5 w-2/3" />
               </div>
             </div>
+          ))}
+        </div>
+      );
+    }
+    if (view === "shelf") {
+      return (
+        <div role="status" aria-label="Loading library" className="mx-4 my-4 flex h-57 items-end gap-[3px] overflow-hidden md:mx-8">
+          {Array.from({ length: 28 }, (_, i) => (
+            <Skeleton key={i} className={cn("w-11 shrink-0 rounded-[3px]", ["h-52", "h-54", "h-56"][(i * 5) % 3])} />
           ))}
         </div>
       );
@@ -484,23 +497,59 @@ export function LibraryView({
             </bdi>
           </span>
           {/* Wraps to its own line on the narrowest phones: keep it clear of the floating Add books button. */}
-          <div className="ms-auto max-[359px]:ms-0">
-            <SegmentedControl
+          <div className="ms-auto flex flex-wrap gap-2 max-[359px]:ms-0">
+            <SegmentedControl<"default" | "shelf">
+              groupLabel="Library view"
               size="sm"
-              value={view}
-              onChange={(v) => setSetting("library.view", v)}
+              value={view === "shelf" ? "shelf" : "default"}
+              onChange={(mode) => {
+                // An older version saved only the view, so save the layout before the view replaces it.
+                if (view !== "shelf") setSetting("library.layout", view);
+                setSetting("library.view", mode === "shelf" ? "shelf" : layout);
+              }}
               options={[
-                { value: "grid", label: <LayoutGrid />, title: "Grid view" },
-                { value: "list", label: <List />, title: "List view" },
+                {
+                  value: "default",
+                  label: (
+                    <>
+                      <LayoutGrid />
+                      Default
+                    </>
+                  ),
+                },
+                {
+                  value: "shelf",
+                  label: (
+                    <>
+                      <LibraryBig />
+                      Bookshelf
+                    </>
+                  ),
+                },
               ]}
             />
+            {view !== "shelf" && (
+              <SegmentedControl<"grid" | "list">
+                groupLabel="Default layout"
+                size="sm"
+                value={view}
+                onChange={(next) => {
+                  setSetting("library.view", next);
+                  setSetting("library.layout", next);
+                }}
+                options={[
+                  { value: "grid", label: <LayoutGrid />, title: "Grid view" },
+                  { value: "list", label: <List />, title: "List view" },
+                ]}
+              />
+            )}
           </div>
         </div>
 
         {/* Bulk actions */}
         {selected.size > 0 && (
-          <div className="mx-4 md:mx-8 mt-3 flex items-center gap-1.5 rounded-lg border border-accent/30 bg-accent-soft px-3 py-1.5 shadow-sm animate-slide-up max-md:flex-wrap max-md:[&_button]:min-h-11 max-md:motion-reduce:animate-none">
-            <span className="me-2 text-[13px] font-medium">
+          <div className="mx-4 md:mx-8 mt-3 flex flex-wrap items-center gap-1.5 rounded-lg border border-accent/30 bg-accent-soft px-3 py-1.5 shadow-sm animate-slide-up max-md:[&_button]:min-h-11 max-md:motion-reduce:animate-none">
+            <span className="me-2 whitespace-nowrap text-[13px] font-medium">
               <bdi dir="ltr">{selected.size}</bdi> selected
             </span>
             <Picker
@@ -586,10 +635,12 @@ export function LibraryView({
             </Button>
           }
         />
-      ) : view === "grid" ? (
-        <VirtualGrid docs={filtered} selected={selected} onSelect={onSelect} />
-      ) : (
+      ) : view === "list" ? (
         <VirtualList docs={filtered} selected={selected} onSelect={onSelect} tagName={tagName} />
+      ) : view === "shelf" ? (
+        <ShelfView docs={filtered} selected={selected} onSelect={onSelect} />
+      ) : (
+        <VirtualGrid docs={filtered} selected={selected} onSelect={onSelect} />
       )}
     </div>
   );
@@ -607,23 +658,6 @@ function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; chi
       {children}
     </button>
   );
-}
-
-function useScrollParent() {
-  return useCallback(() => document.getElementById("main-scroll"), []);
-}
-
-function useContainerWidth(ref: React.RefObject<HTMLDivElement | null>) {
-  const [w, setW] = useState(0);
-  useLayoutEffect(() => {
-    if (!ref.current) return;
-    // Populate the first rows before the Router captures a reverse transition.
-    setW(ref.current.clientWidth);
-    const ro = new ResizeObserver(([e]) => setW(e.contentRect.width));
-    ro.observe(ref.current);
-    return () => ro.disconnect();
-  }, [ref]);
-  return w;
 }
 
 function VirtualGrid({

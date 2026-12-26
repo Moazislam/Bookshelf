@@ -164,7 +164,9 @@ test("Add books leaves the view buttons uncovered on the narrowest phones", asyn
   await page.setViewportSize({ width: 320, height: 568 });
   await page.goto("/e2e/fixture.html?large#/library");
   const add = page.getByRole("button", { name: "Add books", exact: true });
-  await expect(page.getByRole("radio")).toHaveCount(2);
+  for (const name of ["Library view", "Default layout"]) {
+    await expect(page.getByRole("radiogroup", { name, exact: true }).getByRole("radio")).toHaveCount(2);
+  }
   const box = (await add.boundingBox())!;
   expect(box.width).toBeLessThanOrEqual(64);
   for (const view of await page.getByRole("radio").all()) {

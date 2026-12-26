@@ -41,6 +41,29 @@ const books = titles.map((title, i) => ({
   highlightCount: i === 0 ? 1 : 0,
   noteCount: 0,
 }));
+if (location.search.includes("many")) {
+  const arabic = ["موسم الهجرة إلى الشمال", "الأيام", "ثلاثية القاهرة"];
+  const template = books[5];
+  for (let i = books.length; i < 1000; i++) {
+    const title = i % 9 === 4 ? arabic[Math.floor(i / 9) % 3] + " " + i : titles[i % 12] + " " + i;
+    books.push({
+      ...template,
+      id: String(i),
+      title,
+      author: authors[i % 6],
+      contentHash: "fixture" + i,
+      addedAt: now - (i + 1) * 86400000,
+    });
+  }
+  books.forEach((book, i) =>
+    Object.assign(book, {
+      pageCount: i % 7 === 3 ? null : 60 + ((i * 137) % 1100),
+      hasCover: i === 1 || i === 4,
+      favorite: i % 11 === 2,
+      missing: i % 13 === 6,
+    }),
+  );
+}
 if (location.search.includes("finished")) books[1].status = "completed";
 const fresh = location.search.includes("fresh");
 if (location.search.includes("pdf")) books[0].format = "pdf";
@@ -72,6 +95,7 @@ mockIPC(
           "app.readerTourSeen": sessionStorage.getItem("readerTourSeen") === "true",
           "reading.sideTrim": JSON.parse(sessionStorage.getItem("trim") ?? "{}"),
           "library.queue": JSON.parse(sessionStorage.getItem("queue") ?? "[]"),
+          ...JSON.parse(sessionStorage.getItem("view") ?? "{}"),
           lastBackupAt: Number(sessionStorage.getItem("lastBackupAt")),
         };
       case "set_setting":
@@ -79,6 +103,8 @@ mockIPC(
         if (args.key === "app.readerTourSeen") sessionStorage.setItem("readerTourSeen", String(args.value));
         if (args.key === "reading.sideTrim") sessionStorage.setItem("trim", JSON.stringify(args.value));
         if (args.key === "library.queue") sessionStorage.setItem("queue", JSON.stringify(args.value));
+        if (args.key === "library.view" || args.key === "library.layout")
+          sessionStorage.setItem("view", JSON.stringify({ ...JSON.parse(sessionStorage.getItem("view") ?? "{}"), [args.key]: args.value }));
         if (args.key === "lastBackupAt") sessionStorage.setItem("lastBackupAt", String(args.value));
         return;
       case "plugin:app|version":

@@ -34,7 +34,7 @@ BookShelf is a **local-first personal digital library and reader**. It imports, 
 - **Duplicate detection by content hash** (BLAKE3 of the file bytes). Re-importing a known file is skipped. If the stored file has disappeared, the new location **relinks** the existing document instead.
 - **Moved file detection**: on start-up `check_missing_files` flags documents whose file is gone (`missing = 1`). A document can be relinked manually (`relink_document`, with a `force` option for content that changed).
 - **Metadata and covers** are extracted automatically (EPUB OPF, Office core properties, CBZ first image, PDF via pdf.js) and are editable. Covers are resized to at most 480×720 and stored as thumbnails.
-- **Views**: grid or list, virtualised with `@tanstack/react-virtual` for thousands of documents.
+- **Views**: Default view (grid or list) and Bookshelf view, virtualised with `@tanstack/react-virtual` for thousands of documents.
 - **Shelves (tabs)**: Books (PDF, EPUB, CBZ), Documents (DOCX, TXT, MD), Presentations (PPTX).
 - **Sorts**: recently added, recently opened, title, author, reading progress, file size.
 - **Statuses**: unread, reading, completed, on hold, abandoned. Plus favorites.

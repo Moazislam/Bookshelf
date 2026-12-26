@@ -19,7 +19,7 @@ A local-first desktop and Android library for your PDFs, EPUBs, comics (CBZ), Wo
 - **Library**
   - Import by drag & drop, file picker or a whole folder, with progress and duplicate detection by content hash. Moved files are relinked automatically.
   - Metadata and covers are extracted automatically, and you can edit both.
-  - Grid and list views (virtualised for thousands of documents), plus filters, sorting and bulk actions.
+  - Default view (grid or list) and Bookshelf view (virtualised for thousands of documents), plus filters, sorting and bulk actions.
   - Statuses, favorites, nested collections and tags.
 - **Reading**
   - **PDF:** pdf.js with range-streaming. Continuous or single-page view, zoom/fit, thumbnails, outline and text selection.

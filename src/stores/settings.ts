@@ -81,7 +81,8 @@ export interface Settings {
   /** The last target language, the default when translating from English. */
   "translate.lastTo": string;
   "library.queue": string[];
-  "library.view": "grid" | "list";
+  "library.view": "grid" | "list" | "shelf";
+  "library.layout": "grid" | "list";
   "library.sort": string;
   /** Library tab: "all" or a shelf from SHELVES. */
   "library.shelf": string;
@@ -160,6 +161,7 @@ export const DEFAULT_SETTINGS: Settings = {
   "translate.lastTo": "de",
   "library.queue": [],
   "library.view": "grid",
+  "library.layout": "grid",
   "library.sort": "added",
   "library.shelf": "all",
   "dashboard.sections": { continue: true, queue: true, recent: true, collections: true, activity: true, stats: true },
@@ -218,6 +220,9 @@ export const useSettings = create<SettingsState>((set, get) => ({
       if (width && width !== stored["reading.width"]) {
         await api.setSetting("reading.width", width).catch((e) => console.warn("Could not migrate reading width", e));
       }
+      if (!["grid", "list", "shelf"].includes(values["library.view"])) values["library.view"] = "grid";
+      const view = values["library.view"];
+      values["library.layout"] = view === "shelf" ? (stored["library.layout"] === "list" ? "list" : "grid") : view;
       const queue = stored["library.queue"];
       values["library.queue"] = Array.isArray(queue) ? [...new Set(queue.filter((id): id is string => typeof id === "string"))] : [];
       if (!Number.isFinite(values.lastBackupAt) || values.lastBackupAt > Date.now() || values.lastBackupAt < 0) values.lastBackupAt = 0;
