@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { api } from "@/services/api";
 import type { Document } from "@/types";
 import { useReader } from "./store";
-import { watchPositionOnExit } from "./position";
+import { flushReadingPosition, scheduleReadingPosition, watchPositionOnExit } from "./position";
 
 const book = { id: "book" } as Document;
 const position = (page: number) => ({ locator: `page:${page}`, progress: page / 10, label: String(page) });
@@ -16,7 +16,7 @@ const discard = (persisted = false) => window.dispatchEvent(new PageTransitionEv
 
 beforeEach(() => {
   vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
-  vi.spyOn(api, "saveReadingPosition").mockResolvedValue(undefined);
+  vi.spyOn(api, "saveReadingPosition").mockResolvedValue(false);
   useReader.setState({ doc: book, location: position(2) });
   stop = watchPositionOnExit(book.id);
 });
@@ -86,8 +86,8 @@ it("still saves a hidden book when no beforeunload arrived", async () => {
 it("queues a later turn while the first save is pending", async () => {
   let finish!: () => void;
   vi.mocked(api.saveReadingPosition).mockReturnValueOnce(
-    new Promise<void>((resolve) => {
-      finish = resolve;
+    new Promise<boolean>((resolve) => {
+      finish = () => resolve(false);
     }),
   );
   unload();
@@ -98,4 +98,26 @@ it("queues a later turn while the first save is pending", async () => {
   finish();
   await nextTask();
   expect(api.saveReadingPosition).toHaveBeenLastCalledWith(book.id, "page:4", 0.4);
+});
+
+it("notes a finish only for the open book, once it has been read to its end", async () => {
+  const finish = async (from: number) => {
+    vi.mocked(api.saveReadingPosition).mockResolvedValueOnce(true);
+    scheduleReadingPosition(book.id, "page", from);
+    useReader.setState({ location: position(10) });
+    await flushReadingPosition(book.id);
+    await nextTask();
+    return useReader.getState().finished;
+  };
+  // A page that fits on the screen is at its end as soon as it opens.
+  expect(await finish(1)).toBe(false);
+  expect(await finish(0.9)).toBe(true);
+
+  // A finish that is saved while leaving must not appear in the next book.
+  vi.mocked(api.saveReadingPosition).mockResolvedValueOnce(true);
+  const leaving = flushReadingPosition(book.id);
+  useReader.getState().reset({ id: "other" } as Document);
+  await leaving;
+  await nextTask();
+  expect(useReader.getState().finished).toBe(false);
 });

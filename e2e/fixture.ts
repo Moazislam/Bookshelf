@@ -79,9 +79,12 @@ const collections = location.search.includes("collections")
     ]
   : [];
 const quote = "At dusk the library grew a second door.";
-const text =
+const page =
   quote +
   "\n\nMira was shelving the last atlas when she heard a brass bell. Beyond the new door a little ferry waited, its lantern mirrored in the black water. The ferryman held out his hand for her library card.\n\n‘How long may I borrow the boat?’ she asked.\n\n‘Until the end of this chapter.’";
+// The usual text fits on one screen; the long one has to be read to its end.
+const long = location.search.includes("long");
+const text = long ? Array(12).fill(page).join("\n\n") : page;
 const settings = { "app.tourState": "skipped", "app.lastSeenVersion": version, "appearance.theme": "light", "app.checkUpdates": false };
 mockIPC(
   async (command, args: any) => {
@@ -152,6 +155,14 @@ mockIPC(
         Object.assign(books[0], { textSource: args.ocr ? "ocr" : args.chunks.length ? "native" : "none" });
         if (args.ocr) sessionStorage.setItem("ocrBatch", JSON.stringify(args));
         return;
+      case "save_reading_position": {
+        const book = books[Number(args.documentId)];
+        if (!long || args.progress < 0.995 || book.status !== "reading") return false;
+        book.status = "completed";
+        return true;
+      }
+      case "get_resume_details":
+        return long ? { section: null, activeSeconds: 12240, pagesRead: 180 } : null;
       case "get_document":
         return books[Number(args.id)];
       case "create_highlight": {

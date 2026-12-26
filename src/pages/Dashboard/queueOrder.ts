@@ -1,3 +1,14 @@
+import type { Document } from "@/types";
+
+/** Finished, abandoned and missing books keep their stored place but aren't shown. */
+export const canQueue = (doc: Document) => !doc.missing && ["unread", "on_hold", "reading"].includes(doc.status);
+
+/** The first book to read in the queue, leaving out the one just finished. */
+export function nextInQueue(order: string[], docs: Document[], finishedId: string) {
+  const byId = new Map(docs.map((doc) => [doc.id, doc]));
+  return order.flatMap((id) => byId.get(id) ?? []).find((doc) => doc.id !== finishedId && canQueue(doc));
+}
+
 /** Drop queued IDs for books that no longer exist in the library. */
 export function pruneQueue(order: string[], known: ReadonlySet<string>) {
   return order.filter((id) => known.has(id));

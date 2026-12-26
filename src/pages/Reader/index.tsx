@@ -99,6 +99,7 @@ import { useReducedMotion } from "@/hooks/useReducedMotion";
 import { cn, isTypingTarget } from "@/utils";
 import type { Document as BookDocument } from "@/types";
 import { CaptionStrip, WindowControls, dragRegion, ownTitleBar } from "@/components/layout/WindowControls";
+import { FinishedCard } from "./FinishedCard";
 import { PdfMarginControls } from "./PdfMarginControls";
 import { arrowTurn, readingRtlNow } from "./readerKeys";
 
@@ -620,6 +621,7 @@ function ReaderContent() {
   const engine = useReader((s) => s.engine);
   const location = useReader((s) => s.location);
   const bookmarks = useReader((s) => s.bookmarks);
+  const finished = useReader((s) => s.finished);
   const epubFlow = useSettings((s) => s.values["reading.epubFlow"]);
   const pdfLayout = useSettings((s) => s.values["reading.pdfLayout"]);
   const pptxLayout = useSettings((s) => s.values["reading.pptxLayout"]);
@@ -1412,6 +1414,9 @@ function ReaderContent() {
             </div>
           </div>
           {!immersive && !presenting && <PageScrubber key={doc.id} surface={surface} />}
+          <p role="status" className="sr-only">
+            {finished && !presenting && `Finished ${doc.title}`}
+          </p>
         </main>
         <SidePanel side="right" open={rightPanelOpen} onClose={() => showRight(false)} {...panelWidths.right}>
           <RightPanel tab={rightTab} setTab={setRightTab} openNoteId={openNoteId} setOpenNoteId={setOpenNoteId} />
@@ -1419,6 +1424,18 @@ function ReaderContent() {
       </div>
 
       <div ref={footerRef} data-reader-footer="" className="shrink-0">
+        {finished && !presenting && (
+          <FinishedCard
+            doc={doc}
+            atScreenEdge={footerHidden && !readAloudOpen}
+            onClose={() => {
+              set({ finished: false });
+              surface.current?.focus({ preventScroll: true });
+            }}
+            // Back then leads to where the finished book was opened, not into it again.
+            onStart={(next) => navigate(`/read/${next}`, { replace: true })}
+          />
+        )}
         {readAloudOpen && (
           <ReadAloudBar
             player={readAloud}

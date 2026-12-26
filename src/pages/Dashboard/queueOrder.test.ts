@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
-import { moveInQueue, pruneQueue, restoreInQueue } from "./queueOrder";
+import type { Document } from "@/types";
+import { moveInQueue, nextInQueue, pruneQueue, restoreInQueue } from "./queueOrder";
 
 const known = new Set(["a", "b", "c", "d"]);
 
@@ -14,6 +15,14 @@ it("reorders visible books without dropping hidden ones", () => {
 it("drops IDs of deleted books", () => {
   expect(pruneQueue(["a", "gone", "b"], known)).toEqual(["a", "b"]);
   expect(moveInQueue(["gone", "a", "c"], new Set(["a", "c"]), "c", 0, known)).toEqual(["c", "a"]);
+});
+
+it("starts the first queued book that can be read, never the one just finished", () => {
+  const book = (id: string, status: Document["status"], missing = false) => ({ id, status, missing }) as Document;
+  const docs = [book("a", "reading"), book("b", "completed"), book("c", "unread", true), book("d", "on_hold"), book("e", "unread")];
+  expect(nextInQueue(["gone", "a", "b", "c", "d", "e"], docs, "a")?.id).toBe("d");
+  expect(nextInQueue(["e", "a"], docs, "d")?.id).toBe("e");
+  expect(nextInQueue(["a", "b"], docs, "a")).toBeUndefined();
 });
 
 it("restores a removed book to its old place", () => {

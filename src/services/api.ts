@@ -245,8 +245,9 @@ export const api = {
 
   // reading
   getReadingPosition: (documentId: string) => call<ReadingPosition | null>("get_reading_position", { documentId }),
+  /** Resolves to true when this save is the one that finished the book. */
   saveReadingPosition: (documentId: string, locator: string, progress: number) =>
-    call<void>("save_reading_position", { documentId, locator, progress }),
+    call<boolean>("save_reading_position", { documentId, locator, progress }),
   markDocumentOpened: (documentId: string) => call<void>("mark_document_opened", { documentId }),
   recordReadingSession: (s: { documentId: string; startedAt: number; endedAt: number; activeSeconds: number; pagesRead: number }) =>
     call<void>("record_reading_session", s),

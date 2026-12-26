@@ -81,7 +81,12 @@ async function openEpub(page: Page) {
           writable: true,
           value: async (cmd: string, args?: Record<string, unknown>, options?: unknown) => {
             if (cmd === "get_reading_position" && args?.documentId === "0") return JSON.parse(sessionStorage.getItem(key) ?? "null");
-            if (cmd === "save_reading_position" && args?.documentId === "0") return sessionStorage.setItem(key, JSON.stringify(args));
+            if (cmd === "save_reading_position" && args?.documentId === "0") {
+              sessionStorage.setItem(key, JSON.stringify(args));
+              const finished = Number(args.progress) >= 0.995 && !sessionStorage.getItem("epub-finished");
+              if (finished) sessionStorage.setItem("epub-finished", "yes");
+              return finished;
+            }
             if (cmd === "list_highlights" && args?.documentId === "0") return [];
             const result = await invoke(cmd, args, options);
             if (cmd === "load_library") {
@@ -123,6 +128,35 @@ test.describe("paginated LTR EPUB", () => {
     await check.goto("/e2e/close-check");
     expect(await check.evaluate(() => localStorage.getItem("epub-page-hidden"))).toBe("yes");
     expect(await check.evaluate(() => localStorage.getItem("epub-resize-error"))).toBeNull();
+  });
+
+  test("the Finished card leaves the last page readable", async ({ page }) => {
+    await openEpub(page);
+    const card = page.getByRole("region", { name: "Finished" });
+    const last = page.frameLocator(".epub-view iframe").last().locator("#entry-1-31");
+    const container = page.locator(".epub-container");
+    const onPage = async () => {
+      const [text, view] = [await last.boundingBox({ timeout: 500 }).catch(() => null), (await container.boundingBox())!];
+      return !!text && text.x >= view.x && text.x < view.x + view.width && text.y + text.height <= view.y + view.height;
+    };
+    // The position is saved once the pages stop turning.
+    await expect(async () => {
+      const atEnd = await page.locator("[data-reader-footer]").getByText("100%").isVisible();
+      if (!atEnd) await page.keyboard.press("ArrowRight");
+      expect(atEnd).toBe(true);
+    }).toPass({ timeout: 20_000, intervals: [150] });
+    await expect.poll(onPage).toBe(true);
+    await expect(card).toBeVisible();
+    // The page is shorter now, so its text may have split in two: the rest is a turn away.
+    await expect(async () => {
+      if (await onPage()) return;
+      await page.keyboard.press("ArrowRight");
+      await page.waitForTimeout(400);
+      expect(await onPage()).toBe(true);
+    }).toPass({ timeout: 5000 });
+    const view = (await container.boundingBox())!;
+    expect(view.y + view.height).toBeLessThanOrEqual((await card.boundingBox())!.y);
+    if (process.env.CAPTURE_BOOKSHELF) await page.screenshot({ path: "test-results/finished-epub.png" });
   });
 
   test("returning to a saved position opens the same page", async ({ page }) => {
@@ -251,4 +285,38 @@ test.describe("paginated LTR EPUB", () => {
       await expect(page).toHaveURL(/#\/read\/0$/);
     });
   });
+});
+
+test("a wide two-page spread reaches 100% at the end of the book", async ({ page }) => {
+  // The last spread at this size starts more than one saved location before the end.
+  await page.setViewportSize({ width: 1600, height: 1100 });
+  await openEpub(page);
+  await expect(async () => {
+    const atEnd = await page.locator("[data-reader-footer]").getByText("100%").isVisible();
+    if (!atEnd) await page.keyboard.press("ArrowRight");
+    expect(atEnd).toBe(true);
+  }).toPass({ timeout: 20_000, intervals: [150] });
+  await expect(page.frameLocator(".epub-view iframe").last().locator("#entry-1-31")).toBeInViewport();
+  await expect(page.getByRole("region", { name: "Finished" })).toBeVisible();
+});
+
+test("a scrolling EPUB is finished at the bottom of its last chapter, not a screen before", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => sessionStorage.setItem("view", JSON.stringify({ "reading.epubFlow": "scrolled" })));
+  await openEpub(page);
+  await page.keyboard.press("ArrowRight");
+  await expect(page.frameLocator(".epub-view iframe").getByRole("heading").first()).toHaveText("The Returning Boats");
+  const percent = page.locator("[data-reader-footer]").getByText(/^\d+%$/);
+  const scrollTo = (fromBottom: number) =>
+    page.locator(".epub-container").evaluate((el, below) => (el.scrollTop = el.scrollHeight - el.clientHeight - below), fromBottom);
+  // epub.js skips the first scroll event after it opens a chapter, so arrive in two steps.
+  await scrollTo(2000);
+  await page.waitForTimeout(300);
+  await scrollTo(400);
+  await expect(percent).toHaveText("99%");
+  await page.waitForTimeout(1200);
+  await expect(page.getByRole("region", { name: "Finished" })).toHaveCount(0);
+  await scrollTo(0);
+  await expect(percent).toHaveText("100%");
+  await expect(page.getByRole("region", { name: "Finished" })).toBeVisible();
 });

@@ -29,7 +29,7 @@ A local-first desktop and Android library for your PDFs, EPUBs, comics (CBZ), Wo
   - **Word (.docx)** fits pages to the reader width and supports heading navigation, full-text search and highlights.
   - **PowerPoint (.pptx)** supports single-slide and scrolling layouts, with thumbnails, searchable speaker notes and full-screen presentation.
   - Every format remembers its exact position.
-- **Reading queue** — Choose books on Home and drag them into order, by mouse or touch. Finished books drop out of the queue. Search results can be narrowed by book, format, collection, tag and result type.
+- **Reading queue** — Choose books on Home and drag them into order, by mouse or touch. Finished books drop out of the queue, and the reader offers the next one when you reach the end. Search results can be narrowed by book, format, collection, tag and result type.
 - **Getting started** — Open the optional sample from the welcome card, try a highlight and find it again in the reader. The tour is available from Settings > Help.
 - **Translation and offline dictionary** — Select text in a book or open Translate & dictionary in the reader. Download the required packs on first use or in Settings > Library. Installed packs work offline.
 - **Read aloud** — Use the headphones button or Reader controls on supported books. Offline speech requires an installed device voice.

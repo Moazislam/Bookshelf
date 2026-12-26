@@ -6,6 +6,11 @@ const IDLE_MS = 2 * 60 * 1000;
 const PAGE_DWELL_MS = 4000;
 const FLUSH_EVERY_MS = 5 * 60 * 1000;
 
+let current: { active: number } | undefined;
+
+/** Seconds read in this session that are not in the database yet. */
+export const unsavedReadingSeconds = () => current?.active ?? 0;
+
 /**
  * Measures real reading activity: seconds count only while the window is
  * visible and the user interacted within the last two minutes; a page counts
@@ -22,6 +27,7 @@ export function useReadingSession(documentId: string | undefined) {
     s.active = 0;
     s.pages = new Set();
     s.lastInput = Date.now();
+    current = s;
 
     const input = () => (s.lastInput = Date.now());
     const events = ["mousemove", "mousedown", "keydown", "wheel", "touchstart"] as const;
@@ -58,6 +64,7 @@ export function useReadingSession(documentId: string | undefined) {
 
     return () => {
       flush();
+      current = undefined;
       clearInterval(tick);
       clearInterval(periodic);
       clearTimeout(dwell);

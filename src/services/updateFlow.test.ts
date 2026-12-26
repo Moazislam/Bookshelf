@@ -75,7 +75,7 @@ describe("Update flow", () => {
     });
     vi.stubEnv("DEV", false);
     vi.mocked(isMobile).mockReturnValue(false);
-    vi.mocked(api.saveReadingPosition).mockResolvedValue(undefined);
+    vi.mocked(api.saveReadingPosition).mockResolvedValue(false);
     useUpdates.setState(useUpdates.getInitialState());
     useReader.getState().reset(null);
   });
@@ -90,9 +90,9 @@ describe("Update flow", () => {
 
   it("waits for the latest page to be saved before starting the Windows installer", async () => {
     const download = deferred<void>();
-    const olderWrite = deferred<void>();
-    const downloadEndWrite = deferred<void>();
-    const newestWrite = deferred<void>();
+    const olderWrite = deferred<boolean>();
+    const downloadEndWrite = deferred<boolean>();
+    const newestWrite = deferred<boolean>();
     const installer = {
       version: release.version,
       download: vi.fn(() => download.promise),
@@ -117,17 +117,17 @@ describe("Update flow", () => {
     expect(api.saveReadingPosition).toHaveBeenCalledTimes(1);
     expect(installer.install).not.toHaveBeenCalled();
 
-    olderWrite.resolve();
+    olderWrite.resolve(false);
     await earlierSave;
     await vi.waitFor(() => expect(api.saveReadingPosition).toHaveBeenLastCalledWith(document.id, "page:2", 0.2));
     expect(installer.install).not.toHaveBeenCalled();
 
     useReader.setState({ location: position(3) });
-    downloadEndWrite.resolve();
+    downloadEndWrite.resolve(false);
     await vi.waitFor(() => expect(api.saveReadingPosition).toHaveBeenLastCalledWith(document.id, "page:3", 0.3));
     expect(installer.install).not.toHaveBeenCalled();
 
-    newestWrite.resolve();
+    newestWrite.resolve(false);
     await vi.waitFor(() => expect(installer.install).toHaveBeenCalledOnce());
   });
 
@@ -178,7 +178,7 @@ describe("Update flow", () => {
       ]),
     );
     const download = deferred<{ path: string }>();
-    const saved = deferred<void>();
+    const saved = deferred<boolean>();
     vi.mocked(api.androidDownloadApk).mockReturnValueOnce(download.promise);
     vi.mocked(api.onAndroidUpdateProgress).mockResolvedValueOnce(vi.fn());
     vi.mocked(api.saveReadingPosition).mockReturnValueOnce(saved.promise);
@@ -190,7 +190,7 @@ describe("Update flow", () => {
     await vi.waitFor(() => expect(api.saveReadingPosition).toHaveBeenLastCalledWith(document.id, "page:2", 0.2));
     expect(api.androidInstallApk).not.toHaveBeenCalled();
 
-    saved.resolve();
+    saved.resolve(false);
     await vi.waitFor(() => expect(api.androidInstallApk).toHaveBeenCalledWith(fileName));
   });
 

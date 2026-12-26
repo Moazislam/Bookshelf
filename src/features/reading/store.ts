@@ -73,6 +73,8 @@ interface ReaderState {
   engine: ReaderEngine | null;
   pdf: PDFDocumentProxy | null;
   findQuery: string;
+  /** The open book was finished just now, and its card has not been closed. */
+  finished: boolean;
   lastColor: HighlightColor;
   reset: (doc: Document | null) => void;
   set: (p: Partial<ReaderState>) => void;
@@ -89,6 +91,7 @@ export const useReader = create<ReaderState>((set) => ({
   engine: null,
   pdf: null,
   findQuery: "",
+  finished: false,
   lastColor: "yellow",
   reset: (doc) =>
     set({
@@ -102,6 +105,7 @@ export const useReader = create<ReaderState>((set) => ({
       engine: null,
       pdf: null,
       findQuery: "",
+      finished: false,
     }),
   set: (p) => set(p),
 }));

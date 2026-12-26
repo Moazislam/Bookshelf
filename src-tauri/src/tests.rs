@@ -7,6 +7,7 @@ use crate::commands::documents::{
     relink_document_inner, require_document_hash,
 };
 use crate::commands::documents::{OCR_PROGRESS_KEY, OcrBatch, get_indexed_pdf_text_inner};
+use crate::commands::reading::save_reading_position_inner;
 use crate::commands::search::search_inner;
 use crate::database::Db;
 use crate::document_processing::{Format, extract};
@@ -966,6 +967,35 @@ fn shorter_ocr_rerun_prunes_later_pages_and_clears_progress_only_on_completion()
         assert!(hits(&conn, &old(n)).is_empty());
         assert!(get_ocr_lines_inner(&conn, "d1", Some(n)).unwrap().is_empty());
     }
+}
+
+#[test]
+fn saving_a_position_reports_only_the_change_from_reading_to_completed() {
+    let db = Db::open_in_memory().unwrap();
+    let mut conn = db.conn();
+    seed_doc(&conn, "d1");
+    let set_status = |conn: &rusqlite::Connection, status: &str| {
+        conn.execute("UPDATE documents SET status = ?1 WHERE id = 'd1'", [status]).unwrap();
+    };
+    let status = |conn: &rusqlite::Connection| {
+        conn.query_row("SELECT status FROM documents WHERE id = 'd1'", [], |r| r.get::<_, String>(0)).unwrap()
+    };
+
+    set_status(&conn, "reading");
+    assert!(!save_reading_position_inner(&mut conn, "d1", "9", 0.9).unwrap());
+    assert_eq!(status(&conn), "reading");
+    assert!(save_reading_position_inner(&mut conn, "d1", "10", 1.0).unwrap());
+    assert_eq!(status(&conn), "completed");
+
+    // Going back and reading the last page again is not a second finish.
+    assert!(!save_reading_position_inner(&mut conn, "d1", "9", 0.9).unwrap());
+    assert!(!save_reading_position_inner(&mut conn, "d1", "10", 1.0).unwrap());
+    // A book put aside stays aside, and one being read again can be finished again.
+    set_status(&conn, "on_hold");
+    assert!(!save_reading_position_inner(&mut conn, "d1", "10", 1.0).unwrap());
+    assert_eq!(status(&conn), "on_hold");
+    set_status(&conn, "reading");
+    assert!(save_reading_position_inner(&mut conn, "d1", "10", 1.0).unwrap());
 }
 
 #[test]

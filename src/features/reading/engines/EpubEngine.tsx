@@ -377,6 +377,7 @@ export function EpubEngine({ doc, initial }: { doc: Document; initial: string | 
         return display;
       };
       const reportLocation = (loc: {
+        atEnd?: boolean;
         end: { cfi: string };
         start: { cfi: string; href: string; percentage: number; index: number; displayed: { page: number; total: number } };
       }) => {
@@ -393,7 +394,13 @@ export function EpubEngine({ doc, initial }: { doc: Document; initial: string | 
         }
         lastCfi.current = locator;
         const hasLocs = b.locations.length() > 0;
-        const progress = hasLocs ? b.locations.percentageFromCfi(locator) : loc.start.index / spineLength(b);
+        // Locations are 1600 characters apart: on a phone the last one starts pages before the end, and a wide
+        // spread can start before it. Only the last page finishes the book.
+        const reached = hasLocs ? b.locations.percentageFromCfi(locator) : loc.start.index / spineLength(b);
+        // epub.js rounds to whole screens when scrolling, so check that the text is really at its bottom.
+        const scroller = flow === "scrolled" ? hostRef.current?.querySelector(".epub-container") : null;
+        const below = scroller ? scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop : 0;
+        const progress = loc.atEnd && below < 4 ? 1 : Math.min(reached, 0.99);
         const locIndex = hasLocs ? (b.locations.locationFromCfi(locator) as unknown as number) : null;
         const chapter = chapterLabel(loc.start.href) ?? `Section ${loc.start.index + 1}`;
         set({

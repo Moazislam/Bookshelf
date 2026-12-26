@@ -11,16 +11,14 @@ import { useReducedMotion } from "@/hooks/useReducedMotion";
 import { BookTransitionCover, DocumentCover, useOpenBook } from "@/components/library/DocumentCover";
 import { cn } from "@/utils";
 import type { Document } from "@/types";
-import { moveInQueue, pruneQueue, restoreInQueue } from "./queueOrder";
+import { canQueue, moveInQueue, pruneQueue, restoreInQueue } from "./queueOrder";
 import { Section } from "./Section";
 import { useSortableRows } from "./useSortableRows";
 
 /** Rows shown before the list folds, so a long queue doesn't push the rest of the dashboard away. */
 const FOLDED_ROWS = 5;
 const SOURCE = "dashboard-queue";
-const QUEUEABLE = new Set<Document["status"]>(["unread", "on_hold", "reading"]);
 
-const canQueue = (doc: Document) => !doc.missing && QUEUEABLE.has(doc.status);
 /** The order as it is now: a drag or an Undo can finish long after the render it started in. */
 const savedOrder = () => useSettings.getState().values["library.queue"];
 
