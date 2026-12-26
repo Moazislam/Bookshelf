@@ -27,7 +27,7 @@ export function PdfPageBox({ page, total, jump }: { page: number; total: number;
     <span dir="ltr" className="inline-flex items-center gap-1 text-[12px] tabular-nums">
       <input
         aria-label="Go to page"
-        className="h-7 min-w-8 rounded border border-border bg-surface px-1 text-center text-[13px] text-fg transition-colors focus:outline-none focus:border-accent/70 focus:ring-3 focus:ring-ring/40 md:h-6 md:text-[12px]"
+        className="h-7 min-w-8 rounded border border-border bg-surface px-1 text-center text-[13px] text-fg transition-colors focus:outline-none focus:border-accent focus:ring-3 focus:ring-ring/40 md:h-6 md:text-[12px]"
         style={{ width: `${Math.max(3, String(total).length + 1)}ch` }}
         inputMode="numeric"
         value={draft ?? page}

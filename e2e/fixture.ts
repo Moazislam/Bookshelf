@@ -47,6 +47,14 @@ if (location.search.includes("pdf")) books[0].format = "pdf";
 if (location.search.includes("large")) books[0].addedAt = now - 15 * 86400000;
 if (location.search.includes("range"))
   Object.assign(books[0], { format: "pdf", fileName: "range.pdf", fileSize: 210 * 1024 * 1024, textIndexed: false });
+const collections = location.search.includes("collections")
+  ? [
+      { id: "science", name: "Science", parentId: null, color: "ink", documentCount: 14 },
+      { id: "space", name: "Space and the very long history of looking up", parentId: "science", color: "plum", documentCount: 6 },
+      { id: "mars", name: "كتب المريخ", parentId: "space", color: "rose", documentCount: 2 },
+      { id: "fiction", name: "Fiction", parentId: null, color: "moss", documentCount: 31 },
+    ]
+  : [];
 const quote = "At dusk the library grew a second door.";
 const text =
   quote +
@@ -86,12 +94,13 @@ mockIPC(
         if (location.search.includes("stall"))
           await new Promise<void>((resolve) => window.addEventListener("resume-library", () => resolve(), { once: true }));
         if (location.search.includes("fail-load")) throw new Error("Fixture library unavailable");
-        return { documents: fresh && !sessionStorage.getItem("sample") ? [] : books, tags: [], collections: [] };
+        return { documents: fresh && !sessionStorage.getItem("sample") ? [] : books, tags: [], collections };
       case "list_documents":
         return books;
       case "list_tags":
-      case "list_collections":
         return [];
+      case "list_collections":
+        return collections;
       case "language_status":
         if (location.search.includes("translate")) return [{ id: "en-de", installed: true }];
         return [];

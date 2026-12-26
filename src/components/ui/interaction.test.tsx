@@ -173,3 +173,28 @@ it.each(["ltr", "rtl"])("moves focus and selection together in %s", (direction) 
   expect(document.activeElement).toBe(expected);
   expect(expected.getAttribute("aria-checked")).toBe("true");
 });
+
+it("shares one indicator and hides it for a missing selection", () => {
+  const width = vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(60);
+  try {
+    for (const value of ["a", "b", "missing"]) {
+      act(() =>
+        root.render(
+          <SegmentedControl<string>
+            options={[
+              { value: "a", label: "A" },
+              { value: "b", label: "B" },
+            ]}
+            value={value}
+            onChange={() => {}}
+          />,
+        ),
+      );
+      const spans = host.querySelectorAll<HTMLElement>('[role="radiogroup"] > span[aria-hidden="true"]');
+      expect(spans).toHaveLength(1);
+      expect(spans[0].style.visibility).toBe(value === "missing" ? "hidden" : "");
+    }
+  } finally {
+    width.mockRestore();
+  }
+});

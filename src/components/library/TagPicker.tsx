@@ -65,7 +65,7 @@ export function TagPicker({ value, onChange }: { value: string[]; onChange: (ids
     <Popover open={!!showList} onOpenChange={(o) => !o && setFocused(false)}>
       <div ref={root}>
         <PopoverAnchor asChild>
-          <div className="flex min-h-9 flex-wrap items-center gap-1.5 rounded-md border border-border bg-surface px-2 py-1.5 shadow-sm focus-within:border-accent/70 focus-within:ring-3 focus-within:ring-ring/40">
+          <div className="flex min-h-9 flex-wrap items-center gap-1.5 rounded-md border border-border bg-surface px-2 py-1.5 shadow-sm focus-within:border-accent focus-within:ring-3 focus-within:ring-ring/40">
             {selected.map((t) => (
               <TagChip key={t.id} name={t.name} color={t.color} onRemove={() => onChange(value.filter((v) => v !== t.id))} />
             ))}

@@ -38,3 +38,31 @@ it("Checkbox toggles through its label", () => {
   expect(changes).toEqual([true]);
   expect(host.querySelector<HTMLInputElement>("input")!.checked).toBe(true);
 });
+
+it("keeps closing content inert and cancels unmount on reopen", () => {
+  vi.useFakeTimers();
+  try {
+    act(() =>
+      root.render(
+        <Disclosure title="Details" defaultOpen>
+          Body
+        </Disclosure>,
+      ),
+    );
+    const button = host.querySelector("button")!;
+    const panel = document.getElementById(button.getAttribute("aria-controls")!)!;
+    act(() => button.click());
+    expect(panel.hasAttribute("inert")).toBe(true);
+    expect(panel.textContent).toBe("Body");
+    act(() => button.click());
+    act(() => vi.runAllTimers());
+    expect(panel.textContent).toBe("Body");
+    expect(panel.hasAttribute("inert")).toBe(false);
+    act(() => button.click());
+    act(() => vi.runAllTimers());
+    expect(panel.textContent).toBe("");
+    expect(panel.isConnected).toBe(true);
+  } finally {
+    vi.useRealTimers();
+  }
+});

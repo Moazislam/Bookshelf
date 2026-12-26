@@ -1,5 +1,7 @@
+import { useRef } from "react";
 import { NavLink, useLocation } from "react-router-dom";
 import { Folders, Highlighter, LayoutDashboard, Library, Menu } from "lucide-react";
+import { useGlide } from "@/components/ui/useGlide";
 import { useUI } from "@/stores/ui";
 import { cn } from "@/utils";
 
@@ -10,43 +12,65 @@ const TABS = [
   { to: "/notes", label: "Notes", icon: Highlighter, tour: "nav-notes" },
 ];
 
-/** Phone-only tab bar for the main destinations; "More" opens secondary destinations as a drawer. */
+function isTabActive(pathname: string, tab: (typeof TABS)[number]) {
+  return tab.end ? pathname === tab.to : pathname === tab.to || pathname.startsWith(tab.to + "/");
+}
+
+/** Phone-only floating dock: one capsule for the main destinations, and a separate island whose "More" opens the rest as a drawer. */
 export function BottomNav() {
   const { pathname } = useLocation();
-  const secondary = !TABS.some((t) => pathname === t.to || pathname.startsWith(t.to + "/"));
+  const active = TABS.find((t) => isTabActive(pathname, t))?.to ?? null;
   const open = useUI((s) => s.mobileNavOpen);
   const setNavOpen = useUI((s) => s.setMobileNavOpen);
+
+  const capsule = useRef<HTMLDivElement>(null);
+  const indicator = useRef<HTMLSpanElement>(null);
+  useGlide(capsule, indicator, active, '[aria-current="page"]');
+
+  const island = "pointer-events-auto rounded-full border border-border bg-surface p-1 shadow-lg";
   const item =
-    "flex min-h-16 min-w-0 px-0.5 text-center [overflow-wrap:anywhere] flex-col items-center justify-center gap-1 [font-size:min(0.6875rem,3.4vw)] font-medium motion-safe:transition-colors active:bg-bg-subtle";
+    "relative flex h-full min-w-0 flex-col items-center justify-center gap-0.5 rounded-full text-center leading-tight [font-size:min(0.6875rem,3.4vw)] font-medium motion-safe:transition-[color,background-color,scale] motion-safe:active:scale-95";
   return (
-    <nav className="grid grid-cols-[1fr_1.15fr_1.65fr_1fr_1fr] shrink-0 border-t border-border bg-bg pb-safe-b md:hidden" aria-label="Main">
-      {TABS.map(({ to, label, icon: Icon, end, tour }) => (
-        <NavLink
-          key={to}
-          to={to}
-          end={end}
-          data-tour={tour}
-          className={({ isActive }) => cn(item, isActive ? "text-accent [&_span]:bg-accent-soft" : "text-muted")}
-        >
-          <span className="grid h-7 w-14 max-w-full place-items-center rounded-full motion-safe:transition-colors">
-            <Icon className="size-5" />
-          </span>
-          {label}
-        </NavLink>
-      ))}
-      <button
-        data-tour="more"
-        aria-expanded={open}
-        aria-haspopup="dialog"
-        className={cn(item, secondary || open ? "text-accent [&_span]:bg-accent-soft" : "text-muted")}
-        onClick={() => setNavOpen(true)}
-        aria-label="More"
-      >
-        <span className="grid h-7 w-14 max-w-full place-items-center rounded-full motion-safe:transition-colors">
-          <Menu className="size-5" />
-        </span>
-        More
-      </button>
+    // The strip itself lets taps through to the page; only the islands take them.
+    <nav
+      aria-label="Main"
+      className="pointer-events-none absolute inset-x-0 bottom-0 z-20 h-(--dock-space) px-[12px] pb-[calc(env(safe-area-inset-bottom,0px)+12px)] md:hidden"
+    >
+      <div className="mx-auto flex h-full max-w-[30rem] gap-[8px]">
+        <div ref={capsule} className={cn(island, "relative grid min-w-0 flex-1 grid-cols-[1fr_1.05fr_1.5fr_1fr]")}>
+          <span
+            ref={indicator}
+            aria-hidden="true"
+            className="pointer-events-none absolute left-0 top-0 rounded-full bg-accent-soft duration-(--motion-normal) ease-(--motion-ease)"
+          />
+          {TABS.map(({ to, label, icon: Icon, end, tour }) => (
+            <NavLink
+              key={to}
+              to={to}
+              end={end}
+              data-tour={tour}
+              className={({ isActive }) => cn(item, isActive ? "text-accent" : "text-muted active:text-fg")}
+            >
+              <Icon aria-hidden="true" className="size-5 shrink-0" />
+              {label}
+            </NavLink>
+          ))}
+        </div>
+        <div className={cn(island, "aspect-square h-full shrink-0")}>
+          <button
+            type="button"
+            data-tour="more"
+            aria-expanded={open}
+            aria-haspopup="dialog"
+            className={cn(item, "w-full", active === null || open ? "bg-accent-soft text-accent" : "text-muted active:text-fg")}
+            onClick={() => setNavOpen(true)}
+            aria-label="More"
+          >
+            <Menu aria-hidden="true" className="size-5 shrink-0" />
+            More
+          </button>
+        </div>
+      </div>
     </nav>
   );
 }

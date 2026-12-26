@@ -1,4 +1,5 @@
 /* shadcn/ui-style primitives built on Radix, themed with our design tokens. */
+import { useGlide } from "./useGlide";
 import * as React from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import * as DropdownPrimitive from "@radix-ui/react-dropdown-menu";
@@ -6,7 +7,7 @@ import * as PopoverPrimitive from "@radix-ui/react-popover";
 import * as TooltipPrimitive from "@radix-ui/react-tooltip";
 import * as ContextPrimitive from "@radix-ui/react-context-menu";
 import { cva, type VariantProps } from "class-variance-authority";
-import { Check, ChevronDown, ChevronRight, X } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, Minus, Plus, X } from "lucide-react";
 import { BackPriority, useBackHandler } from "@/hooks/useBackHandler";
 import { useSettings } from "@/stores/settings";
 import { cn } from "@/utils";
@@ -16,6 +17,7 @@ import { Sheet, usePhoneLayout } from "./Sheet";
 import { overlayClass } from "./overlay";
 
 export { overlayClass };
+import { stepValue } from "./stepValue";
 import { useOverlayBounds } from "./useOverlayBounds";
 
 // Button ------------------------------------------------------------------------
@@ -54,7 +56,7 @@ Button.displayName = "Button";
 // Inputs ------------------------------------------------------------------------
 
 export const fieldBase =
-  "w-full max-md:min-h-11 max-md:text-base rounded-md border border-border bg-surface px-3 text-[13px] text-fg placeholder:text-subtle shadow-sm transition-colors focus:outline-none focus:border-accent/70 focus:ring-3 focus:ring-ring/40 disabled:opacity-50";
+  "w-full max-md:min-h-11 max-md:text-base rounded-md border border-border bg-surface px-3 text-[13px] text-fg placeholder:text-subtle shadow-sm transition-colors focus:outline-none focus:border-accent focus:ring-3 focus:ring-ring/40 disabled:opacity-50";
 
 export const Input = React.forwardRef<HTMLInputElement, React.InputHTMLAttributes<HTMLInputElement>>(({ className, ...props }, ref) => (
   <input ref={ref} className={cn(fieldBase, "h-8.5", className)} {...props} />
@@ -111,21 +113,21 @@ export function Switch({
       disabled={disabled}
       onClick={() => onChange(!checked)}
       className={cn(
-        "relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors disabled:opacity-50",
-        checked ? "bg-accent" : "bg-border-strong",
+        "group/switch relative max-md:after:absolute max-md:after:size-[44px] max-md:after:left-1/2 max-md:after:top-1/2 max-md:after:-translate-1/2 inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors disabled:opacity-50",
+        checked ? "bg-accent" : "bg-switch-off",
       )}
     >
       <span
         className={cn(
-          "inline-block size-4 rounded-full bg-white shadow transition-transform",
-          checked ? "translate-x-4.5 rtl:-translate-x-4.5" : "translate-x-0.5 rtl:-translate-x-0.5",
+          "absolute size-4 rounded-full bg-white shadow transition-[inset-inline-start,width] duration-(--motion-fast) ease-(--motion-ease) group-enabled/switch:group-active/switch:w-5",
+          checked ? "start-4.5 group-enabled/switch:group-active/switch:start-3.5" : "start-0.5",
         )}
       />
     </button>
   );
 }
 
-const ringFocus = "focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/40";
+const ringFocus = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 export function Disclosure({
   title,
@@ -146,6 +148,20 @@ export function Disclosure({
 }) {
   const [local, setLocal] = React.useState(defaultOpen);
   const expanded = open ?? local;
+  const [mounted, setMounted] = React.useState(expanded);
+  const [settled, setSettled] = React.useState(expanded);
+  const panel = React.useRef<HTMLDivElement>(null);
+  React.useLayoutEffect(() => {
+    if (expanded) setMounted(true);
+    else setSettled(false);
+    const duration = getComputedStyle(panel.current!).transitionDuration;
+    const delay = parseFloat(duration) * (duration.endsWith("ms") ? 1 : 1000);
+    const timer = window.setTimeout(() => {
+      setMounted(expanded);
+      setSettled(expanded);
+    }, delay || 0);
+    return () => window.clearTimeout(timer);
+  }, [expanded]);
   const id = React.useId();
   return (
     <div className={className}>
@@ -166,8 +182,17 @@ export function Disclosure({
         <span className="min-w-0">{title}</span>
         <ChevronDown aria-hidden className={cn("size-4 shrink-0 text-muted motion-safe:transition-transform", expanded && "rotate-180")} />
       </button>
-      <div id={id} hidden={!expanded}>
-        {expanded && children}
+      <div
+        ref={panel}
+        id={id}
+        inert={!expanded}
+        aria-hidden={!expanded}
+        className={cn(
+          "grid grid-cols-1 transition-[grid-template-rows] duration-(--motion-normal) ease-(--motion-ease)",
+          expanded ? "grid-rows-[1fr]" : "grid-rows-[0fr]",
+        )}
+      >
+        <div className={cn("min-h-0 min-w-0", (!expanded || !settled) && "overflow-hidden")}>{(expanded || mounted) && children}</div>
       </div>
     </div>
   );
@@ -189,10 +214,20 @@ export const Checkbox = React.forwardRef<
       <span
         aria-hidden
         className={cn(
-          "pointer-events-none grid size-4 place-items-center rounded-[4px] border border-border-strong bg-surface text-accent-fg transition-colors peer-checked:border-accent peer-checked:bg-accent peer-focus-visible:ring-3 peer-focus-visible:ring-ring/40 peer-disabled:opacity-50 [&>svg]:opacity-0 peer-checked:[&>svg]:opacity-100",
+          "pointer-events-none grid size-4 place-items-center rounded-[4px] border border-border-strong bg-surface text-accent-fg transition-colors peer-checked:border-accent peer-checked:bg-accent peer-focus-visible:ring-2 peer-focus-visible:ring-ring peer-disabled:opacity-50 [&>svg]:opacity-0 peer-checked:[&>svg]:opacity-100 [&_path]:[stroke-dashoffset:1] peer-checked:[&_path]:[stroke-dashoffset:0] peer-checked:[&_path]:transition-[stroke-dashoffset] peer-checked:[&_path]:duration-(--motion-fast) peer-checked:[&_path]:ease-(--motion-ease)",
         )}
       >
-        <Check className="size-3" strokeWidth={3} />
+        <svg
+          className="size-3"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={3}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <path pathLength="1" strokeDasharray="1" d="M4 12 10 18 20 6" />
+        </svg>
       </span>
     </span>
   );
@@ -214,6 +249,7 @@ export function Slider({
   onChange,
   className,
   label,
+  steps = false,
 }: {
   value: number;
   min: number;
@@ -222,9 +258,11 @@ export function Slider({
   onChange: (v: number) => void;
   className?: string;
   label?: string;
+  /** Add buttons that move one step, for precise changes on touch screens. */
+  steps?: boolean;
 }) {
   const pct = ((value - min) / (max - min)) * 100;
-  return (
+  const track = (
     <input
       type="range"
       aria-label={label}
@@ -235,10 +273,30 @@ export function Slider({
       onChange={(e) => onChange(Number(e.target.value))}
       className={cn(
         "h-1.5 w-full cursor-pointer appearance-none rounded-full accent-[var(--accent)] rtl:[--slider-direction:to_left]",
-        className,
+        steps ? "min-w-0 flex-1" : className,
       )}
       style={{ background: `linear-gradient(var(--slider-direction, to right), var(--accent) ${pct}%, var(--border) ${pct}%)` }}
     />
+  );
+  if (!steps) return track;
+  const stepButton = (by: 1 | -1, atEnd: boolean) => (
+    <Button
+      size="icon-sm"
+      className="shrink-0 aria-disabled:opacity-45"
+      aria-label={`${by < 0 ? "Decrease" : "Increase"} ${label?.toLowerCase() ?? "value"}`}
+      // Not `disabled`: that would drop keyboard focus when the last step is reached.
+      aria-disabled={atEnd}
+      onClick={() => !atEnd && onChange(stepValue(value, by, { min, max, step }))}
+    >
+      {by < 0 ? <Minus /> : <Plus />}
+    </Button>
+  );
+  return (
+    <div className={cn("flex items-center gap-2.5", className)}>
+      {stepButton(-1, value <= min)}
+      {track}
+      {stepButton(1, value >= max)}
+    </div>
   );
 }
 
@@ -353,6 +411,9 @@ export function SegmentedControl<T extends string>({
   className?: string;
   size?: "sm" | "md";
 }) {
+  const container = React.useRef<HTMLDivElement>(null);
+  const indicator = React.useRef<HTMLSpanElement>(null);
+  useGlide(container, indicator, value, 'button[aria-checked="true"]');
   const changeWithKey = (event: React.KeyboardEvent<HTMLButtonElement>, index: number) => {
     const group = event.currentTarget.parentElement;
     if (!group || event.altKey || event.metaKey || event.ctrlKey) return;
@@ -372,7 +433,16 @@ export function SegmentedControl<T extends string>({
     group.querySelectorAll<HTMLButtonElement>(":scope > button")[next]?.focus();
   };
   return (
-    <div className={cn("inline-flex rounded-md border border-border bg-bg-subtle p-0.5", className)} role="radiogroup">
+    <div
+      ref={container}
+      className={cn("relative inline-flex rounded-md border border-border bg-bg-subtle p-0.5", className)}
+      role="radiogroup"
+    >
+      <span
+        ref={indicator}
+        aria-hidden
+        className="pointer-events-none absolute left-0 top-0 rounded-[5px] bg-surface shadow-sm duration-(--motion-normal) ease-(--motion-ease)"
+      />
       {options.map((o, index) => (
         <button
           key={o.value}
@@ -384,10 +454,10 @@ export function SegmentedControl<T extends string>({
           title={o.title}
           onClick={() => onChange(o.value)}
           className={cn(
-            "inline-flex items-center justify-center gap-1.5 rounded-[5px] font-medium transition-[color,background-color,border-color,transform] active:scale-[0.98] [&_svg]:size-3.5",
+            "relative inline-flex items-center justify-center gap-1.5 rounded-[5px] font-medium transition-[color,background-color,border-color,transform] active:scale-[0.98] [&_svg]:size-3.5",
             size === "sm" ? "h-6 px-2 text-[12px]" : "h-7 px-2.5 text-[13px]",
             "max-md:min-h-11 max-md:min-w-11 max-md:motion-reduce:transition-none",
-            value === o.value ? "bg-surface text-fg shadow-sm" : "text-muted hover:text-fg",
+            value === o.value ? "text-fg" : "text-muted hover:text-fg",
           )}
         >
           {o.label}

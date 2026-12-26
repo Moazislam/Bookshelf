@@ -287,7 +287,7 @@ function TypographyPopover({
           <span>Size</span>
           <span className="tabular-nums">{typography.fontSize}%</span>
         </div>
-        <Slider value={typography.fontSize} min={70} max={200} step={5} onChange={(x) => edit("fontSize", x)} label="Font size" />
+        <Slider steps value={typography.fontSize} min={70} max={200} step={5} onChange={(x) => edit("fontSize", x)} label="Font size" />
       </div>
       <div>
         <div className="mb-1.5 flex justify-between text-[12px] font-medium text-subtle">
@@ -295,6 +295,7 @@ function TypographyPopover({
           <span className="tabular-nums">{typography.lineHeight.toFixed(2)}</span>
         </div>
         <Slider
+          steps
           value={typography.lineHeight}
           min={1.2}
           max={2.4}

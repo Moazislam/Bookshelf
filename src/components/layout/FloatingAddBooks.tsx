@@ -59,7 +59,7 @@ export function FloatingAddBooks() {
         aria-label="Add books"
         data-tour="add"
         onClick={() => void pickAndImportFiles()}
-        className="absolute bottom-[16px] end-[16px] z-20 flex h-[56px] items-center rounded-full bg-accent px-[16px] text-sm font-medium text-accent-fg shadow-lg motion-safe:transition-transform motion-safe:duration-200 motion-safe:active:scale-95 active:brightness-95"
+        className="absolute bottom-[calc(var(--dock-space)+16px)] end-[16px] z-20 flex h-[56px] items-center rounded-full bg-accent px-[16px] text-sm font-medium text-accent-fg shadow-lg motion-safe:transition-transform motion-safe:duration-200 motion-safe:active:scale-95 active:brightness-95"
       >
         <Plus aria-hidden="true" className="size-[24px] shrink-0" />
         <span

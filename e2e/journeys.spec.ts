@@ -104,7 +104,8 @@ for (const [width, rtl] of [
     expect(tabs.y - button.y - button.height).toBeCloseTo(16);
     expect(rtl ? button.x : tabs.width - button.x - button.width).toBeCloseTo(16);
     const scroll = (await main.boundingBox())!;
-    expect(scroll.y + scroll.height).toBeCloseTo(tabs.y);
+    // The page runs behind the floating dock.
+    expect(scroll.y + scroll.height).toBeCloseTo(tabs.y + tabs.height);
     // Approach from below to put the expanded pill alongside the statistic.
     const row = (await tile.boundingBox())!;
     const top = row.y + row.height / 2 - button.y - button.height / 2;
@@ -176,10 +177,13 @@ test("import shows per-file recovery and keeps phone content visible", async ({ 
   const folder = "C:/Documents/Reading group/Shared reference library/December selections/";
   const paths = [folder + "sample.txt", folder + "Books"];
   for (const path of paths) {
-    const row = page.getByText(path, { exact: true });
+    const row = page.getByRole("dialog").getByText(path.slice(folder.length), { exact: true });
     await expect(page.getByRole("button", { name: "Remove " + path, exact: true })).toBeVisible();
     expect(await row.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBeTruthy();
   }
+  const location = page.getByText(folder.slice(0, -1), { exact: true });
+  await expect(location).toHaveCount(2);
+  await expect(page.getByText("2 items selected")).toBeVisible();
   await page.getByRole("checkbox", { name: /Copy into/ }).check();
   await capture(page, "mixed-import");
   await page.getByText("Import selection").click();
@@ -315,7 +319,8 @@ test("file drops only reach the mounted library shell", async ({ page }) => {
   await expect(add).toBeFocused();
   await drop();
   await expect(dialog).toBeVisible();
-  await expect(dialog.getByText(path, { exact: true })).toBeVisible();
+  await expect(dialog.getByText("notes.txt", { exact: true })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Remove " + path, exact: true })).toBeVisible();
   await dialog.getByRole("button", { name: "Import selection" }).press("Enter");
   await expect(add).toBeFocused();
 });

@@ -142,9 +142,19 @@ export function AppShell() {
           </Dialog.Content>
         </Dialog.Portal>
       </Dialog.Root>
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="relative flex min-w-0 flex-1 flex-col">
         <TopBar />
-        <main className={cn("min-h-0 flex-1 overflow-y-auto", showAdd && "pb-[88px] scroll-pb-[88px]")} id="main-scroll" tabIndex={-1}>
+        <main
+          className={cn(
+            "min-h-0 flex-1 overflow-y-auto",
+            // Pages scroll under the floating dock; the padding lets their end, and focused items, clear it.
+            showAdd
+              ? "pb-[calc(var(--dock-space)+88px)] scroll-pb-[calc(var(--dock-space)+88px)]"
+              : "max-md:pb-(--dock-space) max-md:scroll-pb-(--dock-space)",
+          )}
+          id="main-scroll"
+          tabIndex={-1}
+        >
           <Outlet />
         </main>
         {showAdd && <FloatingAddBooks key={location.pathname} />}

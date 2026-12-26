@@ -3,9 +3,6 @@ import { Link, NavLink, useNavigate } from "react-router-dom";
 import {
   BookOpen,
   ChartColumn,
-  ChevronDown,
-  Folder,
-  FolderOpen,
   HardDrive,
   Highlighter,
   LayoutDashboard,
@@ -24,13 +21,13 @@ import { useUI } from "@/stores/ui";
 import { useSetting } from "@/stores/settings";
 import { useUpdates } from "@/stores/updates";
 import { openFeedback } from "@/features/feedback/store";
-import { cn, formatBytes, swatch } from "@/utils";
+import { cn, formatBytes } from "@/utils";
 import { isMobile } from "@/services/api";
 import { Button, Tooltip } from "@/components/ui";
 import { offerDesktopImport } from "@/features/documents/ImportTarget";
 import { pickAndImportFiles } from "@/features/documents/importer";
 import { CollectionDialog } from "@/components/library/CollectionDialog";
-import type { Collection } from "@/types";
+import { CollectionTree } from "./CollectionTree";
 import { dragRegion } from "./WindowControls";
 
 const NAV = [
@@ -101,61 +98,6 @@ function NavItem({
     </Tooltip>
   ) : (
     link
-  );
-}
-
-function CollectionTree({ collections, parentId, depth }: { collections: Collection[]; parentId: string | null; depth: number }) {
-  const children = collections.filter((c) => c.parentId === parentId);
-  const [open, setOpen] = useState<Record<string, boolean>>({});
-  if (!children.length) return null;
-  return (
-    <div className="flex flex-col gap-px">
-      {children.map((c) => {
-        const hasKids = collections.some((k) => k.parentId === c.id);
-        const isOpen = open[c.id] ?? false;
-        return (
-          <div key={c.id}>
-            <NavLink
-              to={`/collections/${c.id}`}
-              className={({ isActive }) =>
-                cn(
-                  "group flex h-7 items-center gap-2 rounded-md pe-2 text-[13px] transition-colors",
-                  isActive
-                    ? "relative bg-surface text-fg shadow-sm ring-1 ring-border before:absolute before:inset-y-1.5 before:start-0 before:w-0.5 before:rounded-full before:bg-accent"
-                    : "text-muted hover:bg-bg-subtle hover:text-fg",
-                )
-              }
-              style={{ paddingInlineStart: 10 + depth * 14 }}
-            >
-              {hasKids ? (
-                <button
-                  className="-ms-1 grid size-4 place-items-center rounded hover:bg-border/60 max-md:size-11 max-md:shrink-0 max-md:active:bg-border/60"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    setOpen({ ...open, [c.id]: !isOpen });
-                  }}
-                  aria-label={isOpen ? "Collapse" : "Expand"}
-                >
-                  <ChevronDown className={cn("size-3 transition-transform", !isOpen && "-rotate-90 rtl:rotate-90")} />
-                </button>
-              ) : null}
-              {isOpen ? (
-                <FolderOpen className="size-3.5 shrink-0" style={{ color: swatch(c.color) }} />
-              ) : (
-                <Folder className="size-3.5 shrink-0" style={{ color: swatch(c.color) }} />
-              )}
-              <span dir="auto" className="truncate">
-                {c.name}
-              </span>
-              <span className="ms-auto text-[11px] tabular-nums text-subtle opacity-0 group-hover:opacity-100">
-                <bdi dir="ltr">{c.documentCount}</bdi>
-              </span>
-            </NavLink>
-            {hasKids && isOpen && <CollectionTree collections={collections} parentId={c.id} depth={depth + 1} />}
-          </div>
-        );
-      })}
-    </div>
   );
 }
 
@@ -303,7 +245,7 @@ export function Sidebar({ drawer = false }: { drawer?: boolean }) {
               </Tooltip>
             </div>
             {collections.length ? (
-              <CollectionTree collections={collections} parentId={null} depth={0} />
+              <CollectionTree collections={collections} />
             ) : (
               <button
                 onClick={() => setNewCollection(true)}

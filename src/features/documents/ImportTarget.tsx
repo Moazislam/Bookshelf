@@ -2,10 +2,12 @@ import { useState } from "react";
 import { create } from "zustand";
 import { open } from "@tauri-apps/plugin-dialog";
 import { toast } from "sonner";
-import { Dialog, DialogContent, Button, Checkbox } from "@/components/ui";
+import { X } from "lucide-react";
+import { Badge, Dialog, DialogContent, Button, Checkbox } from "@/components/ui";
 import { useSettings } from "@/stores/settings";
 import { errorMessage } from "@/services/api";
 import { importPaths, SUPPORTED_EXTENSIONS } from "./importer";
+import { describeImportPath } from "./importPath";
 
 const useTarget = create<{ paths: string[] | null; collectionId?: string | null; opener?: HTMLElement }>(() => ({ paths: null }));
 
@@ -31,6 +33,30 @@ export function ImportTarget() {
     >
       {paths && <Selection paths={paths} opener={opener} />}
     </Dialog>
+  );
+}
+
+function SelectedPath({ path, onRemove }: { path: string; onRemove: () => void }) {
+  const { name, location, format } = describeImportPath(path);
+  return (
+    <li className="flex items-center gap-2 py-1.5">
+      <div className="min-w-0 flex-1">
+        <div className="flex items-start gap-2 text-[13px] font-medium leading-snug">
+          <bdi dir="auto" className="min-w-0 [overflow-wrap:anywhere]">
+            {name}
+          </bdi>
+          {format && <Badge className="shrink-0">{format}</Badge>}
+        </div>
+        {location && (
+          <p className="mt-0.5 text-[12px] text-muted [overflow-wrap:anywhere]">
+            <bdi dir="ltr">{location}</bdi>
+          </p>
+        )}
+      </div>
+      <Button size="icon-sm" variant="ghost" className="shrink-0" aria-label={`Remove ${path}`} title="Remove" onClick={onRemove}>
+        <X />
+      </Button>
+    </li>
   );
 }
 
@@ -64,21 +90,23 @@ function Selection({ paths, opener }: { paths: string[]; opener?: HTMLElement })
           <Button onClick={() => void pick(false)}>Browse files</Button>
           <Button onClick={() => void pick(true)}>Browse folders</Button>
         </div>
-        <ul className="mt-2 max-h-48 overflow-auto">
-          {paths.map((path) => (
-            <li key={path} className="flex items-center gap-2 text-sm">
-              <bdi className="min-w-0 flex-1 [overflow-wrap:anywhere]">{path}</bdi>
-              <Button
-                size="sm"
-                variant="ghost"
-                aria-label={`Remove ${path}`}
-                onClick={() => useTarget.setState({ paths: paths.filter((p) => p !== path) })}
-              >
-                Remove
+        {paths.length > 0 && (
+          <>
+            <div className="mt-3 flex items-center justify-between gap-2 border-t border-border pt-2">
+              <span role="status" className="text-[12px] font-medium text-muted">
+                {paths.length} {paths.length === 1 ? "item" : "items"} selected
+              </span>
+              <Button size="sm" variant="ghost" onClick={() => useTarget.setState({ paths: [] })}>
+                Remove all
               </Button>
-            </li>
-          ))}
-        </ul>
+            </div>
+            <ul aria-label="Selected files and folders" className="max-h-56 divide-y divide-border overflow-auto">
+              {paths.map((path) => (
+                <SelectedPath key={path} path={path} onRemove={() => useTarget.setState({ paths: paths.filter((p) => p !== path) })} />
+              ))}
+            </ul>
+          </>
+        )}
       </div>
       <Checkbox
         className="my-3 items-start"

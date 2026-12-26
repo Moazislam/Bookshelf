@@ -99,8 +99,8 @@ function Row({ setting, label = setting.label, description = setting.description
         <div className="text-[14px] font-medium">{label}</div>
         {description && <div className="mt-0.5 text-[13px] text-muted">{description}</div>}
       </div>
-      {/* p-1/-m-1: 4px of room so focus outlines and rings aren't clipped by the scroller. */}
-      <div className="-m-1 max-w-full shrink-0 overflow-x-auto p-1">{children}</div>
+      {/* p-1/-m-1: 4px of room so focus outlines and rings aren't clipped by the scroller; 12px on phones for a switch's touch area. */}
+      <div className="-m-1 max-w-full shrink-0 overflow-x-auto p-1 max-md:-m-3 max-md:max-w-[calc(100%+1.5rem)] max-md:p-3">{children}</div>
     </SettingResult>
   );
 }
@@ -404,23 +404,25 @@ function Reading() {
         </Row>
         <Row setting={S.readingSize} description={`${v["reading.fontSize"]}%`}>
           <Slider
+            steps
             value={v["reading.fontSize"]}
             min={70}
             max={200}
             step={5}
             onChange={(x) => set("reading.fontSize", x)}
-            className="w-48"
+            className="w-64 max-w-full"
             label="Font size"
           />
         </Row>
         <Row setting={S.lineSpacing} description={v["reading.lineHeight"].toFixed(2)}>
           <Slider
+            steps
             value={v["reading.lineHeight"]}
             min={1.2}
             max={2.4}
             step={0.05}
             onChange={(x) => set("reading.lineHeight", x)}
-            className="w-48"
+            className="w-64 max-w-full"
             label="Line spacing"
           />
         </Row>

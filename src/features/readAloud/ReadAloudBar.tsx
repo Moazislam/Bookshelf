@@ -54,7 +54,7 @@ export function ReadAloudBar({
       aria-label="Read aloud"
       tabIndex={phone ? undefined : 0}
       className={cn(
-        "border-t border-border bg-bg px-2 py-1 focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-inset focus-visible:ring-ring/40 md:px-4",
+        "border-t border-border bg-bg px-2 py-1 focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-inset focus-visible:ring-ring md:px-4",
         className,
       )}
       onKeyDown={(e) => {
