@@ -7,16 +7,22 @@ import { useLibrary } from "@/stores/library";
 import { Button, IconButton, Input, Progress, ResponsivePopover } from "@/components/ui";
 import { Picker } from "@/components/ui/Picker";
 import { usePhoneLayout } from "@/components/ui/Sheet";
+import { useReducedMotion } from "@/hooks/useReducedMotion";
 import { BookTransitionCover, DocumentCover, useOpenBook } from "@/components/library/DocumentCover";
 import { cn } from "@/utils";
 import type { Document } from "@/types";
 import { moveInQueue, pruneQueue, restoreInQueue } from "./queueOrder";
 import { Section } from "./Section";
+import { useSortableRows } from "./useSortableRows";
 
 /** Rows shown before the list folds, so a long queue doesn't push the rest of the dashboard away. */
 const FOLDED_ROWS = 5;
 const SOURCE = "dashboard-queue";
 const QUEUEABLE = new Set<Document["status"]>(["unread", "on_hold", "reading"]);
+
+const canQueue = (doc: Document) => !doc.missing && QUEUEABLE.has(doc.status);
+/** The order as it is now: a drag or an Undo can finish long after the render it started in. */
+const savedOrder = () => useSettings.getState().values["library.queue"];
 
 export function ReadingQueue() {
   const docs = useLibrary((s) => s.documents);
@@ -24,14 +30,30 @@ export function ReadingQueue() {
   const set = useSettings((s) => s.set);
   const phone = usePhoneLayout();
   const [expanded, setExpanded] = useState(false);
-  const [drag, setDrag] = useState<{ id: string; over?: number }>();
+  const [announcement, setAnnouncement] = useState("");
 
-  const eligible = useMemo(() => docs.filter((d) => !d.missing && QUEUEABLE.has(d.status)), [docs]);
+  const eligible = useMemo(() => docs.filter(canQueue), [docs]);
   const byId = new Map(eligible.map((d) => [d.id, d]));
   const queue = order.flatMap((id) => byId.get(id) ?? []);
-  const known = new Set(docs.map((d) => d.id));
-  const change = (ids: string[]) => set("library.queue", pruneQueue(ids, known));
-  const move = (id: string, index: number) => change(moveInQueue(order, new Set(byId.keys()), id, index, known));
+  const rows = expanded ? queue : queue.slice(0, FOLDED_ROWS);
+  const move = (id: string, index: number) => {
+    const now = useLibrary.getState().documents;
+    const visible = new Set(now.filter(canQueue).map((d) => d.id));
+    const order = savedOrder();
+    change(moveInQueue(order, visible, id, index, new Set(now.map((d) => d.id))));
+    const total = order.filter((key) => visible.has(key)).length;
+    setAnnouncement(`${byId.get(id)?.title} moved to position ${index + 1} of ${total}`);
+  };
+  const { list, capture, onPointerDown } = useSortableRows(
+    rows.map((d) => d.id),
+    useReducedMotion(),
+    move,
+  );
+  const change = (ids: string[]) => {
+    // A drop has already noted where the rows are.
+    capture();
+    set("library.queue", pruneQueue(ids, new Set(useLibrary.getState().documents.map((d) => d.id))));
+  };
   const remove = (doc: Document) => {
     const index = order.indexOf(doc.id);
     change(order.filter((id) => id !== doc.id));
@@ -41,7 +63,7 @@ export function ReadingQueue() {
       classNames: { actionButton: "max-md:min-h-11 max-md:min-w-11" },
       action: {
         label: "Undo",
-        onClick: () => change(restoreInQueue(useSettings.getState().values["library.queue"], doc.id, index)),
+        onClick: () => change(restoreInQueue(savedOrder(), doc.id, index)),
       },
     });
   };
@@ -49,14 +71,20 @@ export function ReadingQueue() {
   if (!eligible.length) return null;
   const queued = new Set(order);
   const candidates = eligible.filter((d) => !queued.has(d.id));
-  const rows = expanded ? queue : queue.slice(0, FOLDED_ROWS);
-  const dragFrom = drag ? queue.findIndex((d) => d.id === drag.id) : -1;
 
   return (
     <Section title="Reading queue" action={<AddToQueue candidates={candidates} onAdd={(id) => change([...order, id])} />}>
+      <p role="status" className="sr-only">
+        {announcement}
+      </p>
       {queue.length ? (
         <>
-          <ol aria-label="Reading queue" className="divide-y divide-border rounded-xl border border-border bg-surface shadow-sm">
+          <ol
+            ref={list}
+            aria-label="Reading queue"
+            onPointerDown={onPointerDown}
+            className="relative divide-y divide-border rounded-xl border border-border bg-surface shadow-sm"
+          >
             {rows.map((doc, i) => (
               <QueueRow
                 key={doc.id}
@@ -64,15 +92,6 @@ export function ReadingQueue() {
                 index={i}
                 last={i === queue.length - 1}
                 phone={phone}
-                dragging={drag?.id === doc.id}
-                dropEdge={drag?.over === i && dragFrom !== i ? (dragFrom < i ? "after" : "before") : undefined}
-                onDragStart={() => setDrag({ id: doc.id })}
-                onDragOver={() => drag && drag.over !== i && setDrag({ ...drag, over: i })}
-                onDrop={() => {
-                  if (drag) move(drag.id, i);
-                  setDrag(undefined);
-                }}
-                onDragEnd={() => setDrag(undefined)}
                 onMove={(to) => move(doc.id, to)}
                 onRemove={() => remove(doc)}
               />
@@ -104,12 +123,6 @@ function QueueRow({
   index,
   last,
   phone,
-  dragging,
-  dropEdge,
-  onDragStart,
-  onDragOver,
-  onDrop,
-  onDragEnd,
   onMove,
   onRemove,
 }: {
@@ -117,12 +130,6 @@ function QueueRow({
   index: number;
   last: boolean;
   phone: boolean;
-  dragging: boolean;
-  dropEdge?: "before" | "after";
-  onDragStart: () => void;
-  onDragOver: () => void;
-  onDrop: () => void;
-  onDragEnd: () => void;
   onMove: (index: number) => void;
   onRemove: () => void;
 }) {
@@ -133,40 +140,22 @@ function QueueRow({
   const path = `/read/${doc.id}`;
   return (
     <li
-      draggable={!phone}
-      onDragStart={(e) => {
-        e.dataTransfer.effectAllowed = "move";
-        e.dataTransfer.setData("text/plain", doc.id);
-        onDragStart();
-      }}
-      onDragOver={(e) => {
-        e.preventDefault();
-        e.dataTransfer.dropEffect = "move";
-        onDragOver();
-      }}
-      onDrop={(e) => {
-        e.preventDefault();
-        onDrop();
-      }}
-      onDragEnd={onDragEnd}
+      data-row={doc.id}
       className={cn(
-        "group relative flex min-w-0 items-center gap-2 px-2 py-2.5 md:gap-3 md:px-3",
+        "group relative flex min-w-0 select-none items-center gap-2 px-2 py-2.5 md:gap-3 md:px-3",
+        "data-dragging:z-10 data-dragging:cursor-grabbing data-dragging:rounded-xl data-dragging:bg-surface data-dragging:shadow-lg data-dragging:ring-1 data-dragging:ring-border-strong",
         next && "rounded-t-[11px] bg-accent-soft/40",
         last && "rounded-b-[11px]",
-        dragging && "opacity-40",
-        dropEdge && "after:pointer-events-none after:absolute after:inset-x-2 after:z-10 after:h-0.5 after:rounded-full after:bg-accent",
-        dropEdge === "before" && "after:-top-px",
-        dropEdge === "after" && "after:-bottom-px",
       )}
     >
-      {!phone && (
-        <GripVertical
-          aria-hidden="true"
-          className="size-4 shrink-0 cursor-grab text-subtle opacity-50 transition-opacity group-hover:opacity-100"
-        />
-      )}
-      <span aria-hidden="true" className="w-5 shrink-0 text-center text-[12px] font-medium tabular-nums text-subtle">
-        {index + 1}
+      {/* Phones drag by this handle only. The row's menu and the move buttons do the same without dragging. */}
+      <span
+        aria-hidden="true"
+        data-drag-handle
+        className="flex shrink-0 cursor-grab touch-none items-center text-subtle group-data-dragging:cursor-grabbing max-md:-my-2.5 max-md:-ms-2 max-md:min-w-11 max-md:justify-center max-md:self-stretch md:gap-3"
+      >
+        <GripVertical className="size-4 opacity-50 transition-opacity group-hover:opacity-100" />
+        <span className="text-center text-[12px] font-medium tabular-nums max-md:min-w-3 md:w-5">{index + 1}</span>
       </span>
       <Link
         to={path}
@@ -194,7 +183,7 @@ function QueueRow({
               )}
               {started && (
                 <span className="flex shrink-0 items-center gap-1.5 tabular-nums">
-                  <span className="w-12" aria-hidden="true">
+                  <span className="w-12 max-md:hidden" aria-hidden="true">
                     <Progress value={doc.progress} />
                   </span>
                   <bdi dir="ltr">{Math.round(doc.progress * 100)}%</bdi>
@@ -208,11 +197,11 @@ function QueueRow({
         <Button
           variant="primary"
           size="sm"
-          className="shrink-0 rounded-full"
+          className="shrink-0 rounded-full max-md:size-11 max-md:px-0"
           aria-label={`${verb} reading ${doc.title}`}
           onClick={() => openBook(path, SOURCE)}
         >
-          <BookOpen /> {verb}
+          <BookOpen /> <span className="max-md:hidden">{verb}</span>
         </Button>
       )}
       {phone ? (
