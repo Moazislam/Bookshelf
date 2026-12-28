@@ -15,6 +15,39 @@ export interface ReleaseNotes {
 /** Shipped with the app, newest first. Add an entry for every release that users should hear about. */
 export const RELEASE_NOTES: ReleaseNotes[] = [
   {
+    version: "0.9.0",
+    highlights: [
+      {
+        title: "Bookshelf view",
+        body: "Switch My Library from Default to Bookshelf to see your books as spines on wooden shelves. Pick one to turn it to its cover.",
+      },
+      {
+        title: "Finish a book, start the next",
+        body: "A Finished card appears at the end of a book and offers the next one in your reading queue.",
+      },
+      {
+        title: "Drag the queue on a phone",
+        body: "Hold a row by its handle to reorder your reading queue by touch. Undo and the row menu still work.",
+      },
+      {
+        title: "A year of reading",
+        body: "Choose Year in Statistics to see one square per day on wider screens. Phones keep the bars.",
+      },
+      {
+        title: "New phone navigation",
+        body: "The tabs now float in a dock, with More beside them.",
+      },
+      {
+        title: "Quicker, smoother motion",
+        body: "Page turns, switches and menus respond faster, and page turns do less work on every frame.",
+      },
+      {
+        title: "More accurate EPUB progress",
+        body: "An EPUB now reaches 100% only on its last page.",
+      },
+    ],
+  },
+  {
     version: "0.8.0",
     highlights: [
       {
