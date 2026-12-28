@@ -227,3 +227,31 @@ test("the keyboard finds its way back after scrolling the last book out of view"
   await expect(spine(page, 3)).toBeFocused();
   await expect(spine(page, 3)).toHaveAttribute("aria-expanded", "false");
 });
+
+for (const motion of ["no-preference", "reduce"] as const) {
+  test(`books beside an opened one ${motion === "reduce" ? "jump" : "slide"} to their new places (${motion})`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: motion });
+    await shelf(page);
+    const result = await spine(page, 1).evaluate(async (el) => {
+      const next = document.querySelector('[data-shelf-index="2"]')!.closest("[data-shelf-book]")!;
+      const before = next.getBoundingClientRect().left;
+      (el as HTMLElement).click();
+      await new Promise((resolve) => setTimeout(resolve));
+      const slides = next.getAnimations().filter((a) => a.id === "shelf");
+      slides.forEach((a) => {
+        a.pause();
+        a.currentTime = 0;
+      });
+      const start = next.getBoundingClientRect().left;
+      slides.forEach((a) => a.finish());
+      return {
+        slides: slides.filter((a) => Number(a.effect!.getTiming().duration) > 100).length,
+        jump: Math.abs(start - before),
+        moved: next.getBoundingClientRect().left - before,
+      };
+    });
+    expect(result.moved).toBeGreaterThan(50);
+    expect(result.slides).toBe(motion === "reduce" ? 0 : 1);
+    if (motion !== "reduce") expect(result.jump).toBeLessThan(1.5);
+  });
+}

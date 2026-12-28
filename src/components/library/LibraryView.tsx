@@ -334,7 +334,7 @@ export function LibraryView({
           <div
             role="group"
             aria-label="Document type"
-            className="flex gap-1 overflow-x-auto border-b border-border/60 bg-bg/90 px-4 backdrop-blur [scrollbar-width:none] md:px-8"
+            className="flex gap-1 overflow-x-auto border-b border-border/60 bg-bg px-4 [scrollbar-width:none] md:bg-bg/90 md:backdrop-blur md:px-8"
           >
             {(["all", ...shelves] as const).map((s) => (
               <button
@@ -364,7 +364,7 @@ export function LibraryView({
           </div>
         )}
         {/* Toolbar */}
-        <div className="flex flex-wrap items-center gap-2 border-b border-border/60 bg-bg/90 px-4 md:px-8 py-3 backdrop-blur max-md:[@media(min-height:36rem)]:sticky max-md:top-0 max-md:z-10">
+        <div className="flex flex-wrap items-center gap-2 border-b border-border/60 bg-bg px-4 md:px-8 py-3 md:bg-bg/90 md:backdrop-blur max-md:[@media(min-height:36rem)]:sticky max-md:top-0 max-md:z-10">
           <div className="relative w-full md:w-64">
             <Search className="pointer-events-none absolute start-2.5 top-1/2 size-3.5 -translate-y-1/2 text-subtle" />
             <Input

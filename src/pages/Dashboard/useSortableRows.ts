@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { androidHaptic } from "@/services/androidSystem";
 
 /** Matches --motion-normal and --motion-ease. */
-const SLIDE: KeyframeAnimationOptions = { duration: 220, easing: "cubic-bezier(0.2, 0.75, 0.25, 1)" };
+const SLIDE: KeyframeAnimationOptions = { duration: 180, easing: "cubic-bezier(0.2, 0.75, 0.25, 1)" };
 /** Movement before a press becomes a drag. */
 const SLOP = 4;
 /** Distance from the edge of the page where a drag starts to scroll it, and the fastest step per frame. */

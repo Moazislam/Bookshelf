@@ -4,7 +4,7 @@ import { anchorScroll, clampZoom, CSS_PIXELS_PER_POINT, nextStep, type Point, ty
 
 const GESTURE_IDLE = 250;
 const WHEEL_REBASE_DISTANCE = 24;
-const ANIMATION_DURATION = 180;
+const ANIMATION_DURATION = 140;
 const HUD_DURATION = 800;
 const TAP_INTERVAL = 300;
 const TAP_SLOP = 12;

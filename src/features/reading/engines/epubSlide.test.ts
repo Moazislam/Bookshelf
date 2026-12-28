@@ -79,6 +79,19 @@ describe("createPageSlide", () => {
     expect(document.querySelector("[data-page-shadow]")).toBeNull();
   });
 
+  it("moves the edge shadow with the page, on the same timing", () => {
+    const { slide } = setup();
+    slide.turn(1);
+    const [page, shadow] = vi.mocked(Element.prototype.animate).mock.calls;
+    expect(shadow[1]).toEqual(page[1]);
+    expect(shadow[0]).toEqual([
+      { offset: 0, transform: "translate3d(400px, 0, 0)", opacity: 0 },
+      { offset: 0.07, transform: "translate3d(372px, 0, 0)", opacity: 1 },
+      { offset: 0.93, transform: "translate3d(28px, 0, 0)", opacity: 1 },
+      { offset: 1, transform: "translate3d(0px, 0, 0)", opacity: 0 },
+    ]);
+  });
+
   it("refuses layouts it can't slide, so the caller turns normally", () => {
     const { manager, slide } = setup();
     manager.settings = { direction: "rtl" };

@@ -75,15 +75,16 @@ test("the selected background slides when motion is allowed", async ({ page }) =
   const group = page.getByRole("radiogroup").first();
   await expect(group).toBeVisible();
   const properties = await group.evaluate(async (el) => {
-    const seen: string[] = [];
-    el.addEventListener("transitionrun", (event) => {
-      if (event.target === el.querySelector(":scope > span")) seen.push(event.propertyName);
-    });
     el.querySelectorAll<HTMLElement>('[role="radio"]')[2].click();
-    await new Promise((resolve) => setTimeout(resolve, 400));
-    return seen;
+    await new Promise(requestAnimationFrame);
+    // Only the transform moves, so the page isn't laid out again on every frame.
+    return el
+      .querySelector(":scope > span")!
+      .getAnimations()
+      .flatMap((a) => (a.effect as KeyframeEffect).getKeyframes().flatMap((frame) => Object.keys(frame)));
   });
-  expect(properties).toContain("translate");
+  expect(properties).toContain("transform");
+  expect(properties).not.toContain("width");
 });
 
 test("switches have a 44px touch area on phones that their row does not clip", async ({ page }) => {

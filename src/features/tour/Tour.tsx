@@ -11,7 +11,7 @@ import { placeCard, stepBody, type Rect } from "./steps";
 import { findTarget, readerTourDue, tourContext, useTour, type TourRun } from "./useTour";
 
 const PAD = 6;
-const GLIDE = "duration-250 ease-out motion-reduce:transition-none";
+const GLIDE = "duration-(--motion-normal) ease-(--motion-ease) motion-reduce:transition-none";
 
 // Keep the coach above the shell, but yield to menus and dialogs opened from it.
 const actionSurface = '[data-state]:is([role="dialog"],[role="menu"])';

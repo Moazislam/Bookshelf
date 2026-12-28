@@ -19,6 +19,7 @@ import { overlayClass } from "./overlay";
 export { overlayClass };
 import { stepValue } from "./stepValue";
 import { useOverlayBounds } from "./useOverlayBounds";
+import { cssMs } from "@/utils/motion";
 
 // Button ------------------------------------------------------------------------
 
@@ -119,8 +120,9 @@ export function Switch({
     >
       <span
         className={cn(
-          "absolute size-4 rounded-full bg-white shadow transition-[inset-inline-start,width] duration-(--motion-fast) ease-(--motion-ease) group-enabled/switch:group-active/switch:w-5",
-          checked ? "start-4.5 group-enabled/switch:group-active/switch:start-3.5" : "start-0.5",
+          "absolute start-0.5 size-4 rounded-full bg-white shadow transition-[translate,width] duration-(--motion-fast) ease-(--motion-ease) group-enabled/switch:group-active/switch:w-5",
+          checked &&
+            "translate-x-4 group-enabled/switch:group-active/switch:translate-x-3 rtl:-translate-x-4 rtl:group-enabled/switch:group-active/switch:-translate-x-3",
         )}
       />
     </button>
@@ -155,11 +157,10 @@ export function Disclosure({
     if (expanded) setMounted(true);
     else setSettled(false);
     const duration = getComputedStyle(panel.current!).transitionDuration;
-    const delay = parseFloat(duration) * (duration.endsWith("ms") ? 1 : 1000);
     const timer = window.setTimeout(() => {
       setMounted(expanded);
       setSettled(expanded);
-    }, delay || 0);
+    }, cssMs(duration));
     return () => window.clearTimeout(timer);
   }, [expanded]);
   const id = React.useId();
@@ -333,7 +334,7 @@ export function Progress({ value, className, tone = "accent" }: { value: number;
     >
       <div
         className={cn(
-          "h-full w-full origin-left transition-transform duration-500 rtl:origin-right",
+          "h-full w-full origin-left transition-transform duration-(--motion-normal) rtl:origin-right",
           tone === "success" ? "bg-success" : "bg-accent",
         )}
         style={{ transform: `scaleX(${Math.max(0, Math.min(1, value))})` }}

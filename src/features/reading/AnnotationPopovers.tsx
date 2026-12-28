@@ -18,6 +18,7 @@ import { Button, Textarea, Tooltip } from "@/components/ui";
 import { Sheet, usePhoneLayout } from "@/components/ui/Sheet";
 import { cn } from "@/utils";
 import type { Highlight, HighlightColor } from "@/types";
+import { motionTiming } from "@/utils/motion";
 
 const highlightMotionEvent = "bookshelf:highlight-motion";
 type HighlightMotionRequest = { highlight: Highlight; motion: "sweep" | "pulse" };
@@ -114,11 +115,8 @@ export function HighlightMotion({ surface }: { surface: RefObject<HTMLElement | 
         });
         if (!visible.length) return;
         stopWatching();
-        const style = getComputedStyle(host);
-        const timing = {
-          duration: parseFloat(style.getPropertyValue("--motion-normal")) * (motion === "pulse" ? 2 : 1),
-          easing: style.getPropertyValue("--motion-ease").trim(),
-        };
+        const timing = motionTiming(host);
+        if (motion === "pulse") timing.duration *= 2;
         const rtl = motion === "sweep" && highlightDirection(highlight.text) === "rtl";
         const keyframes =
           motion === "pulse"

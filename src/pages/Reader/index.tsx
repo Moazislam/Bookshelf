@@ -102,6 +102,7 @@ import { CaptionStrip, WindowControls, dragRegion, ownTitleBar } from "@/compone
 import { FinishedCard } from "./FinishedCard";
 import { PdfMarginControls } from "./PdfMarginControls";
 import { arrowTurn, readingRtlNow } from "./readerKeys";
+import { motionTiming } from "@/utils/motion";
 
 const DocxEngine = lazy(() => import("@/features/reading/engines/DocxEngine").then((m) => ({ default: m.DocxEngine })));
 const PptxEngine = lazy(() => import("@/features/reading/engines/PptxEngine"));
@@ -474,7 +475,6 @@ function usePageTurnMotion(surface: RefObject<HTMLDivElement | null>, mode: "sli
         // Non-EPUB engines pin their page area's dir to the book's direction, not the app's.
         const content = bookBody ?? host.querySelector<HTMLElement>("[dir]") ?? host;
         const rtl = content.ownerDocument.defaultView?.getComputedStyle(content).direction === "rtl";
-        const style = getComputedStyle(host);
         animation = host.animate(
           mode === "fade"
             ? [{ opacity: 0.55 }, { opacity: 1 }]
@@ -482,7 +482,7 @@ function usePageTurnMotion(surface: RefObject<HTMLDivElement | null>, mode: "sli
                 { transform: `translateX(${direction * (rtl ? -16 : 16)}px)`, opacity: 0.65 },
                 { transform: "translateX(0)", opacity: 1 },
               ],
-          { duration: parseFloat(style.getPropertyValue("--motion-normal")), easing: style.getPropertyValue("--motion-ease").trim() },
+          motionTiming(host),
         );
       });
     });
@@ -852,12 +852,8 @@ function ReaderContent() {
         return;
       const lifted = { transform: "translateY(-8px)", opacity: 0 };
       const dropped = { transform: "translateY(0)", opacity: 1 };
-      const style = getComputedStyle(icon);
       ribbonAnimation.current?.cancel();
-      ribbonAnimation.current = icon.animate(added ? [lifted, dropped] : [dropped, lifted], {
-        duration: parseFloat(style.getPropertyValue("--motion-normal")),
-        easing: style.getPropertyValue("--motion-ease").trim(),
-      });
+      ribbonAnimation.current = icon.animate(added ? [lifted, dropped] : [dropped, lifted], motionTiming(icon));
     };
     try {
       if (existing) {

@@ -66,7 +66,7 @@ it("keeps the native import action and tour target when scrolling collapses its 
       main.scrollTop = top;
       main.dispatchEvent(new Event("scroll"));
     });
-  const compact = () => button.querySelector("span")!.classList.contains("max-w-0");
+  const compact = () => button.querySelector("span")!.classList.contains("grid-cols-[0fr]");
   expect(compact()).toBe(false);
   scroll(36);
   expect(compact()).toBe(true);

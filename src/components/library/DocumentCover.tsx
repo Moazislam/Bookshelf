@@ -105,7 +105,7 @@ export const DocumentCover = memo(function DocumentCover({ doc, className, small
             else setFailed(src);
           }}
           className={cn(
-            "absolute inset-0 size-full object-cover transition-opacity duration-(--motion-normal) ease-(--motion-ease) motion-reduce:transition-none",
+            "absolute inset-0 size-full object-cover transition-opacity duration-(--motion-fast) ease-(--motion-ease) motion-reduce:transition-none",
             loaded === src ? "opacity-100" : "opacity-0",
           )}
         />

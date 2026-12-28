@@ -14,6 +14,7 @@ import { BookTransitionCover, useBookReturn, useOpenBook } from "./DocumentCover
 import { DocumentMenu } from "./DocumentMenu";
 import { leanAngle, packShelves, shelfOf, spineBinding, spineColors, spineHeight, spineWidth, verticalNeighbour } from "./shelfLayout";
 import { useContainerWidth, useScrollParent } from "./virtualLayout";
+import { motionTiming } from "@/utils/motion";
 
 const SOURCE = "library-shelf";
 const GAP = 1;
@@ -84,7 +85,7 @@ const ShelfBook = memo(function ShelfBook(props: ShelfBookProps) {
     <div
       data-shelf-book={doc.id}
       className={cn(
-        "relative min-w-0 self-end transition-[flex-basis,height,margin,translate,rotate] duration-(--motion-normal) ease-(--motion-ease)",
+        "relative min-w-0 self-end transition-[translate,rotate] duration-(--motion-normal) ease-(--motion-ease)",
         open ? "z-10 shrink-0 translate-y-1" : "shrink",
         selected && "z-10",
         !open && (selected ? "-translate-y-2" : "hover:-translate-y-2 has-[:focus-visible]:-translate-y-2"),
@@ -216,6 +217,8 @@ export function ShelfView({
   const [menuId, setMenuId] = useState(returnedId);
   const ref = useRef<HTMLDivElement>(null);
   const focusIndex = useRef<number | null>(null);
+  /** Where the books were on screen before one opened or closed. */
+  const lefts = useRef<Map<string, number> | null>(null);
   const width = useContainerWidth(ref);
   const getScroll = useScrollParent();
 
@@ -255,14 +258,33 @@ export function ShelfView({
     [getScroll, starts, rowHeight, reduced],
   );
 
+  const books = () => [...(ref.current?.querySelectorAll<HTMLElement>("[data-shelf-book]") ?? [])];
+  const changeOpen = useCallback((next: (current: string | null) => string | null) => {
+    lefts.current = new Map(books().map((el) => [el.dataset.shelfBook!, el.getBoundingClientRect().left]));
+    setOpenId(next);
+  }, []);
+  // The shelf is laid out once with the book open or closed. Its neighbours then slide over from where they were.
+  useLayoutEffect(() => {
+    const before = lefts.current;
+    lefts.current = null;
+    if (!before || reduced) return;
+    const all = books();
+    for (const el of all) el.getAnimations?.().forEach((animation) => animation.id === "shelf" && animation.cancel());
+    const moves = all.map((el) => [el, (before.get(el.dataset.shelfBook!) ?? NaN) - el.getBoundingClientRect().left] as const);
+    const timing = motionTiming(document.documentElement);
+    for (const [el, shift] of moves) {
+      if (Math.abs(shift) >= 1) el.animate?.([{ transform: `translateX(${shift}px)` }, { transform: "none" }], { id: "shelf", ...timing });
+    }
+  }, [openId, reduced]);
+
   const onToggle = useCallback(
     (index: number) => {
       const { id } = docs[index];
-      setOpenId((current) => (current === id ? null : id));
+      changeOpen((current) => (current === id ? null : id));
       setActiveId(id);
       reveal(index, true);
     },
-    [docs, reveal],
+    [docs, reveal, changeOpen],
   );
 
   // The next book can be on a shelf that isn't mounted yet, so focus follows once it is.
@@ -285,7 +307,7 @@ export function ShelfView({
         focusIndex.current = index;
         reveal(index, false);
       }
-      setOpenId(null);
+      changeOpen(() => null);
       return;
     }
     const from = event.target.dataset.shelfIndex;

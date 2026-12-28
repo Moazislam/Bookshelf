@@ -20,8 +20,10 @@ interface EpubManager {
 }
 
 const EASE = "cubic-bezier(0.22, 0.8, 0.24, 1)";
+/** A new chapter sliding in. */
+const ENTER_MS = 180;
 const shift = (x: number) => `translate3d(${x}px, 0, 0)`;
-const duration = (distance: number, width: number) => Math.round(Math.min(300, Math.max(140, (300 * distance) / width)));
+const duration = (distance: number, width: number) => Math.round(Math.min(220, Math.max(110, (220 * distance) / width)));
 
 function viewElements(manager: EpubManager) {
   return manager.views
@@ -50,8 +52,8 @@ const SHADOW_FADE = 28;
 interface EdgeShadow {
   /** Draw the shadow for chapter views shifted by `x` pixels. */
   update: (x: number) => void;
-  /** Keep the shadow on the views while an animation moves them. */
-  follow: (elements: HTMLElement[]) => () => void;
+  /** Move the shadow with the views, using the timing of `animate` so the two stay together. */
+  play: (from: number, to: number, ms: number) => void;
   remove: () => void;
 }
 
@@ -88,49 +90,43 @@ function createEdgeShadow(container: HTMLElement, delta: number): EdgeShadow | n
   clip.appendChild(edge);
   parent.appendChild(clip);
   let side: "next" | "prev" | null = null;
-  let frame = 0;
+  let motion: Animation | null = null;
 
+  const strength = (x: number) => Math.max(0, Math.min(1, Math.min(Math.abs(x), delta - Math.abs(x)) / SHADOW_FADE));
+  // Pulled left, the page's right edge leads and the shadow falls on the page coming in beside it.
+  const position = (x: number) => shift(side === "next" ? delta + x : x - SHADOW_WIDTH);
+  const face = (next: "next" | "prev") => {
+    if (next === side) return;
+    side = next;
+    edge.style.background = `linear-gradient(to ${next === "next" ? "right" : "left"}, rgba(0,0,0,0.16), rgba(0,0,0,0.06) 40%, rgba(0,0,0,0))`;
+  };
   const update = (x: number) => {
-    const travel = Math.abs(x);
-    const opacity = Math.max(0, Math.min(1, Math.min(travel, delta - travel) / SHADOW_FADE));
+    const opacity = strength(x);
     edge.style.opacity = String(opacity);
     if (!opacity) return;
-    // Pulled left, the page's right edge leads and the shadow falls on the page coming in beside it.
-    const next = x < 0;
-    if ((next ? "next" : "prev") !== side) {
-      side = next ? "next" : "prev";
-      edge.style.background = `linear-gradient(to ${next ? "right" : "left"}, rgba(0,0,0,0.16), rgba(0,0,0,0.06) 40%, rgba(0,0,0,0))`;
-    }
-    const seam = next ? delta + x : x;
-    edge.style.transform = shift(next ? seam : seam - SHADOW_WIDTH);
+    face(x < 0 ? "next" : "prev");
+    edge.style.transform = position(x);
   };
 
-  const follow = (elements: HTMLElement[]) => {
-    cancelAnimationFrame(frame);
-    const element = elements[0];
-    const Matrix = typeof DOMMatrixReadOnly === "function" ? DOMMatrixReadOnly : null;
-    if (!element || !Matrix) return () => undefined;
-    let running = true;
-    const tick = () => {
-      if (!running) return;
-      const transform = getComputedStyle(element).transform;
-      update(transform && transform !== "none" ? new Matrix(transform).m41 : 0);
-      frame = requestAnimationFrame(tick);
-    };
-    tick();
-    return () => {
-      running = false;
-      cancelAnimationFrame(frame);
-    };
+  const play = (from: number, to: number, ms: number) => {
+    motion?.cancel();
+    if (from === to) return;
+    face((to || from) < 0 ? "next" : "prev");
+    // The points where the shadow starts or stops fading, so it needs no work while the page moves.
+    const stops = [0, SHADOW_FADE, delta - SHADOW_FADE, delta].flatMap((x) => [x, -x]);
+    const between = [...new Set(stops)].filter((x) => (x - from) * (x - to) < 0);
+    const frames = [from, ...between.sort((a, b) => (a - b) * Math.sign(to - from)), to].map((x) => ({
+      offset: Math.abs((x - from) / (to - from)),
+      transform: position(x),
+      opacity: x < 0 === (side === "next") ? strength(x) : 0,
+    }));
+    motion = edge.animate(frames, { duration: ms, easing: EASE, fill: "forwards" });
   };
 
   return {
     update,
-    follow,
-    remove: () => {
-      cancelAnimationFrame(frame);
-      clip.remove();
-    },
+    play,
+    remove: () => clip.remove(),
   };
 }
 
@@ -213,23 +209,23 @@ export function createPageSlide(getRendition: () => Rendition | null, onTurn: ()
       drag = null;
       if (!d) return;
       busy = true;
-      let unfollow = () => undefined as void;
       void (async () => {
         try {
           const from = d.offset;
           place(d.elements, 0);
           if (!direction || (direction === 1 && d.atEnd) || (direction === -1 && d.atStart)) {
-            const back = animate(d.elements, from, 0, duration(Math.abs(from), d.delta));
-            unfollow = d.shadow?.follow(d.elements) ?? unfollow;
+            const ms = duration(Math.abs(from), d.delta);
+            const back = animate(d.elements, from, 0, ms);
+            d.shadow?.play(from, 0, ms);
             await back.finished;
             back.clear();
             return;
           }
           const to = -direction * d.delta;
-          const out = animate(d.elements, from, to, duration(Math.abs(to - from), d.delta));
-          unfollow = d.shadow?.follow(d.elements) ?? unfollow;
+          const ms = duration(Math.abs(to - from), d.delta);
+          const out = animate(d.elements, from, to, ms);
+          d.shadow?.play(from, to, ms);
           await out.finished;
-          unfollow();
           if (direction === 1 ? d.canNext : d.canPrev) {
             // Same frame: move the chapter by a page and drop the drag offset, so nothing jumps.
             d.manager.scrollTo(d.startLeft + direction * d.delta, 0, true);
@@ -241,15 +237,14 @@ export function createPageSlide(getRendition: () => Rendition | null, onTurn: ()
           await (direction === 1 ? d.rendition.next() : d.rendition.prev());
           out.clear();
           const incoming = viewElements(d.manager);
-          const enter = animate(incoming, direction * d.delta, 0, 240);
-          unfollow = d.shadow?.follow(incoming) ?? unfollow;
+          const enter = animate(incoming, direction * d.delta, 0, ENTER_MS);
+          d.shadow?.play(direction * d.delta, 0, ENTER_MS);
           await enter.finished;
           enter.clear();
         } catch (error) {
           place(d.elements, 0);
           console.warn("Could not turn the page", error);
         } finally {
-          unfollow();
           d.shadow?.remove();
           busy = false;
           const next = queued;
