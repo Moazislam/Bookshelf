@@ -12,8 +12,7 @@ struct Android<R: Runtime>(PluginHandle<R>);
 pub fn init<R: Runtime>() -> TauriPlugin<R> {
     Builder::new("bookshelf-android")
         .setup(|app, api| {
-            let handle =
-                api.register_android_plugin("app.bookshelf.desktop", "DisplayNamePlugin")?;
+            let handle = api.register_android_plugin("app.bookshelf.desktop", "DisplayNamePlugin")?;
             app.manage(Android(handle.clone()));
             start_bridge(app.clone(), handle);
             Ok(())
@@ -111,18 +110,9 @@ struct PendingIntents {
 #[serde(tag = "type", rename_all = "camelCase")]
 enum AndroidEvent {
     Intents,
-    VolumeKey {
-        direction: Direction,
-    },
-    UpdateProgress {
-        downloaded: u64,
-        total: Option<u64>,
-    },
-    TtsProgress {
-        id: String,
-        status: SpeechStatus,
-        message: Option<String>,
-    },
+    VolumeKey { direction: Direction },
+    UpdateProgress { downloaded: u64, total: Option<u64> },
+    TtsProgress { id: String, status: SpeechStatus, message: Option<String> },
 }
 
 #[derive(Deserialize, Serialize)]
@@ -142,69 +132,45 @@ enum Direction {
 
 fn start_bridge<R: Runtime>(app: AppHandle<R>, handle: PluginHandle<R>) {
     let (send, requests) = std::sync::mpsc::channel();
-    app.listen(
-        "bookshelf-android://request",
-        move |event| match serde_json::from_str::<Request>(event.payload()) {
-            Ok(request) => {
-                if send.send(request).is_err() {
-                    log::warn!("BookShelf Android bridge has stopped");
-                }
+    app.listen("bookshelf-android://request", move |event| match serde_json::from_str::<Request>(event.payload()) {
+        Ok(request) => {
+            if send.send(request).is_err() {
+                log::warn!("BookShelf Android bridge has stopped");
             }
-            Err(error) => log::warn!("Invalid BookShelf Android request: {error}"),
-        },
-    );
+        }
+        Err(error) => log::warn!("Invalid BookShelf Android request: {error}"),
+    });
 
     let event_app = app.clone();
-    let events: Channel =
-        Channel::new(
-            move |body: InvokeResponseBody| match body.deserialize::<AndroidEvent>()? {
-                AndroidEvent::Intents => event_app.emit("bookshelf-android://intents", ()),
-                AndroidEvent::VolumeKey { direction } => event_app.emit(
-                    "bookshelf-android://volume-key",
-                    json!({ "direction": direction }),
-                ),
-                AndroidEvent::UpdateProgress { downloaded, total } => event_app.emit(
-                    "bookshelf-android://update-progress",
-                    json!({ "downloaded": downloaded, "total": total }),
-                ),
-                AndroidEvent::TtsProgress {
-                    id,
-                    status,
-                    message,
-                } => {
-                    let mut progress = json!({ "id": id, "type": status });
-                    if let Some(message) = message {
-                        progress["message"] = json!(message);
-                    }
-                    event_app.emit("bookshelf-android://tts-progress", progress)
-                }
-            },
-        );
+    let events: Channel = Channel::new(move |body: InvokeResponseBody| match body.deserialize::<AndroidEvent>()? {
+        AndroidEvent::Intents => event_app.emit("bookshelf-android://intents", ()),
+        AndroidEvent::VolumeKey { direction } => event_app.emit("bookshelf-android://volume-key", json!({ "direction": direction })),
+        AndroidEvent::UpdateProgress { downloaded, total } => {
+            event_app.emit("bookshelf-android://update-progress", json!({ "downloaded": downloaded, "total": total }))
+        }
+        AndroidEvent::TtsProgress { id, status, message } => {
+            let mut progress = json!({ "id": id, "type": status });
+            if let Some(message) = message {
+                progress["message"] = json!(message);
+            }
+            event_app.emit("bookshelf-android://tts-progress", progress)
+        }
+    });
 
     // Native commands resolve on the Android UI thread. Handle requests in order
     // on a worker so a fast reader exit cannot overtake an earlier enable command.
     std::thread::spawn(move || {
-        if let Err(error) =
-            handle.run_mobile_plugin::<Value>("connectEvents", json!({ "events": events }))
-        {
+        if let Err(error) = handle.run_mobile_plugin::<Value>("connectEvents", json!({ "events": events })) {
             log::warn!("Could not connect BookShelf Android events: {error}");
         }
         // Speech engine initialization can wait on another Android app. Keep
         // speech requests ordered on their own worker so reader actions stay responsive.
-        let (send_speech, speech_requests) =
-            std::sync::mpsc::channel::<(u64, &'static str, Value)>();
+        let (send_speech, speech_requests) = std::sync::mpsc::channel::<(u64, &'static str, Value)>();
         let speech_app = app.clone();
         let speech_handle = handle.clone();
         std::thread::spawn(move || {
             for (id, command, args) in speech_requests {
-                reply_to_call(
-                    &speech_app,
-                    &speech_handle,
-                    "bookshelf-android://tts-reply",
-                    id,
-                    command,
-                    args,
-                );
+                reply_to_call(&speech_app, &speech_handle, "bookshelf-android://tts-reply", id, command, args);
             }
         });
         for request in requests {
@@ -225,11 +191,7 @@ fn start_bridge<R: Runtime>(app: AppHandle<R>, handle: PluginHandle<R>) {
     });
 }
 
-fn handle_request<R: Runtime>(
-    app: &AppHandle<R>,
-    handle: &PluginHandle<R>,
-    request: Request,
-) -> Result<(), PluginInvokeError> {
+fn handle_request<R: Runtime>(app: &AppHandle<R>, handle: &PluginHandle<R>, request: Request) -> Result<(), PluginInvokeError> {
     let (command, args) = match request {
         Request::TakePendingIntents { id } => {
             let reply = match handle.run_mobile_plugin::<PendingIntents>("takePendingIntents", ()) {
@@ -281,33 +243,13 @@ fn update_call(request: &Request) -> Option<(u64, &'static str, Value)> {
     })
 }
 
-fn spawn_update_call<R: Runtime>(
-    app: AppHandle<R>,
-    handle: PluginHandle<R>,
-    id: u64,
-    command: &'static str,
-    args: Value,
-) {
+fn spawn_update_call<R: Runtime>(app: AppHandle<R>, handle: PluginHandle<R>, id: u64, command: &'static str, args: Value) {
     std::thread::spawn(move || {
-        reply_to_call(
-            &app,
-            &handle,
-            "bookshelf-android://reply",
-            id,
-            command,
-            args,
-        );
+        reply_to_call(&app, &handle, "bookshelf-android://reply", id, command, args);
     });
 }
 
-fn reply_to_call<R: Runtime>(
-    app: &AppHandle<R>,
-    handle: &PluginHandle<R>,
-    event: &str,
-    id: u64,
-    command: &str,
-    args: Value,
-) {
+fn reply_to_call<R: Runtime>(app: &AppHandle<R>, handle: &PluginHandle<R>, event: &str, id: u64, command: &str, args: Value) {
     let reply = match handle.run_mobile_plugin::<Value>(command, args) {
         Ok(value) => json!({ "id": id, "value": value }),
         Err(error) => json!({ "id": id, "error": error.to_string() }),
@@ -330,9 +272,18 @@ struct Reply {
 /// The real file name behind a `content://` URI, if the provider knows it.
 pub fn display_name<R: Runtime>(app: &AppHandle<R>, uri: &str) -> Option<String> {
     let android = app.try_state::<Android<R>>()?;
-    let reply: Reply = android
-        .0
-        .run_mobile_plugin("getDisplayName", Args { uri })
-        .ok()?;
+    let reply: Reply = android.0.run_mobile_plugin("getDisplayName", Args { uri }).ok()?;
     reply.name.filter(|n| !n.trim().is_empty())
+}
+
+/// Keep Android's provider descriptor attached until the last byte is written.
+pub fn save_export<R: Runtime>(app: &AppHandle<R>, uri: &str, local: &std::path::Path) -> crate::error::AppResult<()> {
+    use crate::error::AppError;
+    let name = local.file_name().and_then(|s| s.to_str()).ok_or_else(|| AppError::Invalid("Missing export name".into()))?;
+    let android = app.state::<Android<R>>();
+    android
+        .0
+        .run_mobile_plugin::<Value>("saveExport", json!({ "uri": uri, "name": name }))
+        .map_err(|e| AppError::Other(format!("Could not save the selected file: {e}")))?;
+    Ok(())
 }

@@ -25,7 +25,11 @@ export function ReadingPage() {
   return (
     <>
       <PageHeader title="Currently Reading" subtitle="Pick up exactly where you left off." />
-      <LibraryView preset={{ status: "reading" }} emptyTitle="Nothing in progress" emptyDescription="Open any document and it will appear here while you read it." />
+      <LibraryView
+        preset={{ status: "reading" }}
+        emptyTitle="Nothing in progress"
+        emptyDescription="Open any document and it will appear here while you read it."
+      />
     </>
   );
 }
@@ -35,7 +39,11 @@ export function FavoritesPage() {
   return (
     <>
       <PageHeader title="Favorites" subtitle="The documents you keep coming back to." />
-      <LibraryView preset={{ favorites: true }} emptyTitle="No favorites yet" emptyDescription="Star a document from its menu to keep it close at hand." />
+      <LibraryView
+        preset={{ favorites: true }}
+        emptyTitle="No favorites yet"
+        emptyDescription="Star a document from its menu to keep it close at hand."
+      />
     </>
   );
 }

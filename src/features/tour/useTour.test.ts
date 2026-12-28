@@ -1,6 +1,12 @@
-import { describe, expect, it } from "vitest";
-import { advance, readerTourDue, settingsAfter, startupDecision, type TourRun } from "./useTour";
+import { describe, expect, it, vi } from "vitest";
+import { useSettings } from "@/stores/settings";
+import { advance, readerTourDue, settingsAfter, startupDecision, useTour, type TourRun } from "./useTour";
 import type { TourStep } from "./steps";
+
+vi.mock("@/services/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/services/api")>()),
+  api: { setSetting: vi.fn(() => Promise.resolve()) },
+}));
 
 const steps = ["a", "b", "c"].map((id) => ({ id, title: id, body: id })) as TourStep[];
 const run = (index: number, kind: TourRun["kind"] = "library"): TourRun => ({ kind, steps, index });
@@ -51,5 +57,27 @@ describe("readerTourDue", () => {
     expect(readerTourDue("done", true)).toBe(false);
     expect(readerTourDue("skipped", false)).toBe(false);
     expect(readerTourDue("new", false)).toBe(false);
+  });
+});
+
+describe("welcome card", () => {
+  const state = () => useSettings.getState().values;
+  const fresh = () => {
+    useSettings.setState(({ values }) => ({ values: { ...values, "app.tourState": "new", "app.readerTourSeen": false } }));
+    useTour.setState({ welcome: true, run: null });
+  };
+
+  it("opening the sample closes the card and arms the reader tour", () => {
+    fresh();
+    useTour.getState().sampleOpened();
+    expect(useTour.getState().welcome).toBe(false);
+    expect(readerTourDue(state()["app.tourState"], state()["app.readerTourSeen"])).toBe(true);
+    expect(startupDecision(state()["app.tourState"], 0)).toBe("none");
+  });
+
+  it("skipping the card leaves the reader tour off", () => {
+    fresh();
+    useTour.getState().dismissWelcome();
+    expect(readerTourDue(state()["app.tourState"], state()["app.readerTourSeen"])).toBe(false);
   });
 });

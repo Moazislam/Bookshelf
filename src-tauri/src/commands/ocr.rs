@@ -11,7 +11,7 @@ use tauri::{AppHandle, State, ipc::Request};
 #[serde(rename_all = "camelCase")]
 pub struct OcrStatus {
     supported: bool,
-    /// Why `supported` is false, for the log. The app falls back to Tesseract either way.
+    /// Why `supported` is false, for the log. The app hides its OCR entry points when this is false.
     #[serde(skip_serializing_if = "Option::is_none")]
     reason: Option<String>,
     installed_packs: Vec<&'static str>,
@@ -24,6 +24,8 @@ struct PackStatus {
     id: &'static str,
     size_bytes: u64,
     installed: bool,
+    /// Shipped inside the app: always installed and cannot be deleted.
+    bundled: bool,
 }
 
 #[derive(Serialize)]
@@ -32,18 +34,19 @@ pub struct OcrPage {
     pub lines: Vec<OcrLine>,
 }
 
-#[cfg(all(
-    feature = "native-ocr",
-    any(desktop, target_os = "android"),
-    not(all(target_os = "macos", target_arch = "x86_64"))
-))]
+#[cfg(all(feature = "native-ocr", any(desktop, target_os = "android"), not(all(target_os = "macos", target_arch = "x86_64"))))]
 use native::{delete, download, recognise_cbz, recognise_image, status};
-#[cfg(not(all(
-    feature = "native-ocr",
-    any(desktop, target_os = "android"),
-    not(all(target_os = "macos", target_arch = "x86_64"))
-)))]
+#[cfg(not(all(feature = "native-ocr", any(desktop, target_os = "android"), not(all(target_os = "macos", target_arch = "x86_64")))))]
 use unsupported::{delete, download, recognise_cbz, recognise_image, status};
+
+/// Writes the model pack built into release builds to the models folder in the background, so the
+/// first OCR job (including automatic OCR after an import) can start without a download.
+pub fn preload_bundled_models(app: &AppHandle) {
+    #[cfg(all(feature = "native-ocr", any(desktop, target_os = "android"), not(all(target_os = "macos", target_arch = "x86_64"))))]
+    native::preload(app.clone());
+    #[cfg(not(all(feature = "native-ocr", any(desktop, target_os = "android"), not(all(target_os = "macos", target_arch = "x86_64")))))]
+    let _ = app;
+}
 
 #[tauri::command]
 pub async fn ocr_status(app: AppHandle) -> AppResult<OcrStatus> {
@@ -66,12 +69,7 @@ pub async fn ocr_recognise_image(app: AppHandle, request: Request<'_>) -> AppRes
 }
 
 #[tauri::command]
-pub async fn ocr_recognise_cbz(
-    app: AppHandle,
-    id: String,
-    page: u32,
-    langs: Vec<String>,
-) -> AppResult<OcrPage> {
+pub async fn ocr_recognise_cbz(app: AppHandle, id: String, page: u32, langs: Vec<String>) -> AppResult<OcrPage> {
     recognise_cbz(app, id, page, langs).await
 }
 
@@ -89,27 +87,20 @@ pub async fn ocr_cbz_page_count(state: State<'_, AppState>, id: String, content_
         }
         let archive = cbz::open(Path::new(&doc.path))?;
         Ok(cbz::page_names(&archive).len())
-    }).await
+    })
+    .await
 }
 
-async fn blocking<T: Send + 'static>(
-    work: impl FnOnce() -> AppResult<T> + Send + 'static,
-) -> AppResult<T> {
-    tauri::async_runtime::spawn_blocking(work)
-        .await
-        .map_err(|err| AppError::Other(format!("OCR worker stopped: {err}")))?
+async fn blocking<T: Send + 'static>(work: impl FnOnce() -> AppResult<T> + Send + 'static) -> AppResult<T> {
+    tauri::async_runtime::spawn_blocking(work).await.map_err(|err| AppError::Other(format!("OCR worker stopped: {err}")))?
 }
 
-#[cfg(all(
-    feature = "native-ocr",
-    any(desktop, target_os = "android"),
-    not(all(target_os = "macos", target_arch = "x86_64"))
-))]
+#[cfg(all(feature = "native-ocr", any(desktop, target_os = "android"), not(all(target_os = "macos", target_arch = "x86_64"))))]
 mod native {
     use super::*;
-    use crate::downloads::{delete_files, download_files, installed};
+    use crate::downloads::{delete_files, download_files, install_embedded, installed};
     use crate::ocr::engine::{recognition_packs, unsupported_reason};
-    use crate::ocr::models::{ModelPack, PACKS};
+    use crate::ocr::models::{BUNDLED_FILES, BUNDLED_PACKS, ModelPack, PACKS};
     use crate::state::OcrState;
     use std::io::Cursor;
     use std::path::PathBuf;
@@ -122,8 +113,9 @@ mod native {
     pub(super) fn image_body(body: &InvokeBody) -> AppResult<Vec<u8>> {
         match body {
             InvokeBody::Raw(bytes) => Ok(bytes.clone()),
-            InvokeBody::Json(value) => serde_json::from_value(value.clone())
-                .map_err(|_| AppError::Invalid("An OCR image must be a byte array".into())),
+            InvokeBody::Json(value) => {
+                serde_json::from_value(value.clone()).map_err(|_| AppError::Invalid("An OCR image must be a byte array".into()))
+            }
         }
     }
 
@@ -139,23 +131,35 @@ mod native {
     }
 
     fn model_pack(id: &str) -> AppResult<&'static ModelPack> {
-        PACKS
-            .iter()
-            .find(|pack| pack.id == id)
-            .ok_or_else(|| AppError::Invalid(format!("Unknown OCR pack {id}")))
+        PACKS.iter().find(|pack| pack.id == id).ok_or_else(|| AppError::Invalid(format!("Unknown OCR pack {id}")))
+    }
+
+    /// Copies the built-in pack into the models folder if it is missing (first launch, or after the
+    /// folder was cleared). Holds the same lock as downloads and deletes.
+    fn install_bundled(app: &AppHandle) {
+        if BUNDLED_FILES.is_empty() {
+            return;
+        }
+        let result = app.state::<OcrState>().lock_models().and_then(|_guard| install_embedded(&models_dir(app), BUNDLED_FILES));
+        if let Err(err) = result {
+            log::warn!("Could not install the built-in OCR models: {err}");
+        }
+    }
+
+    pub(super) fn preload(app: AppHandle) {
+        if BUNDLED_FILES.is_empty() {
+            return;
+        }
+        std::thread::spawn(move || install_bundled(&app));
     }
 
     pub(super) async fn status(app: AppHandle) -> AppResult<OcrStatus> {
         blocking(move || {
             // On Android this opens libonnxruntime.so, so it runs off the async runtime too.
             if let Some(reason) = unsupported_reason() {
-                return Ok(OcrStatus {
-                    supported: false,
-                    reason: Some(reason),
-                    installed_packs: Vec::new(),
-                    packs: Vec::new(),
-                });
+                return Ok(OcrStatus { supported: false, reason: Some(reason), installed_packs: Vec::new(), packs: Vec::new() });
             }
+            install_bundled(&app);
             let dir = models_dir(&app);
             let packs: Vec<_> = PACKS
                 .iter()
@@ -163,19 +167,11 @@ mod native {
                     id: pack.id,
                     size_bytes: pack.files.iter().map(|file| file.size).sum(),
                     installed: installed(&dir, pack.files),
+                    bundled: BUNDLED_PACKS.contains(&pack.id),
                 })
                 .collect();
-            let installed_packs = packs
-                .iter()
-                .filter(|pack| pack.installed)
-                .map(|pack| pack.id)
-                .collect();
-            Ok(OcrStatus {
-                supported: true,
-                reason: None,
-                installed_packs,
-                packs,
-            })
+            let installed_packs = packs.iter().filter(|pack| pack.installed).map(|pack| pack.id).collect();
+            Ok(OcrStatus { supported: true, reason: None, installed_packs, packs })
         })
         .await
     }
@@ -186,14 +182,7 @@ mod native {
             let state = app.state::<OcrState>();
             let _guard = state.lock_models()?;
             download_files(&models_dir(&app), pack.files, |received, total| {
-                let _ = app.emit(
-                    "ocr-model-progress",
-                    ModelProgress {
-                        pack: pack.id,
-                        received,
-                        total,
-                    },
-                );
+                let _ = app.emit("ocr-model-progress", ModelProgress { pack: pack.id, received, total });
             })
         })
         .await
@@ -201,14 +190,14 @@ mod native {
 
     pub(super) async fn delete(app: AppHandle, id: String) -> AppResult<()> {
         let pack = model_pack(&id)?;
+        if BUNDLED_PACKS.contains(&pack.id) {
+            return Err(AppError::Invalid("The built-in text recognition model cannot be deleted".into()));
+        }
         blocking(move || {
             let state = app.state::<OcrState>();
             let _guard = state.lock_models()?;
             let mut engine = state.lock_engine()?;
-            if engine
-                .as_ref()
-                .is_some_and(|cached| pack.id == "core" || cached.packs.contains(&pack.id))
-            {
+            if engine.as_ref().is_some_and(|cached| pack.id == "core" || cached.packs.contains(&pack.id)) {
                 *engine = None;
             }
             delete_files(&models_dir(&app), pack.files)
@@ -216,10 +205,7 @@ mod native {
         .await
     }
 
-    pub(super) async fn recognise_image(
-        app: AppHandle,
-        request: Request<'_>,
-    ) -> AppResult<OcrPage> {
+    pub(super) async fn recognise_image(app: AppHandle, request: Request<'_>) -> AppResult<OcrPage> {
         let bytes = image_body(request.body())?;
         if bytes.is_empty() || bytes.len() > MAX_IMAGE_BYTES {
             return Err(AppError::Invalid("Invalid OCR image size".into()));
@@ -234,19 +220,12 @@ mod native {
         blocking(move || recognise(&app, &packs, bytes)).await
     }
 
-    pub(super) async fn recognise_cbz(
-        app: AppHandle,
-        id: String,
-        page: u32,
-        langs: Vec<String>,
-    ) -> AppResult<OcrPage> {
+    pub(super) async fn recognise_cbz(app: AppHandle, id: String, page: u32, langs: Vec<String>) -> AppResult<OcrPage> {
         let packs = recognition_packs(&langs)?;
         blocking(move || {
             let doc = get_doc(&app.state::<AppState>().db.conn(), &id)?;
             if doc.format != "cbz" {
-                return Err(AppError::Invalid(
-                    "This document is not a comic archive".into(),
-                ));
+                return Err(AppError::Invalid("This document is not a comic archive".into()));
             }
             let (_, bytes) = cbz::read_page(Path::new(&doc.path), page as usize)?;
             recognise(&app, &packs, bytes)
@@ -262,16 +241,11 @@ mod native {
         limits.max_alloc = Some(MAX_IMAGE_BYTES as u64);
         reader.limits(limits);
         let image = reader.decode()?;
-        app.state::<OcrState>()
-            .recognise(&models_dir(app), packs, image)
+        app.state::<OcrState>().recognise(&models_dir(app), packs, image)
     }
 }
 
-#[cfg(not(all(
-    feature = "native-ocr",
-    any(desktop, target_os = "android"),
-    not(all(target_os = "macos", target_arch = "x86_64"))
-)))]
+#[cfg(not(all(feature = "native-ocr", any(desktop, target_os = "android"), not(all(target_os = "macos", target_arch = "x86_64")))))]
 mod unsupported {
     use super::*;
 
@@ -300,22 +274,12 @@ mod unsupported {
         Err(unavailable())
     }
 
-    pub(super) async fn recognise_cbz(
-        _: AppHandle,
-        _: String,
-        _: u32,
-        _: Vec<String>,
-    ) -> AppResult<OcrPage> {
+    pub(super) async fn recognise_cbz(_: AppHandle, _: String, _: u32, _: Vec<String>) -> AppResult<OcrPage> {
         Err(unavailable())
     }
 }
 
-#[cfg(all(
-    test,
-    feature = "native-ocr",
-    any(desktop, target_os = "android"),
-    not(all(target_os = "macos", target_arch = "x86_64"))
-))]
+#[cfg(all(test, feature = "native-ocr", any(desktop, target_os = "android"), not(all(target_os = "macos", target_arch = "x86_64"))))]
 mod tests {
     use super::native::image_body;
     use tauri::ipc::InvokeBody;

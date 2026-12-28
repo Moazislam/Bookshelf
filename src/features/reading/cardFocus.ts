@@ -13,9 +13,7 @@ export function currentReaderFocus(): HTMLElement | null {
 export function restoreReaderFocus(previous: HTMLElement | null, triggerSelector?: string) {
   // An outside click or another dialog may already have taken focus.
   if (currentReaderFocus()) return;
-  const trigger = triggerSelector && previous?.matches(triggerSelector)
-    ? document.querySelector<HTMLElement>(triggerSelector)
-    : null;
-  const target = previous?.isConnected ? previous : trigger ?? document.querySelector<HTMLElement>("[data-reader-surface]");
+  const trigger = triggerSelector && previous?.matches(triggerSelector) ? document.querySelector<HTMLElement>(triggerSelector) : null;
+  const target = previous?.isConnected ? previous : (trigger ?? document.querySelector<HTMLElement>("[data-reader-surface]"));
   target?.focus({ preventScroll: true });
 }

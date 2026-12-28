@@ -12,7 +12,9 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .pdf-zoom-hud { transition: opacity 150ms; }
+  .pdf-zoom-hud {
+    transition: opacity 150ms;
+  }
 }
 
 /* Minimal subset of pdf.js viewer CSS needed for the text layer.
@@ -25,11 +27,24 @@
   --scale-round-x: 1px;
   --scale-round-y: 1px;
 }
-.pdf-page.pdf-dim { background: var(--pdf-invert-page-bg); }
-.pdf-page.pdf-dim canvas { filter: invert(var(--pdf-invert, 0.9)) hue-rotate(180deg) brightness(var(--pdf-invert-brightness, 1)); }
+.pdf-page.pdf-dim {
+  background: var(--pdf-invert-page-bg);
+}
+.pdf-page.pdf-dim canvas {
+  filter: invert(var(--pdf-invert, 0.9)) hue-rotate(180deg) brightness(var(--pdf-invert-brightness, 1));
+}
 .pdf-base-canvas,
-.pdf-detail-canvas { position: absolute; display: block; pointer-events: none; border-radius: 2px; }
-.pdf-base-canvas { inset: 0; width: 100%; height: 100%; }
+.pdf-detail-canvas {
+  position: absolute;
+  display: block;
+  pointer-events: none;
+  border-radius: 2px;
+}
+.pdf-base-canvas {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
 
 .textLayer {
   color-scheme: only light;
@@ -50,9 +65,15 @@
   --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
   --min-font-size-inv: calc(1 / var(--min-font-size));
 }
-:is(.textLayer, .annotationLayer, .annotationLayer section)[data-main-rotation="90"] { transform: rotate(90deg) translateY(-100%); }
-:is(.textLayer, .annotationLayer, .annotationLayer section)[data-main-rotation="180"] { transform: rotate(180deg) translate(-100%, -100%); }
-:is(.textLayer, .annotationLayer, .annotationLayer section)[data-main-rotation="270"] { transform: rotate(270deg) translateX(-100%); }
+:is(.textLayer, .annotationLayer, .annotationLayer section)[data-main-rotation="90"] {
+  transform: rotate(90deg) translateY(-100%);
+}
+:is(.textLayer, .annotationLayer, .annotationLayer section)[data-main-rotation="180"] {
+  transform: rotate(180deg) translate(-100%, -100%);
+}
+:is(.textLayer, .annotationLayer, .annotationLayer section)[data-main-rotation="270"] {
+  transform: rotate(270deg) translateX(-100%);
+}
 .textLayer :is(span, br) {
   color: transparent;
   position: absolute;
@@ -76,12 +97,27 @@
    outside the selection, so no toolbar appears. A few pixels of margin keeps it on the text.
    Touch screens only: with a mouse the margin could move a double-click onto the next word. */
 @media (pointer: coarse) {
-  .textLayer span:not(.markedContent)::before { content: ""; position: absolute; inset: 0 -3px; z-index: -1; }
+  .textLayer span:not(.markedContent)::before {
+    content: "";
+    position: absolute;
+    inset: 0 -3px;
+    z-index: -1;
+  }
 }
-.textLayer .markedContent { display: contents; }
-.textLayer span[role="img"] { user-select: none; cursor: default; }
-.textLayer ::selection { background: color-mix(in srgb, var(--accent) 35%, transparent); color: transparent; }
-.textLayer br::selection { background: transparent; }
+.textLayer .markedContent {
+  display: contents;
+}
+.textLayer span[role="img"] {
+  user-select: none;
+  cursor: default;
+}
+.textLayer ::selection {
+  background: color-mix(in srgb, var(--accent) 35%, transparent);
+  color: transparent;
+}
+.textLayer br::selection {
+  background: transparent;
+}
 .textLayer .endOfContent {
   display: block;
   position: absolute;
@@ -90,14 +126,39 @@
   cursor: default;
   user-select: none;
 }
-.textLayer.selecting .endOfContent { top: 0; }
+.textLayer.selecting .endOfContent {
+  top: 0;
+}
 
-.pdf-hl-layer { position: absolute; inset: 0; z-index: 1; pointer-events: none; mix-blend-mode: multiply; }
-[data-pdf-dark-pages] .pdf-hl-layer { mix-blend-mode: normal; }
-.pdf-hl-layer > div { position: absolute; background: var(--hl); border-radius: 2px; pointer-events: auto; cursor: pointer; }
-.pdf-hl-layer > div.active { outline: 2px solid var(--accent); outline-offset: 1px; }
-.textLayer ::highlight(bookshelf-pdf-find) { background-color: #ffe16b80; color: transparent; }
-.textLayer ::highlight(bookshelf-pdf-find-current) { background-color: #ff9f1ccc; color: transparent; }
+.pdf-hl-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  mix-blend-mode: multiply;
+}
+[data-pdf-dark-pages] .pdf-hl-layer {
+  mix-blend-mode: normal;
+}
+.pdf-hl-layer > div {
+  position: absolute;
+  background: var(--hl);
+  border-radius: 2px;
+  pointer-events: auto;
+  cursor: pointer;
+}
+.pdf-hl-layer > div.active {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.textLayer ::highlight(bookshelf-pdf-find) {
+  background-color: #ffe16b80;
+  color: transparent;
+}
+.textLayer ::highlight(bookshelf-pdf-find-current) {
+  background-color: #ff9f1ccc;
+  color: transparent;
+}
 
 /* Minimal read-only annotation styles adapted from pdfjs-dist/web/pdf_viewer.css (Apache-2.0). */
 .annotationLayer {
@@ -130,8 +191,12 @@
 .pdf-scroll.pdf-text-selecting .annotationLayer :is(.linkAnnotation > a[href], .popupTriggerArea, .popup) {
   pointer-events: none;
 }
-.annotationLayer .linkAnnotation > a:hover { background-color: rgb(255 255 0 / 0.2); }
-.annotationLayer :is(.linkAnnotation > a, .popupTriggerArea):focus-visible { outline: 2px solid var(--accent); }
+.annotationLayer .linkAnnotation > a:hover {
+  background-color: rgb(255 255 0 / 0.2);
+}
+.annotationLayer :is(.linkAnnotation > a, .popupTriggerArea):focus-visible {
+  outline: 2px solid var(--accent);
+}
 .annotationLayer .annotationTextContent,
 .annotationLayer .overlaidText {
   position: absolute;
@@ -172,15 +237,37 @@
   overflow-wrap: anywhere;
   user-select: text;
 }
-.annotationLayer .popupAnnotation.focused .popup { outline-width: 2px; }
+.annotationLayer .popupAnnotation.focused .popup {
+  outline-width: 2px;
+}
 /* A popup that turns with a quarter-rotated page swaps its screen axes. */
-.annotationLayer:is([data-main-rotation="90"], [data-main-rotation="270"]) .popupAnnotation:not(.norotate) { max-width: var(--popup-h); }
-.annotationLayer:is([data-main-rotation="90"], [data-main-rotation="270"]) .popupAnnotation:not(.norotate) .popup { max-height: var(--popup-w); }
-.annotationLayer .popup .title { font-weight: 700; }
-.annotationLayer .popupContent { white-space: pre-wrap; }
-.annotationLayer[data-main-rotation="90"] .norotate { transform: rotate(270deg); }
-.annotationLayer[data-main-rotation="180"] .norotate { transform: rotate(180deg); }
-.annotationLayer[data-main-rotation="270"] .norotate { transform: rotate(90deg); }
-.annotationLayer[data-main-rotation="90"] .popupAnnotation.norotate { transform: rotate(270deg) translateX(-100%); }
-.annotationLayer[data-main-rotation="180"] .popupAnnotation.norotate { transform: rotate(180deg) translate(-100%, -100%); }
-.annotationLayer[data-main-rotation="270"] .popupAnnotation.norotate { transform: rotate(90deg) translateY(-100%); }
+.annotationLayer:is([data-main-rotation="90"], [data-main-rotation="270"]) .popupAnnotation:not(.norotate) {
+  max-width: var(--popup-h);
+}
+.annotationLayer:is([data-main-rotation="90"], [data-main-rotation="270"]) .popupAnnotation:not(.norotate) .popup {
+  max-height: var(--popup-w);
+}
+.annotationLayer .popup .title {
+  font-weight: 700;
+}
+.annotationLayer .popupContent {
+  white-space: pre-wrap;
+}
+.annotationLayer[data-main-rotation="90"] .norotate {
+  transform: rotate(270deg);
+}
+.annotationLayer[data-main-rotation="180"] .norotate {
+  transform: rotate(180deg);
+}
+.annotationLayer[data-main-rotation="270"] .norotate {
+  transform: rotate(90deg);
+}
+.annotationLayer[data-main-rotation="90"] .popupAnnotation.norotate {
+  transform: rotate(270deg) translateX(-100%);
+}
+.annotationLayer[data-main-rotation="180"] .popupAnnotation.norotate {
+  transform: rotate(180deg) translate(-100%, -100%);
+}
+.annotationLayer[data-main-rotation="270"] .popupAnnotation.norotate {
+  transform: rotate(90deg) translateY(-100%);
+}

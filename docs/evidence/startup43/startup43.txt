@@ -1,0 +1,113 @@
+17 December 2026, BookShelf_API37 read-only guest, emulator-5620, 780 x 1688 at 320 dpi.
+System UI stalled before installation, with version 0.3.1 still installed. Wait selected.
+No active default network. Schema, integrity, counts and selected digest before install.
+Order of counts is documents, highlights, notes, bookmarks, reading positions.
+versionName=0.3.1
+Active default network: none
+4
+ok
+5|4|0|0|4
+afe771e5478097f72b0dd103d6ac278b03c363df64ee555516e5dc620c68e0ff
+94b7379fcc906eecc00364d0a2417b03a5e07b889babc04238178f377722bc96
+b'Performing Streamed Install\r\nSuccess\r\n'
+Starting: Intent { cmp=app.bookshelf.desktop/.MainActivity }
+Status: ok
+LaunchState: COLD
+Activity: app.bookshelf.desktop/.MainActivity
+TotalTime: 8078
+WaitTime: 8090
+Complete
+1797475209012 BookShelf 0.7.0 library first paint 9901 ms
+1
+  mCurrentFocus=Window{6a3ee51 u0 app.bookshelf.desktop/app.bookshelf.desktop.MainActivity}
+4085
+some avg10=45.96 avg60=32.60 avg300=25.31 total=121359029
+full avg10=29.35 avg60=18.43 avg300=9.16 total=38882513
+Thu Dec 17 04:40:09 EET 2026
+5
+ok
+5|4|0|0|4
+afe771e5478097f72b0dd103d6ac278b03c363df64ee555516e5dc620c68e0ff
+
+1
+  mCurrentFocus=Window{6a3ee51 u0 app.bookshelf.desktop/app.bookshelf.desktop.MainActivity}
+4085
+some avg10=4.20 avg60=20.51 avg300=23.22 total=126656591
+full avg10=3.91 avg60=13.57 avg300=9.32 total=43783973
+Thu Dec 17 04:40:55 EET 2026
+5
+ok
+5|4|0|0|4
+afe771e5478097f72b0dd103d6ac278b03c363df64ee555516e5dc620c68e0ff
+Launch 1 PID 4352 version 0.7.0 first paint 9043 ms
+Launch 2 PID 4535 version 0.7.0 first paint 7960 ms
+Launch 3 PID 4715 version 0.7.0 first paint 5542 ms
+Launch 4 PID 4868 version 0.7.0 first paint 4696 ms
+Launch 5 PID 5014 version 0.7.0 first paint 4897 ms
+Series 9043,7960,5542,4696,4897 median 5542 ms
+1
+  mCurrentFocus=Window{a526678 u0 app.bookshelf.desktop/app.bookshelf.desktop.MainActivity}
+5014
+some avg10=0.30 avg60=8.66 avg300=19.39 total=127098610
+full avg10=0.03 avg60=5.60 avg300=7.76 total=43909238
+Thu Dec 17 04:41:50 EET 2026
+5
+ok
+5|4|0|0|4
+afe771e5478097f72b0dd103d6ac278b03c363df64ee555516e5dc620c68e0ff
+
+node scripts/check-startup.mjs 5141,7649,4683,7426,7859 9043,7960,5542,4696,4897
+First paint median 7426 ms to 5542 ms (-25.4%)
+exit 0
+--replace-launcher SHA-256 94b7379fcc906eecc00364d0a2417b03a5e07b889babc04238178f377722bc96 prior PID 5014
+Launch 1 PID 5276 version 0.7.0 first paint 6976 ms
+Same process and foreground window 15 seconds after paint
+04:42:22.079 emitter PID 5014 wm_on_top_resumed_lost_called
+04:42:22.088 emitter PID 5014 wm_on_paused_called
+04:42:22.109 emitter PID 675 am_kill
+04:42:22.112 emitter PID 675 wm_finish_activity
+04:42:24.734 emitter PID 675 wm_finish_activity CLEAR_TASK
+04:42:25.182 emitter PID 5276 wm_on_create_called
+04:42:25.191 emitter PID 5276 wm_on_start_called
+04:42:25.220 emitter PID 5276 wm_on_resume_called
+04:42:25.298 emitter PID 5276 wm_on_top_resumed_gained_called
+process=app.bookshelf.desktop reason=16 (PACKAGE UPDATED) subreason=0 (UNKNOWN) status=0
+          process=app.bookshelf.desktop reason=10 (USER REQUESTED) subreason=21 (FORCE STOP) status=0
+          process=app.bookshelf.desktop reason=10 (USER REQUESTED) subreason=21 (FORCE STOP) status=0
+
+--replace SHA-256 94b7379fcc906eecc00364d0a2417b03a5e07b889babc04238178f377722bc96 prior PID 5276
+Launch 1 PID 5558 version 0.7.0 first paint 5065 ms
+Same process and foreground window 15 seconds after paint
+04:43:10.271 emitter PID 5276 wm_on_top_resumed_lost_called
+04:43:10.278 emitter PID 675 am_kill
+04:43:10.287 emitter PID 675 wm_finish_activity
+04:43:12.378 emitter PID 675 wm_finish_activity CLEAR_TASK
+04:43:13.309 emitter PID 5558 wm_on_create_called
+04:43:13.316 emitter PID 5558 wm_on_start_called
+04:43:13.339 emitter PID 5558 wm_on_resume_called
+04:43:13.877 emitter PID 5558 wm_on_top_resumed_gained_called
+process=app.bookshelf.desktop reason=16 (PACKAGE UPDATED) subreason=0 (UNKNOWN) status=0
+          process=app.bookshelf.desktop reason=16 (PACKAGE UPDATED) subreason=0 (UNKNOWN) status=0
+          process=app.bookshelf.desktop reason=10 (USER REQUESTED) subreason=21 (FORCE STOP) status=0
+
+Activity replaced, PID 5558 retained one responsive WebView and the same book IDs
+
+Installed assets matched local SHA-256
+6756b2e3b8c7bc88a65bd16ea8d4832cc32a52d794dcd09e815f5b71a6cbff01  index-BhPkPs25.js
+4877191f350b8bafad4ec6f253ef9abf5e5679c219e8046e96012e64756b40f7  Reader-UXg_VotE.js
+edd533f4338163eb240a3c96d6a2753ec7aa9f13a5867f8099a41bb126973b28  Harbor40.epub
+After reflow checks. Integrity, counts and checksum followed by checksum excluding the added synthetic EPUB.
+1
+  mCurrentFocus=Window{96ba9b9 u0 app.bookshelf.desktop/app.bookshelf.desktop.MainActivity}
+5558
+some avg10=0.00 avg60=0.01 avg300=4.82 total=157491835
+full avg10=0.00 avg60=0.00 avg300=2.29 total=61995874
+Thu Dec 17 04:51:05 EET 2026
+5
+ok
+6|4|0|0|5
+487d0e801afe7e99c37d9852bf5056f2b09c8b8c097ccced8bd9084586aa067f
+Original records only afe771e5478097f72b0dd103d6ac278b03c363df64ee555516e5dc620c68e0ff
+1
+Active default network: none
+BookShelf ANR or crash entries in Android events

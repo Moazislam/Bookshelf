@@ -13,14 +13,27 @@ import type { Note } from "@/types";
 
 export type SaveState = "saved" | "saving" | "dirty" | "error";
 
-function ToolbarButton({ label, active, onClick, children }: { label: string; active?: boolean; onClick: () => void; children: React.ReactNode }) {
+function ToolbarButton({
+  label,
+  active,
+  onClick,
+  children,
+}: {
+  label: string;
+  active?: boolean;
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
   return (
     <Tooltip content={label}>
       <button
         type="button"
         onMouseDown={(e) => e.preventDefault()}
         onClick={onClick}
-        className={cn("grid size-7 max-md:size-11 shrink-0 place-items-center rounded-md text-muted transition-colors hover:bg-bg-subtle hover:text-fg [&_svg]:size-4", active && "bg-bg-subtle text-fg")}
+        className={cn(
+          "grid size-7 max-md:size-11 shrink-0 place-items-center rounded-md text-muted transition-colors hover:bg-bg-subtle hover:text-fg [&_svg]:size-4",
+          active && "bg-bg-subtle text-fg",
+        )}
         aria-label={label}
         aria-pressed={active}
       >
@@ -43,13 +56,35 @@ function Toolbar({ editor }: { editor: Editor }) {
   }, [editor]);
   const c = () => editor.chain().focus();
   return (
-    <div role="group" aria-label="Format note" className="flex flex-wrap items-center gap-0.5 max-md:min-w-0 max-md:flex-nowrap max-md:overflow-x-auto">
-      <ToolbarButton label="Heading 1" active={editor.isActive("heading", { level: 1 })} onClick={() => c().toggleHeading({ level: 1 }).run()}><Heading1 /></ToolbarButton>
-      <ToolbarButton label="Heading 2" active={editor.isActive("heading", { level: 2 })} onClick={() => c().toggleHeading({ level: 2 }).run()}><Heading2 /></ToolbarButton>
+    <div
+      role="group"
+      aria-label="Format note"
+      className="flex flex-wrap items-center gap-0.5 max-md:min-w-0 max-md:flex-nowrap max-md:overflow-x-auto"
+    >
+      <ToolbarButton
+        label="Heading 1"
+        active={editor.isActive("heading", { level: 1 })}
+        onClick={() => c().toggleHeading({ level: 1 }).run()}
+      >
+        <Heading1 />
+      </ToolbarButton>
+      <ToolbarButton
+        label="Heading 2"
+        active={editor.isActive("heading", { level: 2 })}
+        onClick={() => c().toggleHeading({ level: 2 }).run()}
+      >
+        <Heading2 />
+      </ToolbarButton>
       <span className="mx-1 h-4 w-px bg-border" />
-      <ToolbarButton label="Bold (Ctrl+B)" active={editor.isActive("bold")} onClick={() => c().toggleBold().run()}><Bold /></ToolbarButton>
-      <ToolbarButton label="Italic (Ctrl+I)" active={editor.isActive("italic")} onClick={() => c().toggleItalic().run()}><Italic /></ToolbarButton>
-      <ToolbarButton label="Inline code" active={editor.isActive("code")} onClick={() => c().toggleCode().run()}><Code /></ToolbarButton>
+      <ToolbarButton label="Bold (Ctrl+B)" active={editor.isActive("bold")} onClick={() => c().toggleBold().run()}>
+        <Bold />
+      </ToolbarButton>
+      <ToolbarButton label="Italic (Ctrl+I)" active={editor.isActive("italic")} onClick={() => c().toggleItalic().run()}>
+        <Italic />
+      </ToolbarButton>
+      <ToolbarButton label="Inline code" active={editor.isActive("code")} onClick={() => c().toggleCode().run()}>
+        <Code />
+      </ToolbarButton>
       <ToolbarButton
         label="Link"
         active={editor.isActive("link")}
@@ -62,32 +97,70 @@ function Toolbar({ editor }: { editor: Editor }) {
       </ToolbarButton>
       <span className="mx-1 h-4 w-px bg-border" />
       <Dialog open={linkOpen} onOpenChange={setLinkOpen}>
-        <DialogContent title={editor.isActive("link") ? "Edit link" : "Add link"}
-          onCloseAutoFocus={(event) => { event.preventDefault(); editor.commands.focus(); }}>
-          <form onSubmit={(event) => {
+        <DialogContent
+          title={editor.isActive("link") ? "Edit link" : "Add link"}
+          onCloseAutoFocus={(event) => {
             event.preventDefault();
-            if (editor.chain().extendMarkRange("link").setLink({ href: href.trim() }).run()) setLinkOpen(false);
-          }}>
-            <label className="block text-sm">Link URL
-              <Input autoFocus type="url" required placeholder="https://example.com" className="mt-2" dir="ltr"
-                value={href} onChange={(event) => setHref(event.target.value)} />
+            editor.commands.focus();
+          }}
+        >
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (editor.chain().extendMarkRange("link").setLink({ href: href.trim() }).run()) setLinkOpen(false);
+            }}
+          >
+            <label className="block text-sm">
+              Link URL
+              <Input
+                autoFocus
+                type="url"
+                required
+                placeholder="https://example.com"
+                className="mt-2"
+                dir="ltr"
+                value={href}
+                onChange={(event) => setHref(event.target.value)}
+              />
             </label>
             <DialogFooter className="mt-4 flex-wrap">
-              {editor.isActive("link") && <Button type="button" variant="danger" onClick={() => {
-                editor.chain().extendMarkRange("link").unsetLink().run();
-                setLinkOpen(false);
-              }}>Remove link</Button>}
-              <Button type="button" onClick={() => setLinkOpen(false)}>Cancel</Button>
-              <Button type="submit" variant="primary" disabled={!href.trim()}>Save link</Button>
+              {editor.isActive("link") && (
+                <Button
+                  type="button"
+                  variant="danger"
+                  onClick={() => {
+                    editor.chain().extendMarkRange("link").unsetLink().run();
+                    setLinkOpen(false);
+                  }}
+                >
+                  Remove link
+                </Button>
+              )}
+              <Button type="button" onClick={() => setLinkOpen(false)}>
+                Cancel
+              </Button>
+              <Button type="submit" variant="primary" disabled={!href.trim()}>
+                Save link
+              </Button>
             </DialogFooter>
           </form>
         </DialogContent>
       </Dialog>
-      <ToolbarButton label="Bullet list" active={editor.isActive("bulletList")} onClick={() => c().toggleBulletList().run()}><List /></ToolbarButton>
-      <ToolbarButton label="Numbered list" active={editor.isActive("orderedList")} onClick={() => c().toggleOrderedList().run()}><ListOrdered /></ToolbarButton>
-      <ToolbarButton label="Checklist" active={editor.isActive("taskList")} onClick={() => c().toggleTaskList().run()}><ListChecks /></ToolbarButton>
-      <ToolbarButton label="Quote" active={editor.isActive("blockquote")} onClick={() => c().toggleBlockquote().run()}><Quote /></ToolbarButton>
-      <ToolbarButton label="Code block" active={editor.isActive("codeBlock")} onClick={() => c().toggleCodeBlock().run()}><SquareCode /></ToolbarButton>
+      <ToolbarButton label="Bullet list" active={editor.isActive("bulletList")} onClick={() => c().toggleBulletList().run()}>
+        <List />
+      </ToolbarButton>
+      <ToolbarButton label="Numbered list" active={editor.isActive("orderedList")} onClick={() => c().toggleOrderedList().run()}>
+        <ListOrdered />
+      </ToolbarButton>
+      <ToolbarButton label="Checklist" active={editor.isActive("taskList")} onClick={() => c().toggleTaskList().run()}>
+        <ListChecks />
+      </ToolbarButton>
+      <ToolbarButton label="Quote" active={editor.isActive("blockquote")} onClick={() => c().toggleBlockquote().run()}>
+        <Quote />
+      </ToolbarButton>
+      <ToolbarButton label="Code block" active={editor.isActive("codeBlock")} onClick={() => c().toggleCodeBlock().run()}>
+        <SquareCode />
+      </ToolbarButton>
     </div>
   );
 }
@@ -96,7 +169,12 @@ export function SaveIndicator({ state }: { state: SaveState }) {
   const label = { saved: "Saved", saving: "Saving…", dirty: "Unsaved changes", error: "Could not save — retrying" }[state];
   return (
     <span role="status" className={cn("flex items-center gap-1.5 text-[12px]", state === "error" ? "text-danger" : "text-subtle")}>
-      <span className={cn("size-1.5 rounded-full", state === "saved" ? "bg-success" : state === "error" ? "bg-danger" : "bg-warning animate-pulse")} />
+      <span
+        className={cn(
+          "size-1.5 rounded-full",
+          state === "saved" ? "bg-success" : state === "error" ? "bg-danger" : "bg-warning animate-pulse",
+        )}
+      />
       {label}
     </span>
   );
@@ -106,7 +184,17 @@ export function SaveIndicator({ state }: { state: SaveState }) {
  * Markdown note editor with debounced autosave. Pending changes are flushed on
  * unmount and on window close so nothing typed is ever lost.
  */
-export function NoteEditor({ note, onSaved, compact, autoFocus }: { note: Note; onSaved?: (n: Note) => void; compact?: boolean; autoFocus?: boolean }) {
+export function NoteEditor({
+  note,
+  onSaved,
+  compact,
+  autoFocus,
+}: {
+  note: Note;
+  onSaved?: (n: Note) => void;
+  compact?: boolean;
+  autoFocus?: boolean;
+}) {
   const [title, setTitle] = useState(note.title);
   const [state, setState] = useState<SaveState>("saved");
   const pending = useRef<{ title?: string; body?: string }>({});
@@ -190,13 +278,20 @@ export function NoteEditor({ note, onSaved, compact, autoFocus }: { note: Note; 
         }}
         aria-label="Note title"
         placeholder="Untitled note"
-        className={cn("w-full bg-transparent font-serif font-medium outline-none placeholder:text-subtle", compact ? "text-[16px]" : "text-[26px]")}
+        className={cn(
+          "w-full bg-transparent font-serif font-medium outline-none placeholder:text-subtle",
+          compact ? "text-[16px]" : "text-[26px]",
+        )}
       />
       <div className={cn("flex items-center justify-between gap-2 border-y border-border py-1.5", compact && "py-1")}>
         <Toolbar editor={editor} />
         <SaveIndicator state={state} />
       </div>
-      <EditorContent editor={editor} dir="auto" className={cn("selectable min-h-0 flex-1", compact && "[&_.ProseMirror]:min-h-40 [&_.ProseMirror]:text-[14px]")} />
+      <EditorContent
+        editor={editor}
+        dir="auto"
+        className={cn("selectable min-h-0 flex-1", compact && "[&_.ProseMirror]:min-h-40 [&_.ProseMirror]:text-[14px]")}
+      />
     </div>
   );
 }

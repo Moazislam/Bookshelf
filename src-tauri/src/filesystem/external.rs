@@ -123,8 +123,7 @@ pub(crate) fn copy_input<R: Runtime>(app: &AppHandle<R>, raw: &str, dir: &Path, 
     copied?;
 
     if documents_only && Format::from_path(Path::new(&staged.name)).is_none() {
-        let ext = sniff_format(&staged.tmp)
-            .ok_or_else(|| AppError::Invalid(format!("Unsupported file type: {}", staged.name)))?;
+        let ext = sniff_format(&staged.tmp).ok_or_else(|| AppError::Invalid(format!("Unsupported file type: {}", staged.name)))?;
         staged.name.push('.');
         staged.name.push_str(ext);
     }
@@ -156,6 +155,12 @@ pub fn finish_output<R: Runtime>(app: &AppHandle<R>, raw: &str, local: &Path) ->
         return Ok(());
     }
     let result = (|| -> AppResult<()> {
+        // Detaching a provider descriptor can make Downloads record a zero-byte
+        // file before the copy starts. Let ContentResolver own the entire write.
+        #[cfg(target_os = "android")]
+        if raw.starts_with("content://") {
+            return crate::android::save_export(app, raw, local);
+        }
         let mut src = std::fs::File::open(local)?;
         let mut dst = open_uri(app, raw, true)?;
         std::io::copy(&mut src, &mut dst)?;
@@ -172,7 +177,10 @@ mod tests {
 
     #[test]
     fn names_from_android_uris() {
-        assert_eq!(uri_file_name("content://com.android.externalstorage.documents/document/primary%3ADownload%2FMy%20Book.epub"), "My Book.epub");
+        assert_eq!(
+            uri_file_name("content://com.android.externalstorage.documents/document/primary%3ADownload%2FMy%20Book.epub"),
+            "My Book.epub"
+        );
         assert_eq!(uri_file_name("content://com.android.providers.downloads.documents/document/msf%3A1234"), "1234");
         assert_eq!(uri_file_name("content://x/"), "x");
     }

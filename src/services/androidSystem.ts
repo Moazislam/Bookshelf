@@ -66,7 +66,10 @@ export async function requestAndroidSpeech<T>(payload: SpeechRequest): Promise<T
   let reject!: (error: Error) => void;
   let unlisten: (() => void) | undefined;
   let timeout: number | undefined;
-  const response = new Promise<Reply>((resolve, fail) => { settle = resolve; reject = fail; });
+  const response = new Promise<Reply>((resolve, fail) => {
+    settle = resolve;
+    reject = fail;
+  });
   // Register the reply listener before dispatch and keep play/stop in caller order.
   const dispatch = speechDispatch.then(async () => {
     unlisten = await listen<Reply>("bookshelf-android://tts-reply", ({ payload: reply }) => {
@@ -91,12 +94,18 @@ export async function takePendingAndroidIntents(): Promise<string[][]> {
   const id = ++requestId;
   let resolve!: (batches: string[][]) => void;
   let reject!: (error: Error) => void;
-  const response = new Promise<string[][]>((done, fail) => { resolve = done; reject = fail; });
-  const unlisten = await listen<{ id: number; batches: string[][]; error?: string }>("bookshelf-android://pending-intents", ({ payload }) => {
-    if (payload.id !== id) return;
-    if (payload.error) reject(new Error(payload.error));
-    else resolve(payload.batches);
+  const response = new Promise<string[][]>((done, fail) => {
+    resolve = done;
+    reject = fail;
   });
+  const unlisten = await listen<{ id: number; batches: string[][]; error?: string }>(
+    "bookshelf-android://pending-intents",
+    ({ payload }) => {
+      if (payload.id !== id) return;
+      if (payload.error) reject(new Error(payload.error));
+      else resolve(payload.batches);
+    },
+  );
   const timeout = window.setTimeout(() => reject(new Error("Android file handoff timed out")), 10000);
   try {
     const [, batches] = await Promise.all([request({ command: "takePendingIntents", id }), response]);

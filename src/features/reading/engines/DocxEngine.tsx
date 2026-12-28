@@ -8,7 +8,7 @@ import type { Anchor, Document as BookDocument } from "@/types";
 import { HIGHLIGHT_COLORS, locateQuote, paintMark, quoteFrom, useReader, type PendingSelection, type ReaderEngine } from "../store";
 import { useTouchSelection } from "../useTouchSelection";
 import { EngineError, EngineLoading, readingTextStyle, useReadingPalette, useTypography } from "./common";
-import { markFindMatches, offsetOf, pointFromOffset, wrapRange } from "./domText";
+import { charRect, markFindMatches, offsetAtPoint, offsetOf, wrapRange } from "./domText";
 import { readFlowAloud, useReadAloudHighlight } from "./readAloudSource";
 import { parentFrameRect, readingFontFaceCss, type ReaderFrameDoubleClick } from "./readerFrame";
 import { readingLanguage } from "./readingLanguage";
@@ -63,7 +63,12 @@ function isHeading(paragraph: HTMLElement) {
 }
 
 function searchWords(text: string) {
-  return text.normalize("NFD").replace(/\p{M}/gu, "").match(/[\p{L}\p{N}]+/gu) ?? [];
+  return (
+    text
+      .normalize("NFD")
+      .replace(/\p{M}/gu, "")
+      .match(/[\p{L}\p{N}]+/gu) ?? []
+  );
 }
 
 function matchingParagraph(paragraphs: HTMLElement[], start: number, query: string) {
@@ -138,6 +143,8 @@ export function DocxEngine({ doc, initial }: { doc: BookDocument; initial: strin
   const [view, setView] = useState<WordView | null>(null);
   const [error, setError] = useState<string | null>(null);
   const readAloudHighlight = useReadAloudHighlight();
+  // Fits the pages to the reader again and keeps the reading position, after the text reflows.
+  const refit = useRef<(() => void) | null>(null);
 
   useLayoutEffect(() => {
     // A new frame holds an about:blank document in quirks mode. Replace it before the reader's
@@ -229,6 +236,8 @@ export function DocxEngine({ doc, initial }: { doc: BookDocument; initial: strin
       if (value === undefined) root.style.removeProperty(property);
       else root.style.setProperty(property, String(value));
     }
+    // A page that does not overflow keeps its height, so the resize observer may not see this reflow.
+    refit.current?.();
   }, [view, lang, bg, fg, link, dark, fontFamily, fontSize, lineHeight, textAlign, maxWidth, phone]);
 
   useLayoutEffect(() => {
@@ -284,14 +293,23 @@ export function DocxEngine({ doc, initial }: { doc: BookDocument; initial: strin
     const jumpToRect = (rect: DOMRect, offset: number) => scrollToRect(scroll, rect, frameDocument, offset);
 
     const scrollToText = (offset: number) => {
-      // Resolve the end of the first character so a match at a text-node boundary
-      // scrolls to the next node rather than the end of the preceding paragraph.
-      const point = pointFromOffset(root, offset + 1);
-      if (!point) return;
-      const range = frameDocument.createRange();
-      range.setStart(point.node, point.offset - 1);
-      range.setEnd(point.node, point.offset);
-      jumpToRect(range.getBoundingClientRect(), -32);
+      const rect = charRect(root, offset);
+      if (rect) jumpToRect(rect, -32);
+    };
+
+    // The first visible character and how far below the top of the reader it is drawn.
+    let anchor: { offset: number; top: number } | null = null;
+    const measureAnchor = () => {
+      const top = scroll.getBoundingClientRect().top;
+      const frameTop = iframe.getBoundingClientRect().top;
+      const bounds = root.getBoundingClientRect();
+      const offset = offsetAtPoint(root, bounds.left + bounds.width / 2, Math.max(top - frameTop + 8, bounds.top + 2));
+      const rect = offset === null ? null : charRect(root, offset);
+      anchor = offset !== null && rect ? { offset, top: parentFrameRect(rect, frameDocument).top - top } : null;
+    };
+    const keepAnchor = () => {
+      const rect = anchor && charRect(root, anchor.offset);
+      if (anchor && rect) scroll.scrollTop += parentFrameRect(rect, frameDocument).top - scroll.getBoundingClientRect().top - anchor.top;
     };
 
     const goTo = (locator: string) => {
@@ -326,6 +344,7 @@ export function DocxEngine({ doc, initial }: { doc: BookDocument; initial: strin
     };
 
     const report = () => {
+      measureAnchor();
       const max = scrollRange(scroll);
       const progress = max > 0 ? Math.max(0, Math.min(1, scroll.scrollTop / max)) : 1;
       const screenHeight = Math.max(1, scroll.clientHeight);
@@ -347,17 +366,20 @@ export function DocxEngine({ doc, initial }: { doc: BookDocument; initial: strin
     const fit = () => {
       const naturalWidth = pages.reduce((width, page) => Math.max(width, page.offsetWidth), 1);
       const scale = String(Math.max(1, Math.min(naturalWidth, host.clientWidth)) / naturalWidth);
-      if (wrapper.style.zoom === scale) return fitHeight();
+      const zoomed = wrapper.style.zoom !== scale;
       const max = scrollRange(scroll);
       const progress = max > 0 ? scroll.scrollTop / max : 0;
-      wrapper.style.zoom = scale;
+      if (zoomed) wrapper.style.zoom = scale;
       fitHeight();
-      scroll.scrollTop = progress * scrollRange(scroll);
+      // Zoom, font, line length and late images move the text: keep the first visible character in place.
+      if (anchor) keepAnchor();
+      else if (zoomed) scroll.scrollTop = progress * scrollRange(scroll);
     };
 
     fit();
     if (initial) goTo(initial);
     report();
+    refit.current = fit;
 
     let frame = 0;
     const onScroll = () => {
@@ -403,6 +425,7 @@ export function DocxEngine({ doc, initial }: { doc: BookDocument; initial: strin
     set({ engine });
 
     return () => {
+      refit.current = null;
       cancelAnimationFrame(frame);
       cancelAnimationFrame(resizeFrame);
       scroll.removeEventListener("scroll", onScroll);
@@ -411,10 +434,13 @@ export function DocxEngine({ doc, initial }: { doc: BookDocument; initial: strin
     };
   }, [view, set, initial, doc.language, readAloudHighlight]);
 
-  const captureSelection = useCallback((live: Selection, root: HTMLElement) => {
-    const selection = readSelection(live, root);
-    if (selection) set({ activeHighlight: null, selection });
-  }, [set]);
+  const captureSelection = useCallback(
+    (live: Selection, root: HTMLElement) => {
+      const selection = readSelection(live, root);
+      if (selection) set({ activeHighlight: null, selection });
+    },
+    [set],
+  );
   useTouchSelection(!!view, () => view?.root, captureSelection);
 
   useEffect(() => {
@@ -424,7 +450,7 @@ export function DocxEngine({ doc, initial }: { doc: BookDocument; initial: strin
     let selectionTimer = 0;
     const targetElement = (e: Event) => {
       const node = e.target as Node | null;
-      return node?.nodeType === Node.ELEMENT_NODE ? node as Element : node?.parentElement;
+      return node?.nodeType === Node.ELEMENT_NODE ? (node as Element) : node?.parentElement;
     };
     const onPointerUp = (e: PointerEvent) => {
       const target = targetElement(e);
@@ -439,7 +465,10 @@ export function DocxEngine({ doc, initial }: { doc: BookDocument; initial: strin
         const mark = target?.closest<HTMLElement>("mark.bs-hl");
         const id = mark?.dataset.id;
         const rect = mark && parentFrameRect(mark.getBoundingClientRect(), frameDocument);
-        set({ selection: null, activeHighlight: id && rect ? { id, rect: { x: rect.left, y: rect.top, w: rect.width, h: rect.height } } : null });
+        set({
+          selection: null,
+          activeHighlight: id && rect ? { id, rect: { x: rect.left, y: rect.top, w: rect.width, h: rect.height } } : null,
+        });
       }, 0);
     };
     const onDoubleClick = (e: MouseEvent) => {
@@ -449,16 +478,25 @@ export function DocxEngine({ doc, initial }: { doc: BookDocument; initial: strin
       window.clearTimeout(selectionTimer);
       set({ activeHighlight: null, selection });
       const point = parentFrameRect(new DOMRect(e.clientX, e.clientY), frameDocument);
-      window.dispatchEvent(new CustomEvent<ReaderFrameDoubleClick>("bookshelf:dblclick", {
-        detail: { x: point.x, y: point.y, selection },
-      }));
+      window.dispatchEvent(
+        new CustomEvent<ReaderFrameDoubleClick>("bookshelf:dblclick", {
+          detail: { x: point.x, y: point.y, selection },
+        }),
+      );
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.defaultPrevented) return;
       const forwarded = new KeyboardEvent("keydown", {
-        key: e.key, code: e.code, repeat: e.repeat, isComposing: e.isComposing,
-        ctrlKey: e.ctrlKey, metaKey: e.metaKey, shiftKey: e.shiftKey, altKey: e.altKey,
-        bubbles: true, cancelable: true,
+        key: e.key,
+        code: e.code,
+        repeat: e.repeat,
+        isComposing: e.isComposing,
+        ctrlKey: e.ctrlKey,
+        metaKey: e.metaKey,
+        shiftKey: e.shiftKey,
+        altKey: e.altKey,
+        bubbles: true,
+        cancelable: true,
       });
       if (!window.dispatchEvent(forwarded)) {
         e.preventDefault();
@@ -519,7 +557,11 @@ export function DocxEngine({ doc, initial }: { doc: BookDocument; initial: strin
   if (error) return <EngineError message={error} />;
   return (
     <div className="relative h-full" style={{ background: bg, color: fg }}>
-      {!view && <div className="absolute inset-0 z-10" style={{ background: bg }}><EngineLoading /></div>}
+      {!view && (
+        <div className="absolute inset-0 z-10" style={{ background: bg }}>
+          <EngineLoading />
+        </div>
+      )}
       <div ref={scrollRef} dir="ltr" data-docx-scroll="" className="h-full overflow-auto px-3 py-5">
         <div ref={hostRef}>
           {/* No allow-scripts: the parent reaches the document, but its CSS cannot style the app. */}

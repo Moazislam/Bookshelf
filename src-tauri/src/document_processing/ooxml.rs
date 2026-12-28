@@ -120,7 +120,7 @@ fn element_text(reader: &mut NsReader<&[u8]>, end: QName<'_>) -> AppResult<Strin
     loop {
         match reader.read_event().map_err(xml_error)? {
             Event::Text(value) => text.push_str(&value.xml10_content()),
-            Event::GeneralRef(r) => super::zip_util::append_reference(&mut text, &r)?,
+            Event::GeneralRef(r) => super::zip_util::append_reference(&mut text, &r),
             Event::CData(value) => text.push_str(&value.xml10_content()),
             Event::End(e) if e.name() == end => return Ok(text),
             Event::Eof => return Err(xml_error("unexpected end of text element")),
@@ -189,7 +189,7 @@ fn word_paragraphs(document: impl BufRead) -> AppResult<Vec<Paragraph>> {
             },
             Event::GeneralRef(r) if in_text => {
                 if let Some(&i) = active.last() {
-                    super::zip_util::append_reference(&mut paragraphs[i].text, &r)?;
+                    super::zip_util::append_reference(&mut paragraphs[i].text, &r);
                 }
             }
             Event::Text(value) if in_text => {

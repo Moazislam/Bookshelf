@@ -2,6 +2,7 @@
 mod android;
 mod commands;
 mod database;
+mod diagnostics;
 mod dictionary;
 mod document_processing;
 mod downloads;
@@ -9,18 +10,16 @@ mod error;
 mod filesystem;
 mod languages;
 mod models;
-#[cfg(all(
-    feature = "native-ocr",
-    any(desktop, target_os = "android"),
-    not(all(target_os = "macos", target_arch = "x86_64"))
-))]
+#[cfg(all(feature = "native-ocr", any(desktop, target_os = "android"), not(all(target_os = "macos", target_arch = "x86_64"))))]
 mod ocr;
 mod state;
 
 #[cfg(test)]
 mod tests;
 
-use commands::{annotations, collections, documents, languages as language_commands, ocr as ocr_commands, reading, search, settings, stats};
+use commands::{
+    annotations, collections, documents, languages as language_commands, ocr as ocr_commands, reading, search, settings, stats,
+};
 use database::Db;
 use state::AppState;
 use std::sync::Arc;
@@ -28,7 +27,9 @@ use tauri::Manager;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let started = std::time::Instant::now();
     let builder = tauri::Builder::default()
+        .manage(std::sync::Mutex::new(Some(started)))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init());
@@ -45,11 +46,7 @@ pub fn run() {
         .plugin(tauri_plugin_process::init());
     #[cfg(target_os = "android")]
     let builder = builder.plugin(android::init());
-    #[cfg(all(
-        feature = "native-ocr",
-        any(desktop, target_os = "android"),
-        not(all(target_os = "macos", target_arch = "x86_64"))
-    ))]
+    #[cfg(all(feature = "native-ocr", any(desktop, target_os = "android"), not(all(target_os = "macos", target_arch = "x86_64"))))]
     let builder = builder.manage(state::OcrState::default());
 
     builder
@@ -68,6 +65,7 @@ pub fn run() {
             }
             let db = Db::open(&data_dir.join("library.db")).map_err(|e| format!("Could not open the library database: {e}"))?;
             app.manage(AppState { db: Arc::new(db), data_dir, covers_dir });
+            commands::ocr::preload_bundled_models(app.handle());
             Ok(())
         })
         .register_asynchronous_uri_scheme_protocol("bookfile", |ctx, request, responder| {
@@ -94,6 +92,10 @@ pub fn run() {
             documents::check_missing_files,
             documents::reveal_document,
             documents::read_text_document,
+            diagnostics::log_event,
+            diagnostics::save_diagnostics,
+            diagnostics::library_painted,
+            documents::open_sample,
             documents::get_app_data_dir,
             language_commands::language_status,
             language_commands::language_download,

@@ -11,7 +11,8 @@ export const ownTitleBar = () => isTauri() && !isMobile() && /Windows/.test(navi
 export const dragRegion = (on = true): { "data-tauri-drag-region"?: string } =>
   on && ownTitleBar() ? { "data-tauri-drag-region": "deep" } : {};
 
-const btn = "flex h-full w-11.5 items-center justify-center text-muted transition-colors hover:bg-fg/10 hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent";
+const btn =
+  "flex h-full w-11.5 items-center justify-center text-muted transition-colors hover:bg-fg/10 hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent";
 
 /** Like the native caption buttons, a click doesn't take focus (or leave a focus ring behind). */
 const keepFocus = (e: MouseEvent) => e.preventDefault();
@@ -23,7 +24,11 @@ export function WindowControls({ className }: { className?: string }) {
     if (!ownTitleBar()) return;
     const win = getCurrentWindow();
     let alive = true;
-    const sync = () => win.isMaximized().then((m) => alive && setMaximized(m)).catch(() => {});
+    const sync = () =>
+      win
+        .isMaximized()
+        .then((m) => alive && setMaximized(m))
+        .catch(() => {});
     sync();
     const off = win.onResized(sync);
     return () => {
@@ -36,19 +41,39 @@ export function WindowControls({ className }: { className?: string }) {
   return (
     <div className={cn("flex self-stretch", className)}>
       <button type="button" onMouseDown={keepFocus} aria-label="Minimise" title="Minimise" className={btn} onClick={() => win.minimize()}>
-        <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden><path d="M0 5h10" stroke="currentColor" /></svg>
+        <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden>
+          <path d="M0 5h10" stroke="currentColor" />
+        </svg>
       </button>
-      <button type="button" onMouseDown={keepFocus} aria-label={maximized ? "Restore" : "Maximise"} title={maximized ? "Restore" : "Maximise"} className={btn} onClick={() => win.toggleMaximize()}>
+      <button
+        type="button"
+        onMouseDown={keepFocus}
+        aria-label={maximized ? "Restore" : "Maximise"}
+        title={maximized ? "Restore" : "Maximise"}
+        className={btn}
+        onClick={() => win.toggleMaximize()}
+      >
         {maximized ? (
           <svg width="10" height="10" viewBox="0 0 10 10" fill="none" aria-hidden>
             <path d="M2.5 2.5V.5h7v7h-2M.5 2.5h7v7h-7z" stroke="currentColor" />
           </svg>
         ) : (
-          <svg width="10" height="10" viewBox="0 0 10 10" fill="none" aria-hidden><path d="M.5.5h9v9h-9z" stroke="currentColor" /></svg>
+          <svg width="10" height="10" viewBox="0 0 10 10" fill="none" aria-hidden>
+            <path d="M.5.5h9v9h-9z" stroke="currentColor" />
+          </svg>
         )}
       </button>
-      <button type="button" onMouseDown={keepFocus} aria-label="Close" title="Close" className={cn(btn, "hover:bg-[#c42b1c] hover:text-white")} onClick={() => win.close()}>
-        <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden><path d="M0 0l10 10M10 0L0 10" stroke="currentColor" /></svg>
+      <button
+        type="button"
+        onMouseDown={keepFocus}
+        aria-label="Close"
+        title="Close"
+        className={cn(btn, "hover:bg-[#c42b1c] hover:text-white")}
+        onClick={() => win.close()}
+      >
+        <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden>
+          <path d="M0 0l10 10M10 0L0 10" stroke="currentColor" />
+        </svg>
       </button>
     </div>
   );

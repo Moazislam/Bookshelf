@@ -31,7 +31,13 @@ export function notesToMarkdown(notes: Note[], tags: Tag[]): string {
   return notes
     .map((n) => {
       const parts = [`## ${n.title || "Untitled note"}`, ``];
-      const meta = [n.documentTitle && `Source: ${n.documentTitle}`, `Updated ${date(n.updatedAt)}`, n.tagIds.length ? n.tagIds.map((t) => `#${(tagName[t] ?? "").replace(/\s+/g, "-")}`).join(" ") : ""].filter(Boolean).join(" · ");
+      const meta = [
+        n.documentTitle && `Source: ${n.documentTitle}`,
+        `Updated ${date(n.updatedAt)}`,
+        n.tagIds.length ? n.tagIds.map((t) => `#${(tagName[t] ?? "").replace(/\s+/g, "-")}`).join(" ") : "",
+      ]
+        .filter(Boolean)
+        .join(" · ");
       parts.push(`_${meta}_`, ``, n.body.trim(), ``);
       return parts.join("\n");
     })

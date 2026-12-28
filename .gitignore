@@ -23,4 +23,17 @@ dist-ssr
 *.sln
 *.sw?
 public/pdfjs/
-public/tesseract/
+
+coverage/
+test-results/
+playwright-report/
+
+src-tauri/fuzz/target/
+src-tauri/fuzz/artifacts/
+src-tauri/fuzz/corpus/
+
+# PaddleOCR files compiled into release builds (pnpm ocr-models)
+src-tauri/resources/ocr-models/
+
+# Generated knowledge graph
+graphify-out/

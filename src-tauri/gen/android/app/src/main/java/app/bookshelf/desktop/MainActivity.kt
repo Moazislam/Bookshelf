@@ -11,8 +11,8 @@ import android.os.Build
 import android.os.Bundle
 import android.view.KeyEvent
 import android.view.View
+import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
-import android.webkit.WebSettings
 import android.webkit.WebView
 import android.widget.FrameLayout
 import androidx.activity.enableEdgeToEdge
@@ -23,6 +23,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import app.tauri.plugin.Channel
 import app.tauri.plugin.JSObject
+import java.lang.ref.WeakReference
 import kotlin.math.roundToInt
 
 private const val PENDING_FILES = "bookshelf.pendingFiles"
@@ -30,17 +31,23 @@ private const val PENDING_FILES = "bookshelf.pendingFiles"
 private data class SystemBarAppearance(val statusColor: Int, val navColor: Int, val lightIcons: Boolean)
 
 class MainActivity : TauriActivity() {
+  companion object {
+    private var current = WeakReference<MainActivity>(null)
+  }
+
+  private var handedOff = false
   private val pendingFiles = mutableListOf<List<String>>()
   private var events: Channel? = null
   private var barBackgrounds: SystemBarBackgrounds? = null
   private var systemBarAppearance: SystemBarAppearance? = null
-  private var webSettings: WebSettings? = null
+  private var readerView: WebView? = null
   var volumeKeysEnabled = false
 
   override fun onWebViewCreate(webView: WebView) {
     super.onWebViewCreate(webView)
     // The PDF reader handles its own gestures. Never magnify the surrounding UI.
-    webSettings = webView.settings.apply {
+    readerView = webView
+    webView.settings.apply {
       setSupportZoom(false)
       builtInZoomControls = false
       displayZoomControls = false
@@ -49,6 +56,17 @@ class MainActivity : TauriActivity() {
 
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
+    // Android 17 can relaunch a foreground task with CLEAR_TASK just after the
+    // user opens the updated app. Both activities then briefly share one process.
+    // Reuse WryActivity's recreation ID so the new activity gets the existing
+    // Rust window and the outgoing activity cannot tear it down.
+    val previous = current.get()
+    if (savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_CLEAR_TASK != 0 &&
+      previous != null && !previous.isDestroyed && previous.taskId == taskId) {
+      intent.putExtra("__wryActivityId", previous.id)
+      previous.handedOff = true
+      pendingFiles.addAll(previous.takePendingIntents())
+    }
     if (savedInstanceState == null) {
       // Recents, and a launcher start after the app is updated, recreate the task with the
       // intent that first opened it. Its URI grant died with the old process.
@@ -61,6 +79,22 @@ class MainActivity : TauriActivity() {
       }
     }
     super.onCreate(savedInstanceState)
+    current = WeakReference(this)
+  }
+
+  // Both Tao and Wry query this during destruction to retain the native window
+  // and WebView callbacks across activity recreation.
+  override fun isChangingConfigurations(): Boolean = handedOff || super.isChangingConfigurations()
+
+  override fun onDestroy() {
+    if (current.get() === this) current.clear()
+    super.onDestroy()
+    // Only the replacement may continue running the JS app against this library.
+    if (handedOff) readerView?.let { view ->
+      (view.parent as? ViewGroup)?.removeView(view)
+      view.destroy()
+    }
+    readerView = null
   }
 
   override fun onNewIntent(intent: Intent) {
@@ -79,7 +113,7 @@ class MainActivity : TauriActivity() {
   override fun onConfigurationChanged(newConfig: Configuration) {
     super.onConfigurationChanged(newConfig)
     // Handling fontScale in place keeps the reader open. Apply the new text size without page zoom.
-    webSettings?.textZoom = (newConfig.fontScale * 100).roundToInt()
+    readerView?.settings?.textZoom = (newConfig.fontScale * 100).roundToInt()
     // enableEdgeToEdge may reapply the OS theme on configuration changes.
     window.decorView.post { systemBarAppearance?.let(::applyBarAppearance) }
   }

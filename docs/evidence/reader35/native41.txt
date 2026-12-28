@@ -1,0 +1,64 @@
+17 December 2026, disposable read-only BookShelf_API37 x86_64 guest.
+Physical display override 780 x 1688, then 920 x 1688 and 780 x 1688. Density 320.
+No default network before upgrade and during the reader checks. Android launcher, GMS and System UI reported stalls.
+Version, network state, schema, integrity, counts and original checksum, then debug APK SHA-256 and in-place upgrade
+versionName=0.3.1
+Active default network: none
+4
+ok
+5|4|0|0|4
+afe771e5478097f72b0dd103d6ac278b03c363df64ee555516e5dc620c68e0ff
+f70b55e9323e5e5942e6e0cfd68d23e4f124923f3d34d1b81a91bdad2b3052ef
+b'Performing Streamed Install\r\nSuccess\r\n'
+Starting: Intent { cmp=app.bookshelf.desktop/.MainActivity }
+Status: ok
+LaunchState: COLD
+Activity: app.bookshelf.desktop/.MainActivity
+TotalTime: 2508
+WaitTime: 2859
+Complete
+1797468566177 BookShelf 0.7.0 library first paint 33880 ms
+1
+  mCurrentFocus=Window{2165f1c u0 Application Not Responding: com.google.android.apps.nexuslauncher}
+4166
+some avg10=66.77 avg60=55.97 avg300=27.64 total=121833072
+full avg10=21.76 avg60=7.52 avg300=2.68 total=13821207
+Thu Dec 17 02:49:27 EET 2026
+5
+ok
+5|4|0|0|4
+afe771e5478097f72b0dd103d6ac278b03c363df64ee555516e5dc620c68e0ff
+
+
+Installed assets matched the local build by SHA-256
+478f98ba18486ee4a3de403df1034c7d49e83aae202df127a47cee768b88d08b  index-DWzSFyJS.js
+914fc17124b21ee04bccf24ab460aef5abf88a5b2f3d6b840e285c100c896dee  Reader-BzimpUUS.js
+edd533f4338163eb240a3c96d6a2753ec7aa9f13a5867f8099a41bb126973b28  Harbor40.epub (from e2e/epub-position.spec.ts)
+
+WebView geometry and get_reading_position via native IPC, zero-based columns
+{"label":"start41","x":0,"w":358,"total":5012,"column":0,"dir":"ltr","chapter":"The Glass Tide","visible":["1","2"],"offset":"","shadow":null,"saved":"epubcfi(/6/2!/4/2/1:0)"}
+{"label":"first41","x":358,"w":358,"total":5012,"column":1,"dir":"ltr","chapter":"The Glass Tide","visible":["3","4","5"],"offset":"","shadow":null,"saved":"epubcfi(/6/2!/4/8/2[entry-0-2]/1:0)"}
+{"label":"second41","x":716,"w":358,"total":5012,"column":2,"dir":"ltr","chapter":"The Glass Tide","visible":["5","6","7"],"offset":"","shadow":null,"saved":"epubcfi(/6/2!/4/12/1:107)"}
+{"label":"saved41","x":1074,"w":358,"total":5012,"column":3,"dir":"ltr","chapter":"The Glass Tide","visible":["7","8","9"],"offset":"","shadow":null,"saved":"epubcfi(/6/2!/4/16/1:223)"}
+{"label":"before41","x":1074,"w":358,"total":5012,"column":3,"dir":"ltr","chapter":"The Glass Tide","visible":["7","8","9"],"offset":"","shadow":null,"saved":"epubcfi(/6/2!/4/16/1:223)"}
+{"label":"wide41","x":856,"w":428,"total":5564,"column":2,"dir":"ltr","chapter":"The Glass Tide","visible":["5","6","7","8"],"offset":"","shadow":null,"saved":"epubcfi(/6/2!/4/16/1:223)"}
+{"label":"restored41","x":1074,"w":358,"total":5012,"column":3,"dir":"ltr","chapter":"The Glass Tide","visible":["7","8","9"],"offset":"","shadow":null,"saved":"epubcfi(/6/2!/4/16/1:223)"}
+{"label":"reopen41","x":1074,"w":358,"total":5012,"column":3,"dir":"ltr","chapter":"The Glass Tide","visible":["7","8","9"],"offset":"","shadow":null,"saved":"epubcfi(/6/2!/4/16/1:223)"}
+{"label":"next41","x":1432,"w":358,"total":5012,"column":4,"dir":"ltr","chapter":"The Glass Tide","visible":["10","11","12"],"offset":"","shadow":null,"saved":"epubcfi(/6/2!/4/22/2[entry-0-9]/1:0)"}
+
+Final focus, integrity, all counts and digest, comparison excluding only the new fixture, airplane mode, network and events
+1
+  mCurrentFocus=Window{31d60d5 u0 app.bookshelf.desktop/app.bookshelf.desktop.MainActivity}
+4166
+some avg10=4.94 avg60=26.42 avg300=26.77 total=152184965
+full avg10=3.76 avg60=14.35 avg300=7.49 total=34778904
+Thu Dec 17 02:51:23 EET 2026
+5
+ok
+6|4|0|0|5
+76e414ebff21d24684cca138f7fc72d04d9613f471eaaeed5c4d4ed96a591f6d
+Original records only afe771e5478097f72b0dd103d6ac278b03c363df64ee555516e5dc620c68e0ff
+1
+Active default network: none
+BookShelf ANR or crash entries in Android events
+

@@ -16,7 +16,9 @@ interface PdfSource {
 
 export function usePdfReadAloud(source: PdfSource): ReaderReadAloud {
   const latest = useRef(source);
-  useLayoutEffect(() => { latest.current = source; });
+  useLayoutEffect(() => {
+    latest.current = source;
+  });
   const highlight = useReadAloudHighlight();
 
   return useMemo(() => {
@@ -30,7 +32,12 @@ export function usePdfReadAloud(source: PdfSource): ReaderReadAloud {
         const ready = () => viewport.querySelector(`[data-pdf-page="${number}"] .textLayer[data-read-aloud-ready]`);
         const startVisible = fromViewport && number === page;
         const mounted = ready();
-        if (mounted ? !mounted.textContent?.trim() : !(await readPageText(pdf, number, readOcrLines, undefined, signal).catch(() => null))?.text.trim()) continue;
+        if (
+          mounted
+            ? !mounted.textContent?.trim()
+            : !(await readPageText(pdf, number, readOcrLines, undefined, signal).catch(() => null))?.text.trim()
+        )
+          continue;
         if (signal.aborted || !viewport.isConnected) return null;
 
         // Navigate only once we have text. Image-only pages may be numerous.
@@ -73,10 +80,11 @@ export function usePdfReadAloud(source: PdfSource): ReaderReadAloud {
           })
           .map((page) => page.dataset.pdfPage);
         return readAloudSelection(selection, {
-          roots: () => pages.flatMap((page) => {
-            const layer = viewport.querySelector(`[data-pdf-page="${page}"] .textLayer`);
-            return layer ? [layer] : [];
-          }),
+          roots: () =>
+            pages.flatMap((page) => {
+              const layer = viewport.querySelector(`[data-pdf-page="${page}"] .textLayer`);
+              return layer ? [layer] : [];
+            }),
           viewport,
           language,
           pdf: true,

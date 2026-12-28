@@ -28,9 +28,9 @@ function readNotes(source: PptxSourceModel) {
       const placeholder = shape.getElementsByTagNameNS("*", "ph")[0];
       if (placeholder && placeholder.getAttribute("type") !== "body") continue;
       for (const paragraph of shape.getElementsByTagNameNS("*", "p")) {
-        const text = [...paragraph.children].map((run) =>
-          run.localName === "br" ? "\n" : run.getElementsByTagNameNS("*", "t")[0]?.textContent ?? "",
-        ).join("");
+        const text = [...paragraph.children]
+          .map((run) => (run.localName === "br" ? "\n" : (run.getElementsByTagNameNS("*", "t")[0]?.textContent ?? "")))
+          .join("");
         paragraphs.push(text);
       }
     }
@@ -48,16 +48,23 @@ export async function loadPptx(id: string, signal: AbortSignal): Promise<PptxDec
   const aspect = size && size.width > 0 && size.height > 0 ? size.width / size.height : 16 / 9;
   const cache = new Map<number, Promise<string>>();
   return {
-    id, total, aspect, notes: readNotes(source),
+    id,
+    total,
+    aspect,
+    notes: readNotes(source),
     slide(page) {
-      const pending = cache.get(page) ?? renderPptxSourceModelToSvg(source, { slides: [page] }).then(({ slides }) => {
-        const slide = slides[0];
-        if (!slide) throw new Error(`Slide ${page} could not be rendered.`);
-        return slide.svg;
-      }).catch((error) => {
-        cache.delete(page);
-        throw error;
-      });
+      const pending =
+        cache.get(page) ??
+        renderPptxSourceModelToSvg(source, { slides: [page] })
+          .then(({ slides }) => {
+            const slide = slides[0];
+            if (!slide) throw new Error(`Slide ${page} could not be rendered.`);
+            return slide.svg;
+          })
+          .catch((error) => {
+            cache.delete(page);
+            throw error;
+          });
       cache.delete(page);
       cache.set(page, pending);
       // Main slides and thumbnails share recent renders without retaining an entire large deck.

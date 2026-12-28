@@ -31,14 +31,35 @@ import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
 import app.tauri.plugin.PluginManager
 import java.io.File
+import java.io.FileNotFoundException
+import java.io.OutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
 import java.util.Locale
 
+// Some document providers reject "wt". Plain "w" need not truncate, so an
+// existing file or an unknown size cannot safely use that fallback.
+internal fun openExportStream(open: (String) -> OutputStream?, size: () -> Long?): OutputStream {
+    val stream = try {
+        open("wt")
+    } catch (e: Exception) {
+        if (e !is FileNotFoundException && e !is IllegalArgumentException && e !is UnsupportedOperationException) throw e
+        if (size() != 0L) throw e
+        open("w")
+    }
+    return stream ?: error("Could not open the selected file")
+}
+
 @InvokeArg
 class DisplayNameArgs {
     lateinit var uri: String
+}
+
+@InvokeArg
+class SaveExportArgs {
+    lateinit var uri: String
+    lateinit var name: String
 }
 
 @InvokeArg
@@ -134,6 +155,33 @@ class DisplayNamePlugin(private val initialActivity: Activity) : Plugin(initialA
     }
 
     private val updatesDir get() = File(activity.cacheDir, UPDATES_DIR)
+
+    @Command
+    fun saveExport(invoke: Invoke) {
+        val args = invoke.parseArgs(SaveExportArgs::class.java)
+        val uri = Uri.parse(args.uri)
+        if (uri.scheme != "content" || !Regex("export-[0-9a-f-]{36}[.](zip|txt)").matches(args.name)) {
+            invoke.reject("Invalid export destination or temporary file")
+            return
+        }
+        val resolver = activity.contentResolver
+        val source = File(activity.applicationInfo.dataDir, "tmp/${args.name}")
+        Thread {
+            try {
+                source.inputStream().use { input ->
+                    // Closing the provider stream publishes the completed size to Downloads.
+                    val output = openExportStream(
+                        open = { mode -> resolver.openOutputStream(uri, mode) },
+                        size = { resolver.openFileDescriptor(uri, "r")?.use { it.statSize } },
+                    )
+                    output.use { input.copyTo(it) }
+                }
+                invoke.resolve()
+            } catch (e: Exception) {
+                invoke.reject(e.message ?: "Could not write the selected file")
+            }
+        }.start()
+    }
 
     /** The content provider's human-readable name, since URI paths can be opaque IDs. */
     @Command

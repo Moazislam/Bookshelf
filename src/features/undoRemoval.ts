@@ -35,7 +35,12 @@ export function queueUndoRemoval({ message, failureMessage, keys, commit, restor
   const id = toast(message, {
     duration: 5000,
     classNames: { actionButton: "max-md:min-h-11 max-md:min-w-11" },
-    action: { label: "Undo", onClick: () => { if (pending.delete(flush)) restore(); } },
+    action: {
+      label: "Undo",
+      onClick: () => {
+        if (pending.delete(flush)) restore();
+      },
+    },
     onDismiss: finish,
     onAutoClose: finish,
   });

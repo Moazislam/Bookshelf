@@ -5,6 +5,8 @@ export interface BackgroundTask {
   id: string;
   label: string;
   detail?: string;
+  failures?: { path?: string; fileName: string; message: string; retry: () => void }[];
+  retry?: () => void;
   progress: number | null; // 0..1, null = indeterminate
   status: "running" | "done" | "error";
   updatedAt: number;

@@ -11,7 +11,9 @@ type Navigate = (page: number, position?: PdfPoint) => void;
 type NavigateHistory = (direction: -1 | 1) => void;
 
 const icons = import.meta.glob<string>("/node_modules/pdfjs-dist/web/images/annotation-*.svg", {
-  eager: true, query: "?url", import: "default",
+  eager: true,
+  query: "?url",
+  import: "default",
 });
 const iconPath = "/node_modules/pdfjs-dist/web/images/";
 const { LINK, TEXT, POPUP, FREETEXT, HIGHLIGHT } = pdfjs.AnnotationType;
@@ -31,7 +33,10 @@ function makeLinkService(pdf: PDFDocumentProxy, page: number, current: () => Ann
   const goToPage = (page: number, position?: PdfPoint) => {
     if (!signal.aborted && page >= 1 && page <= pdf.numPages) current().onNavigate(page, position);
   };
-  const linkService: Pick<LinkService, "addLinkAttributes" | "getDestinationHash" | "getAnchorUrl" | "goToDestination" | "executeNamedAction"> = {
+  const linkService: Pick<
+    LinkService,
+    "addLinkAttributes" | "getDestinationHash" | "getAnchorUrl" | "goToDestination" | "executeNamedAction"
+  > = {
     addLinkAttributes(link, value) {
       const url = webUrl(value);
       if (!url) return;
@@ -51,9 +56,13 @@ function makeLinkService(pdf: PDFDocumentProxy, page: number, current: () => Ann
         });
       };
       link.addEventListener("click", follow, { signal });
-      link.addEventListener("auxclick", (event) => {
-        if (event.button === 1) follow(event);
-      }, { signal });
+      link.addEventListener(
+        "auxclick",
+        (event) => {
+          if (event.button === 1) follow(event);
+        },
+        { signal },
+      );
     },
     getDestinationHash: () => "#",
     getAnchorUrl: () => "#",
@@ -62,7 +71,7 @@ function makeLinkService(pdf: PDFDocumentProxy, page: number, current: () => Ann
         const target = typeof dest === "string" ? await pdf.getDestination(dest) : dest;
         if (!Array.isArray(target) || !pdfjs.isValidExplicitDest(target)) return;
         const ref = target[0];
-        const page = typeof ref === "number" ? ref + 1 : pdf.cachedPageNumber(ref) ?? (await pdf.getPageIndex(ref)) + 1;
+        const page = typeof ref === "number" ? ref + 1 : (pdf.cachedPageNumber(ref) ?? (await pdf.getPageIndex(ref)) + 1);
         if (signal.aborted || page < 1 || page > pdf.numPages) return;
         const kind = target[1].name;
         if (kind === "Fit" || kind === "FitB" || target.slice(2).every((value) => value === null)) {
@@ -71,9 +80,12 @@ function makeLinkService(pdf: PDFDocumentProxy, page: number, current: () => Ann
         }
         const proxy = await pdf.getPage(page);
         const [left, , , top] = proxy.view;
-        const [x, y] = kind === "FitH" || kind === "FitBH" ? [left, target[2] ?? top]
-          : kind === "FitV" || kind === "FitBV" ? [target[2] ?? left, top]
-          : [target[2] ?? left, target[kind === "FitR" ? 5 : 3] ?? top];
+        const [x, y] =
+          kind === "FitH" || kind === "FitBH"
+            ? [left, target[2] ?? top]
+            : kind === "FitV" || kind === "FitBV"
+              ? [target[2] ?? left, top]
+              : [target[2] ?? left, target[kind === "FitR" ? 5 : 3] ?? top];
         const viewport = proxy.getViewport({ scale: 1, rotation: normalizePdfRotation(proxy.rotate + current().rotation) });
         const [vx, vy] = viewport.convertToViewportPoint(x, y);
         goToPage(page, { x: vx / viewport.width, y: vy / viewport.height });
@@ -84,12 +96,24 @@ function makeLinkService(pdf: PDFDocumentProxy, page: number, current: () => Ann
     executeNamedAction(action) {
       if (signal.aborted) return;
       switch (action) {
-        case "FirstPage": goToPage(1); break;
-        case "LastPage": goToPage(pdf.numPages); break;
-        case "NextPage": goToPage(page + 1); break;
-        case "PrevPage": goToPage(page - 1); break;
-        case "GoBack": current().onHistory?.(-1); break;
-        case "GoForward": current().onHistory?.(1); break;
+        case "FirstPage":
+          goToPage(1);
+          break;
+        case "LastPage":
+          goToPage(pdf.numPages);
+          break;
+        case "NextPage":
+          goToPage(page + 1);
+          break;
+        case "PrevPage":
+          goToPage(page - 1);
+          break;
+        case "GoBack":
+          current().onHistory?.(-1);
+          break;
+        case "GoForward":
+          current().onHistory?.(1);
+          break;
       }
     },
   };
@@ -119,7 +143,7 @@ function fitPopups(layer: HTMLDivElement) {
   if (!scroller) return;
   const view = scroller.getBoundingClientRect();
   const rotation = Number(layer.dataset.mainRotation);
-  const radians = -rotation * Math.PI / 180;
+  const radians = (-rotation * Math.PI) / 180;
   const sin = Math.sin(radians);
   const cos = Math.cos(radians);
   const layerBounds = layer.getBoundingClientRect();
@@ -157,9 +181,13 @@ export function PdfAnnotations({ pdf, page, scale, rotation, onNavigate, onHisto
     if (!div) return;
     const controller = new AbortController();
     const { signal } = controller;
-    div.addEventListener("click", (event) => {
-      if (event.target instanceof Element && event.target.closest("[data-pdf-annotation-action]")) event.stopPropagation();
-    }, { signal });
+    div.addEventListener(
+      "click",
+      (event) => {
+        if (event.target instanceof Element && event.target.closest("[data-pdf-annotation-action]")) event.stopPropagation();
+      },
+      { signal },
+    );
     let layer: pdfjs.AnnotationLayer | undefined;
     let popupObserver: MutationObserver | undefined;
     let viewObserver: ResizeObserver | undefined;
@@ -170,16 +198,28 @@ export function PdfAnnotations({ pdf, page, scale, rotation, onNavigate, onHisto
       const annotations = data.flatMap((annotation) => {
         switch (annotation.annotationType) {
           case LINK:
-            return annotation.url ? (webUrl(annotation.url) ? [annotation] : [])
-              : (annotation.dest || namedActions.has(annotation.action) ? [annotation] : []);
+            return annotation.url
+              ? webUrl(annotation.url)
+                ? [annotation]
+                : []
+              : annotation.dest || namedActions.has(annotation.action)
+                ? [annotation]
+                : [];
           case TEXT:
           case POPUP:
           case FREETEXT:
           case HIGHLIGHT:
             // Display rich-text comments as text so they cannot introduce their own link behavior.
-            return [{ ...annotation, richText: null, contentsObj: {
-              ...annotation.contentsObj, str: annotation.contentsObj?.str || annotation.richText?.str || "",
-            } }];
+            return [
+              {
+                ...annotation,
+                richText: null,
+                contentsObj: {
+                  ...annotation.contentsObj,
+                  str: annotation.contentsObj?.str || annotation.richText?.str || "",
+                },
+              },
+            ];
           default:
             return [];
         }
@@ -188,17 +228,32 @@ export function PdfAnnotations({ pdf, page, scale, rotation, onNavigate, onHisto
       const viewport = annotationViewport(proxy, current.current);
       const linkService = makeLinkService(pdf, page, () => current.current, signal);
       const optionalContentConfig = annotations.some((annotation) => annotation.oc)
-        ? await pdf.getOptionalContentConfig({ intent: "display" }) : undefined;
+        ? await pdf.getOptionalContentConfig({ intent: "display" })
+        : undefined;
       if (signal.aborted) return;
       const params: LayerParameters = {
-        viewport, div, page: proxy, annotations, linkService, optionalContentConfig,
+        viewport,
+        div,
+        page: proxy,
+        annotations,
+        linkService,
+        optionalContentConfig,
         // Forms are painted by the regular page canvas. Note icons are bundled below.
-        renderForms: false, enableAnnotationEditing: false, imageResourcesPath: "data:,",
+        renderForms: false,
+        enableAnnotationEditing: false,
+        imageResourcesPath: "data:,",
       };
       layer = new pdfjs.AnnotationLayer({
-        div, page: proxy, viewport, linkService, annotationStorage: undefined,
-        accessibilityManager: undefined, annotationCanvasMap: undefined, annotationEditorUIManager: undefined,
-        structTreeLayer: undefined, commentManager: undefined,
+        div,
+        page: proxy,
+        viewport,
+        linkService,
+        annotationStorage: undefined,
+        accessibilityManager: undefined,
+        annotationCanvasMap: undefined,
+        annotationEditorUIManager: undefined,
+        structTreeLayer: undefined,
+        commentManager: undefined,
       });
       await layer.render(params);
       if (signal.aborted) return;

@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, type RefObject } from "react";
 import type { PDFDocumentProxy } from "@/services/pdf";
 import { releaseCanvas, renderCanvas, type PdfPageColors } from "./pageRendering";
-import type { PdfRenderQueue, PdfRenderTicket } from "./renderQueue";
+import { bitmapPriority, type PdfRenderQueue, type PdfRenderTicket } from "./renderQueue";
 import { normalizePdfRotation } from "./rotation";
 import { detailRegion, type Bounds } from "./zoomMath";
 
@@ -9,9 +9,12 @@ const IDLE_MS = 150;
 const MARGIN = 160;
 
 function contains(outer: Bounds, inner: Bounds) {
-  return inner.x >= outer.x && inner.y >= outer.y &&
+  return (
+    inner.x >= outer.x &&
+    inner.y >= outer.y &&
     inner.x + inner.width <= outer.x + outer.width &&
-    inner.y + inner.height <= outer.y + outer.height;
+    inner.y + inner.height <= outer.y + outer.height
+  );
 }
 
 function alignToPixels(region: Bounds, dpr: number): Bounds {
@@ -40,12 +43,28 @@ interface DetailOptions {
   queue: PdfRenderQueue;
 }
 
-export function usePdfDetail({ pdf, pageNumber, pageRef, canvasRef, scrollRef, scale, rotation, dpr, maxCanvasSide, baseW, baseH, colors, priority, enabled, queue }: DetailOptions) {
+export function usePdfDetail({
+  pdf,
+  pageNumber,
+  pageRef,
+  canvasRef,
+  scrollRef,
+  scale,
+  rotation,
+  dpr,
+  maxCanvasSide,
+  baseW,
+  baseH,
+  colors,
+  priority,
+  enabled,
+  queue,
+}: DetailOptions) {
   const ticketRef = useRef<PdfRenderTicket | null>(null);
   const priorityRef = useRef(priority);
   useLayoutEffect(() => {
     priorityRef.current = priority;
-    if (priority !== null) ticketRef.current?.setPriority(priority + 1);
+    if (priority !== null) ticketRef.current?.setPriority(bitmapPriority(priority, true) + 1);
   }, [priority]);
 
   useLayoutEffect(() => {
@@ -76,7 +95,7 @@ export function usePdfDetail({ pdf, pageNumber, pageRef, canvasRef, scrollRef, s
     const renderVisible = () => {
       const priority = priorityRef.current;
       if (priority === null) return;
-      ticketRef.current = queue.enqueue(canvas, priority + 1, async (signal) => {
+      ticketRef.current = queue.enqueue(canvas, bitmapPriority(priority, true) + 1, async (signal) => {
         const page = await pdf.getPage(pageNumber);
         if (signal.aborted) return;
         const looseRegion = getRegion(MARGIN);

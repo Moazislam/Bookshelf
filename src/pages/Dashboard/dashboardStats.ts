@@ -18,7 +18,7 @@ function emptyWeek() {
 }
 
 export function summarizeWeeks(activity: Stats["activity"], now: Date) {
-  const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (now.getDay() + 6) % 7);
+  const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7));
   const lastMonday = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() - 7);
   const today = localDay(now);
   const thisWeekStart = localDay(monday);

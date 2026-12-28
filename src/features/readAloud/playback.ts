@@ -19,7 +19,11 @@ export interface ReadAloudPlaybackState {
 }
 
 export const EMPTY_READ_ALOUD_PLAYBACK: ReadAloudPlaybackState = {
-  status: "idle", page: null, sentence: null, index: -1, language: "en",
+  status: "idle",
+  page: null,
+  sentence: null,
+  index: -1,
+  language: "en",
 };
 
 type PlaybackIntent = "idle" | "playing" | "paused";
@@ -87,7 +91,9 @@ export function createReadAloudPlayback({ backend, loadNextPage, loadPreviousPag
     // Replacement utterances wait on this stop even if the user skips several sentences quickly.
     const stopped = backend.stop();
     pendingStop = stopped;
-    const clear = () => { pendingStop = undefined; };
+    const clear = () => {
+      pendingStop = undefined;
+    };
     void stopped.then(clear, clear);
   }
 
@@ -259,8 +265,12 @@ export function createReadAloudPlayback({ backend, loadNextPage, loadPreviousPag
       if (active) backend.pause();
     },
     resume: play,
-    previous() { move(-1, navigationIntent()); },
-    next() { if (state.status !== "finished") move(1, navigationIntent()); },
+    previous() {
+      move(-1, navigationIntent());
+    },
+    next() {
+      if (state.status !== "finished") move(1, navigationIntent());
+    },
     restart() {
       if (disposed || loading || (state.status !== "playing" && state.status !== "paused")) return;
       interrupt();

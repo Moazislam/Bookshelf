@@ -6,18 +6,20 @@ export type Bounds = Point & { width: number; height: number };
 export const CSS_PIXELS_PER_POINT = 96 / 72;
 const MIN_ZOOM = 0.1;
 const MAX_ZOOM = 16;
-const ZOOM_STEPS = [0.1, 0.125, 0.167, 0.2, 0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4, 5, 6, 8, 10, 12, 16];
+const ZOOM_STEPS = [
+  0.1, 0.125, 0.167, 0.2, 0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4, 5, 6, 8, 10, 12, 16,
+];
 
-export function clampZoom(zoom: number): number {
-  return Number.isNaN(zoom) ? 1 : Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom));
+export function clampZoom(zoom: number, floor = MIN_ZOOM): number {
+  return Number.isNaN(zoom) ? 1 : Math.min(MAX_ZOOM, Math.max(floor, zoom));
 }
 
-export function nextStep(current: number, dir: 1 | -1): number {
-  const zoom = clampZoom(current);
+export function nextStep(current: number, dir: 1 | -1, floor = MIN_ZOOM): number {
+  const zoom = clampZoom(current, floor);
   const epsilon = 1e-6;
   if (dir > 0) return ZOOM_STEPS.find((step) => step > zoom + epsilon) ?? MAX_ZOOM;
   const index = ZOOM_STEPS.findIndex((step) => step >= zoom - epsilon);
-  return ZOOM_STEPS[index - 1] ?? MIN_ZOOM;
+  return Math.max(floor, ZOOM_STEPS[index - 1] ?? floor);
 }
 
 export interface ZoomAnchor {
@@ -32,7 +34,16 @@ export interface ZoomAnchor {
 }
 
 /** Convert the viewport point to page coordinates, then back to a scroll offset at the new scale. */
-export function anchorScroll({ prevScale, nextScale, focal, scrollLeft, scrollTop, contentOffset, nextContentOffset = contentOffset, targetFocal = focal }: ZoomAnchor) {
+export function anchorScroll({
+  prevScale,
+  nextScale,
+  focal,
+  scrollLeft,
+  scrollTop,
+  contentOffset,
+  nextContentOffset = contentOffset,
+  targetFocal = focal,
+}: ZoomAnchor) {
   const factor = nextScale / prevScale;
   return {
     scrollLeft: nextContentOffset.x + (scrollLeft + focal.x - contentOffset.x) * factor - targetFocal.x,

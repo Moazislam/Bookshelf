@@ -8,7 +8,7 @@ const PRINT_SCALE = 150 / 72;
 
 function encodePage(canvas: HTMLCanvasElement) {
   return new Promise<Blob>((resolve, reject) => {
-    canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error("Could not encode the print page")), "image/jpeg", 0.94);
+    canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("Could not encode the print page"))), "image/jpeg", 0.94);
   });
 }
 
@@ -32,13 +32,16 @@ export function usePdfPrint(pdf: PDFDocumentProxy | null, title: string, rotatio
       duration: Infinity,
       cancel: { label: "Cancel", onClick: () => job.dispose() },
     });
-    const job = { printing: false, dispose: () => {
-      controller.abort();
-      toast.dismiss(notice);
-      frame.remove();
-      for (const url of urls) URL.revokeObjectURL(url);
-      if (active.current === job) active.current = null;
-    } };
+    const job = {
+      printing: false,
+      dispose: () => {
+        controller.abort();
+        toast.dismiss(notice);
+        frame.remove();
+        for (const url of urls) URL.revokeObjectURL(url);
+        if (active.current === job) active.current = null;
+      },
+    };
     active.current = job;
 
     void (async () => {
@@ -47,7 +50,8 @@ export function usePdfPrint(pdf: PDFDocumentProxy | null, title: string, rotatio
       if (!printDoc || !printWindow) throw new Error("Could not open the print frame");
       printDoc.title = title;
       const style = printDoc.createElement("style");
-      style.textContent = "@page { margin: 0; } html, body { margin: 0; } img { display: block; } section { break-after: page; } section:last-child { break-after: auto; }";
+      style.textContent =
+        "@page { margin: 0; } html, body { margin: 0; } img { display: block; } section { break-after: page; } section:last-child { break-after: auto; }";
       printDoc.head.append(style);
       for (let page = 1; page <= pdf.numPages; page++) {
         signal.throwIfAborted();

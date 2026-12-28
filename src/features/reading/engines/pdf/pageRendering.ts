@@ -9,6 +9,14 @@ export interface PdfPageColors {
   foreground: string;
 }
 
+export function bitmapKey(page: number, colors: PdfPageColors | undefined, rotation: number) {
+  return JSON.stringify([page, colors, rotation]);
+}
+
+export function previewOutputScale(width: number, height: number, mobile: boolean) {
+  return cappedOutputScale(width, height, 1, mobile ? 550_000 : 1_500_000, 2048);
+}
+
 export function cappedOutputScale(width: number, height: number, dpr: number, pixels: number, side: number) {
   return Math.min(dpr, side / width, side / height, Math.sqrt(pixels / (width * height)));
 }
@@ -49,14 +57,21 @@ export async function renderCanvas({ page, viewport, canvas, outputScale, colors
   let operationsFilter: ((index: number) => boolean) | undefined;
   if (bounds && region && recordedRotation !== undefined) {
     // The index belongs to the orientation of the base pass that recorded it.
-    const { x, y, w, h } = rotatePdfRect({
-      x: region.x / viewport.width,
-      y: region.y / viewport.height,
-      w: region.width / viewport.width,
-      h: region.height / viewport.height,
-    }, recordedRotation - viewport.rotation);
-    operationsFilter = (index) => !bounds.isEmpty(index) && bounds.minX(index) <= x + w &&
-      bounds.maxX(index) >= x && bounds.minY(index) <= y + h && bounds.maxY(index) >= y;
+    const { x, y, w, h } = rotatePdfRect(
+      {
+        x: region.x / viewport.width,
+        y: region.y / viewport.height,
+        w: region.width / viewport.width,
+        h: region.height / viewport.height,
+      },
+      recordedRotation - viewport.rotation,
+    );
+    operationsFilter = (index) =>
+      !bounds.isEmpty(index) &&
+      bounds.minX(index) <= x + w &&
+      bounds.maxX(index) >= x &&
+      bounds.minY(index) <= y + h &&
+      bounds.maxY(index) >= y;
   }
   const task = page.render({
     canvas,

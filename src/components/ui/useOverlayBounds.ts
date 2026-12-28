@@ -15,9 +15,11 @@ export function useOverlayBounds(placement: "dialog" | "sheet", active = true) {
         return;
       }
       const maxHeight = Math.max(0, viewport.height - 24);
-      setBounds(placement === "sheet"
-        ? { bottom: Math.max(0, window.innerHeight - viewport.offsetTop - viewport.height), maxHeight }
-        : { top: viewport.offsetTop + viewport.height / 2, maxHeight });
+      setBounds(
+        placement === "sheet"
+          ? { bottom: Math.max(0, window.innerHeight - viewport.offsetTop - viewport.height), maxHeight }
+          : { top: viewport.offsetTop + viewport.height / 2, maxHeight },
+      );
     };
     update();
     window.addEventListener("resize", update);

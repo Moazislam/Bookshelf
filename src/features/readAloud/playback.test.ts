@@ -5,7 +5,10 @@ import type { SpeechBackend, SpeechEvent, SpeechRequest } from "./speech";
 function deferred<T>() {
   let resolve!: (value: T) => void;
   let reject!: (error: Error) => void;
-  const promise = new Promise<T>((pass, fail) => { resolve = pass; reject = fail; });
+  const promise = new Promise<T>((pass, fail) => {
+    resolve = pass;
+    reject = fail;
+  });
   return { promise, resolve, reject };
 }
 
@@ -22,7 +25,9 @@ function setup({ nativePause = false, ...options }: Options & { nativePause?: bo
     subscribeVoices: () => () => {},
     subscribe: (handler: (event: SpeechEvent) => void) => {
       listener = handler;
-      return () => { listener = undefined; };
+      return () => {
+        listener = undefined;
+      };
     },
     speak: vi.fn(async (_request: SpeechRequest) => {}),
     stop: vi.fn(async () => {}),
@@ -31,14 +36,25 @@ function setup({ nativePause = false, ...options }: Options & { nativePause?: bo
     dispose: vi.fn(),
   } satisfies SpeechBackend;
   const player = createReadAloudPlayback({
-    ...options, backend, getSpeechOptions: () => ({ rate }), onChange: (snapshot) => { state = snapshot; },
+    ...options,
+    backend,
+    getSpeechOptions: () => ({ rate }),
+    onChange: (snapshot) => {
+      state = snapshot;
+    },
   });
   return {
     player,
     backend,
-    get state() { return state; },
-    get requests() { return backend.speak.mock.calls.map(([request]) => request); },
-    setRate(value: number) { rate = value; },
+    get state() {
+      return state;
+    },
+    get requests() {
+      return backend.speak.mock.calls.map(([request]) => request);
+    },
+    setRate(value: number) {
+      rate = value;
+    },
     emit(type: SpeechEvent["type"], id = backend.speak.mock.lastCall?.[0].id, message?: string) {
       if (id) listener?.({ type, id, message });
     },
@@ -60,8 +76,11 @@ describe("read aloud playback", () => {
 
   it("advances through sentences and readable pages, including a change of language", async () => {
     const secondPage = { text: "هل تقرأ الكتاب؟ نعم، أقرأه.", language: "ar-EG" };
-    const loadNextPage = vi.fn<NonNullable<Options["loadNextPage"]>>()
-      .mockResolvedValueOnce({ text: "\n --- " }).mockResolvedValueOnce(secondPage).mockResolvedValue(null);
+    const loadNextPage = vi
+      .fn<NonNullable<Options["loadNextPage"]>>()
+      .mockResolvedValueOnce({ text: "\n --- " })
+      .mockResolvedValueOnce(secondPage)
+      .mockResolvedValue(null);
     const playback = setup({ loadNextPage });
     playback.player.setPage({ text: "Der Hund ist hier. Das ist das Buch.", language: "de" });
     playback.player.play();

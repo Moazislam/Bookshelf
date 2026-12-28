@@ -25,11 +25,18 @@ export function ConfirmDialog() {
     pending.resolve(yes);
   };
   return (
-    <Dialog open={!!pending} onOpenChange={(open) => { if (!open) answer(false); }}>
-      <DialogContent title={pending?.title ?? ""} description={pending?.message}>
+    <Dialog
+      open={!!pending}
+      onOpenChange={(open) => {
+        if (!open) answer(false);
+      }}
+    >
+      <DialogContent title={pending?.title ?? ""} description={pending?.message} scrollDescription>
         <DialogFooter className="mt-1">
           <Button onClick={() => answer(false)}>{pending?.cancelLabel ?? "Cancel"}</Button>
-          <Button variant={pending?.danger ? "danger" : "primary"} onClick={() => answer(true)}>{pending?.okLabel}</Button>
+          <Button variant={pending?.danger ? "danger" : "primary"} onClick={() => answer(true)}>
+            {pending?.okLabel}
+          </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

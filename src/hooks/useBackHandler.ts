@@ -17,12 +17,16 @@ const handlers: { priority: number; onBack: () => void }[] = [];
 
 export function useBackHandler(active: boolean, onBack: () => void, priority: number = BackPriority.overlay) {
   const callback = useRef(onBack);
-  useLayoutEffect(() => { callback.current = onBack; }, [onBack]);
+  useLayoutEffect(() => {
+    callback.current = onBack;
+  }, [onBack]);
   useLayoutEffect(() => {
     if (!active || !isAndroidApp()) return;
     const handler = { priority, onBack: () => callback.current() };
     handlers.push(handler);
-    return () => { handlers.splice(handlers.indexOf(handler), 1); };
+    return () => {
+      handlers.splice(handlers.indexOf(handler), 1);
+    };
   }, [active, priority]);
 }
 
@@ -45,7 +49,7 @@ export async function listenAndroidBack(isHome: () => boolean) {
   const listener = await onBackButtonPress(({ canGoBack }) => {
     // A newer registration wins between handlers of the same priority.
     const top = handlers.reduce<(typeof handlers)[number] | undefined>(
-      (current, handler) => !current || handler.priority >= current.priority ? handler : current,
+      (current, handler) => (!current || handler.priority >= current.priority ? handler : current),
       undefined,
     );
     if (dismissUnmanagedOverlay(top?.priority ?? -1)) return;
@@ -53,5 +57,7 @@ export async function listenAndroidBack(isHome: () => boolean) {
     else if (!isHome() && canGoBack) window.history.back();
     else backgroundAndroidTask();
   });
-  return () => { void listener.unregister().catch((e) => console.warn("Could not remove Android back listener", e)); };
+  return () => {
+    void listener.unregister().catch((e) => console.warn("Could not remove Android back listener", e));
+  };
 }

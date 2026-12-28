@@ -25,10 +25,7 @@ pub fn page_names<R: Read + std::io::Seek>(zip: &ZipArchive<R>) -> Vec<String> {
 pub fn read_page(path: &Path, index: usize) -> AppResult<(String, Vec<u8>)> {
     let mut zip = open(path)?;
     let names = page_names(&zip);
-    let name = names
-        .get(index)
-        .ok_or_else(|| AppError::NotFound(format!("Page {index} does not exist")))?
-        .clone();
+    let name = names.get(index).ok_or_else(|| AppError::NotFound(format!("Page {index} does not exist")))?.clone();
     let mut entry = zip.by_name(&name)?;
     if entry.size() > 128 * 1024 * 1024 {
         return Err(AppError::Invalid("Comic page is too large".into()));
@@ -51,10 +48,12 @@ pub fn extract(path: &Path) -> AppResult<Extracted> {
         if info.read_to_string(&mut s).is_ok() {
             let series = tag(&s, "Series");
             let number = tag(&s, "Number");
-            ex.title = tag(&s, "Title").or_else(|| series.map(|se| match number {
-                Some(n) => format!("{se} #{n}"),
-                None => se,
-            }));
+            ex.title = tag(&s, "Title").or_else(|| {
+                series.map(|se| match number {
+                    Some(n) => format!("{se} #{n}"),
+                    None => se,
+                })
+            });
             ex.author = clean_meta(tag(&s, "Writer"));
             ex.description = clean_meta(tag(&s, "Summary"));
             ex.publisher = clean_meta(tag(&s, "Publisher"));

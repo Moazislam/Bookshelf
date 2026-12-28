@@ -1,0 +1,162 @@
+Checkpoint 45, 17 December 2026. Offline API 37 x86_64 debug emulator.
+Installed WebView asset SHA-256 values matched the local build
+index-BlH7ChQB.js c27b1424272b39fde76c99b0f166e801e2692305d5e0af88d2cb1c7d931e3b08
+Reader-CTFt76W8.js c9f1274fc7eb0e13f1ae89a09c0bde50953dc034e75dd67f135aac573cdaf1ce
+
+The position callback registrations are success and error pairs per command.
+The late callback traces record counts and matches only. They omit callback IDs.
+
+Offline upgrade and five measured starts
+versionName=0.3.1
+Active default network: none
+4
+ok
+5|4|0|0|4
+afe771e5478097f72b0dd103d6ac278b03c363df64ee555516e5dc620c68e0ff
+98d8e70fd8265961d970952b7d8a069f754f1892042e8a12deb966003b73b6d2
+b'Performing Streamed Install\r\nSuccess\r\n'
+Starting: Intent { cmp=app.bookshelf.desktop/.MainActivity }
+Status: ok
+LaunchState: COLD
+Activity: app.bookshelf.desktop/.MainActivity
+TotalTime: 2170
+WaitTime: 2182
+Complete
+1797476701893 BookShelf 0.7.0 library first paint 16553 ms
+1
+  mCurrentFocus=Window{82c3086 u0 app.bookshelf.desktop/app.bookshelf.desktop.MainActivity}
+4032
+some avg10=46.71 avg60=45.47 avg300=27.78 total=123934584
+full avg10=35.19 avg60=30.29 avg300=12.56 total=49455538
+Thu Dec 17 05:05:02 EET 2026
+5
+ok
+5|4|0|0|4
+afe771e5478097f72b0dd103d6ac278b03c363df64ee555516e5dc620c68e0ff
+
+1
+  mCurrentFocus=Window{82c3086 u0 app.bookshelf.desktop/app.bookshelf.desktop.MainActivity}
+4032
+some avg10=3.87 avg60=30.19 avg300=26.64 total=133581693
+full avg10=3.62 avg60=22.80 avg300=13.53 total=58737416
+Thu Dec 17 05:05:49 EET 2026
+5
+ok
+5|4|0|0|4
+afe771e5478097f72b0dd103d6ac278b03c363df64ee555516e5dc620c68e0ff
+Launch 1 PID 4361 version 0.7.0 first paint 7267 ms
+Launch 2 PID 4548 version 0.7.0 first paint 2784 ms
+Launch 3 PID 4682 version 0.7.0 first paint 4880 ms
+Launch 4 PID 4839 version 0.7.0 first paint 2418 ms
+Launch 5 PID 4975 version 0.7.0 first paint 5523 ms
+Series 7267,2784,4880,2418,5523 median 4880 ms
+1
+  mCurrentFocus=Window{b82d448 u0 app.bookshelf.desktop/app.bookshelf.desktop.MainActivity}
+4975
+some avg10=2.94 avg60=17.33 avg300=23.70 total=136778694
+full avg10=1.66 avg60=12.01 avg300=11.93 total=59996558
+Thu Dec 17 05:06:34 EET 2026
+5
+ok
+5|4|0|0|4
+afe771e5478097f72b0dd103d6ac278b03c363df64ee555516e5dc620c68e0ff
+
+Comparison
+First paint median 7426 ms to 4880 ms (-34.3%)
+exit 0
+
+Launcher reinstall
+--replace-launcher SHA-256 98d8e70fd8265961d970952b7d8a069f754f1892042e8a12deb966003b73b6d2 prior PID 4975
+Launch 1 PID 5262 version 0.7.0 first paint 6856 ms
+Same process and foreground window 15 seconds after paint
+05:08:04.414 emitter PID 4975 wm_on_top_resumed_lost_called
+05:08:04.423 emitter PID 668 am_kill
+05:08:04.446 emitter PID 668 wm_finish_activity
+05:08:10.791 emitter PID 668 wm_finish_activity CLEAR_TASK
+05:08:11.593 emitter PID 5262 wm_on_create_called
+05:08:11.603 emitter PID 5262 wm_on_start_called
+05:08:11.655 emitter PID 5262 wm_on_resume_called
+05:08:11.758 emitter PID 5262 wm_on_top_resumed_gained_called
+process=app.bookshelf.desktop reason=16 (PACKAGE UPDATED) subreason=0 (UNKNOWN) status=0
+          process=app.bookshelf.desktop reason=10 (USER REQUESTED) subreason=21 (FORCE STOP) status=0
+          process=app.bookshelf.desktop reason=10 (USER REQUESTED) subreason=21 (FORCE STOP) status=0
+
+Forced activity replacement
+Activity replaced, PID 5262 retained one responsive WebView and the same book IDs
+
+Route startup and diagnostics
+{"label":"library45","hash":"#/library","events":[{"ms":66,"spinner":false,"shell":false,"book":false,"frame":false},{"ms":355,"spinner":true,"shell":true,"book":false,"frame":false},{"ms":452,"spinner":false,"shell":true,"book":true,"frame":false}],"pending":false,"warnings":[],"errors":[],"late":["callback-not-found"]}
+{"label":"reader45","hash":"#/read","events":[{"ms":51,"spinner":false,"shell":false,"book":false,"frame":false},{"ms":296,"spinner":true,"shell":false,"book":false,"frame":false},{"ms":610,"spinner":false,"shell":false,"book":false,"frame":false},{"ms":806,"spinner":false,"shell":false,"book":false,"frame":true}],"pending":false,"warnings":[],"errors":[],"late":["callback-not-found"]}
+{"label":"reload45","hash":"#/read","events":[{"ms":47,"spinner":false,"shell":false,"book":false,"frame":false},{"ms":283,"spinner":true,"shell":false,"book":false,"frame":false},{"ms":730,"spinner":false,"shell":false,"book":false,"frame":false},{"ms":1021,"spinner":false,"shell":false,"book":false,"frame":true}],"pending":false,"warnings":[],"errors":[],"late":["callback-not-found"]}
+
+Position and visible text
+{"label":"start45","x":0,"w":358,"total":5012,"column":0,"dir":"ltr","chapter":"The Glass Tide","visible":["1","2"],"offset":"","shadow":null,"saved":"epubcfi(/6/2!/4/2/1:0)"}
+{"label":"one45","x":358,"w":358,"total":5012,"column":1,"dir":"ltr","chapter":"The Glass Tide","visible":["3","4","5"],"offset":"","shadow":null,"saved":"epubcfi(/6/2!/4/8/2[entry-0-2]/1:0)"}
+{"label":"two45","x":716,"w":358,"total":5012,"column":2,"dir":"ltr","chapter":"The Glass Tide","visible":["5","6","7"],"offset":"","shadow":null,"saved":"epubcfi(/6/2!/4/12/1:107)"}
+{"label":"saved45","x":1074,"w":358,"total":5012,"column":3,"dir":"ltr","chapter":"The Glass Tide","visible":["7","8","9"],"offset":"","shadow":null,"saved":"epubcfi(/6/2!/4/16/1:223)"}
+{"label":"restored45","x":1074,"w":358,"total":5012,"column":3,"dir":"ltr","chapter":"The Glass Tide","visible":["7","8","9"],"offset":"","shadow":null,"saved":"epubcfi(/6/2!/4/16/1:223)"}
+{"label":"confirmed45","x":1074,"w":358,"total":5012,"column":3,"dir":"ltr","chapter":"The Glass Tide","visible":["7","8","9"],"offset":"","shadow":null,"saved":"epubcfi(/6/2!/4/16/1:223)"}
+{"label":"next45","x":1432,"w":358,"total":5012,"column":4,"dir":"ltr","chapter":"The Glass Tide","visible":["10","11","12"],"offset":"","shadow":null,"saved":"epubcfi(/6/2!/4/22/2[entry-0-9]/1:0)"}
+{"label":"return45","x":1432,"w":358,"total":5012,"column":4,"dir":"ltr","chapter":"The Glass Tide","visible":["10","11","12"],"offset":"","shadow":null,"saved":"epubcfi(/6/2!/4/22/2[entry-0-9]/1:0)"}
+{"label":"resume45","x":1432,"w":358,"total":5012,"column":4,"dir":"ltr","chapter":"The Glass Tide","visible":["10","11","12"],"offset":"","shadow":null,"saved":"epubcfi(/6/2!/4/22/2[entry-0-9]/1:0)"}
+{"label":"trace45","x":1432,"w":358,"total":5012,"column":4,"dir":"ltr","chapter":"The Glass Tide","visible":["10","11","12"],"offset":"","shadow":null,"saved":"epubcfi(/6/2!/4/22/2[entry-0-9]/1:0)"}
+{"label":"traceEnd45","x":1432,"w":358,"total":5012,"column":4,"dir":"ltr","chapter":"The Glass Tide","visible":["10","11","12"],"offset":"","shadow":null,"saved":"epubcfi(/6/2!/4/22/2[entry-0-9]/1:0)"}
+
+Exit registrations, original lifecycle
+{"control":false,"errors":[],"warnings":["callback-not-found"],"registration":["position:visible","position:visible","session","session","pagehide false"],"same":true}
+{"control":false,"errors":[],"warnings":["callback-not-found"],"registration":["position:visible","position:visible","pagehide false"],"same":true}
+
+Ordinary navigation
+{"case":"Back and reopen","problems":[]}
+
+Home and return
+1
+  mCurrentFocus=Window{406dacc u0 app.bookshelf.desktop/app.bookshelf.desktop.MainActivity}
+5262
+some avg10=0.00 avg60=0.94 avg300=11.69 total=146428433
+full avg10=0.00 avg60=0.54 avg300=6.11 total=66482110
+Thu Dec 17 05:10:44 EET 2026
+before epubcfi(/6/2!/4/22/2[entry-0-9]/1:0)|1797477030340
+
+1
+  mCurrentFocus=Window{ae4d6e6 u0 com.google.android.apps.nexuslauncher/com.google.android.apps.nexuslauncher.NexusLauncherActivity}
+5262
+some avg10=0.00 avg60=0.91 avg300=11.61 total=146445421
+full avg10=0.00 avg60=0.52 avg300=6.06 total=66482706
+Thu Dec 17 05:10:48 EET 2026
+background epubcfi(/6/2!/4/22/2[entry-0-9]/1:0)|1797477045020
+Starting: Intent { cmp=app.bookshelf.desktop/.MainActivity }
+Warning: Activity not started, its current task has been brought to the front
+Status: ok
+LaunchState: HOT
+Activity: app.bookshelf.desktop/.MainActivity
+TotalTime: 181
+WaitTime: 232
+Complete
+1
+  mCurrentFocus=Window{406dacc u0 app.bookshelf.desktop/app.bookshelf.desktop.MainActivity}
+5262
+some avg10=0.00 avg60=0.85 avg300=11.45 total=146447792
+full avg10=0.00 avg60=0.49 avg300=5.98 total=66483996
+Thu Dec 17 05:10:51 EET 2026
+return epubcfi(/6/2!/4/22/2[entry-0-9]/1:0)|1797477045020
+
+Additional late callback traces
+{"initialSize":72,"caller":["unmatched"],"errs":[]}
+{"registrationThroughExit":true,"registered":74,"caller":["unmatched"],"errs":[]}
+
+Final database and event checks
+1
+  mCurrentFocus=Window{406dacc u0 app.bookshelf.desktop/app.bookshelf.desktop.MainActivity}
+5262
+some avg10=0.02 avg60=0.33 avg300=9.03 total=146586916
+full avg10=0.01 avg60=0.20 avg300=4.72 total=66565617
+Thu Dec 17 05:12:00 EET 2026
+5
+ok
+6|4|0|0|5
+fb6b6daf2c9ee626d02c5bac16c57df5253af1498fde8d7324513102e325618d
+Original records only afe771e5478097f72b0dd103d6ac278b03c363df64ee555516e5dc620c68e0ff
+1
+Active default network: none
+BookShelf ANR or crash entries in Android events

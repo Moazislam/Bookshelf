@@ -12,10 +12,7 @@ interface ReadingInput {
   controller: AbortController;
 }
 
-function createSession(
-  onPlayback: (state: ReadAloudPlaybackState) => void,
-  onVoices: (voices: SpeechVoice[]) => void,
-) {
+function createSession(onPlayback: (state: ReadAloudPlaybackState) => void, onVoices: (voices: SpeechVoice[]) => void) {
   const backend = createSpeechBackend();
   let voices: SpeechVoice[] | undefined;
   let voiceRequest = 0;
@@ -29,8 +26,8 @@ function createSession(
   };
   const playback = createReadAloudPlayback({
     backend,
-    loadNextPage: async (signal) => input && !input.selection ? input.source.loadNextPage?.(signal) ?? null : null,
-    loadPreviousPage: async (signal) => input && !input.selection ? input.source.loadPreviousPage?.(signal) ?? null : null,
+    loadNextPage: async (signal) => (input && !input.selection ? (input.source.loadNextPage?.(signal) ?? null) : null),
+    loadPreviousPage: async (signal) => (input && !input.selection ? (input.source.loadPreviousPage?.(signal) ?? null) : null),
     getSpeechOptions: (language) => {
       const settings = useSettings.getState().values;
       const voice = pickSpeechVoice(voices ?? [], language, settings["readAloud.voices"][speechLanguageKey(language)]);
@@ -55,7 +52,9 @@ function createSession(
     voices = available;
     onVoices(available);
   };
-  const unsubscribeVoices = backend.subscribeVoices(() => { void refreshVoices(); });
+  const unsubscribeVoices = backend.subscribeVoices(() => {
+    void refreshVoices();
+  });
   // Android's speech engine can miss the first voice request while it starts up. Once it speaks, it is ready.
   const unsubscribeStart = backend.subscribe((event) => {
     if (event.type === "start" && !voices?.length) void refreshVoices();
@@ -130,7 +129,7 @@ export function useReadAloud(documentId: string | undefined) {
 
   const start = (source: ReaderReadAloud, selection?: PendingSelection) => {
     const generation = ++request.current;
-    const current = session.current ??= createSession(setState, setVoices);
+    const current = (session.current ??= createSession(setState, setVoices));
     setOpen(true);
     setPreparing(true);
     setMessage(undefined);

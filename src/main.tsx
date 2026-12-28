@@ -4,6 +4,7 @@ import App from "./App";
 import { useLibrary } from "./stores/library";
 import { useSettings } from "./stores/settings";
 import { isTauri } from "./services/api";
+import { isAndroidApp } from "./services/androidSystem";
 import { lockInterfaceZoom } from "./lib/interfaceZoom";
 import "./styles/globals.css";
 
@@ -14,14 +15,23 @@ if (isTauri()) lockInterfaceZoom(window);
 window.addEventListener("dragover", (e) => e.preventDefault());
 window.addEventListener("drop", (e) => e.preventDefault());
 
-// Start IPC before the first React render. Both stores handle errors and expose
-// their own loading state, so even a slow library never blocks the shell.
-const initialLoad = isTauri()
-  ? Promise.all([useSettings.getState().load(), useLibrary.getState().loadAll()])
-  : null;
+// Start both reads before mounting. Android dispatches IPC replies through
+// the UI thread, where painting a temporary dashboard can delay those replies.
+const initialLoad = isTauri() ? Promise.all([useSettings.getState().load(), useLibrary.getState().loadAll()]) : null;
 
-ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
-  <React.StrictMode>
-    <App initialLoad={initialLoad} />
-  </React.StrictMode>,
-);
+function mount() {
+  ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
+    <React.StrictMode>
+      <App initialLoad={initialLoad} />
+    </React.StrictMode>,
+  );
+}
+
+if (initialLoad && isAndroidApp()) {
+  // Keep the static launch screen for fast reads. Slow reads still get the
+  // interactive shell and loading state, even if IPC never returns.
+  const fallback = new Promise<void>((resolve) => window.setTimeout(resolve, 250));
+  void Promise.race([initialLoad, fallback]).then(mount, mount);
+} else {
+  mount();
+}

@@ -1,0 +1,27 @@
+name: Archive reader fuzzing
+on:
+  schedule:
+    - cron: "17 3 * * 0"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  parser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        format: [epub, docx, pptx, cbz]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@nightly
+      - run: python3 src-tauri/fuzz/seed.py
+      - run: cargo install cargo-fuzz --locked
+      - working-directory: src-tauri
+        run: cargo fuzz run ${{ matrix.format }} -- -max_total_time=3600 -timeout=15 -max_len=1048576
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: crash-${{ matrix.format }}
+          path: src-tauri/fuzz/artifacts

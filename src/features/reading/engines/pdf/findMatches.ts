@@ -79,7 +79,12 @@ function normalize(text: string, matchCase: boolean): NormalizedText {
     let folded = /^\s/.test(segment) ? " " : segment.normalize("NFKD").replace(/\p{M}/gu, "");
     if (!matchCase) folded = folded.toLowerCase().replace(/ς/g, "σ");
     if (folded.length !== segment.length) {
-      changes.push({ start: value.length, end: value.length + folded.length, originalStart: match.index, originalEnd: match.index + segment.length });
+      changes.push({
+        start: value.length,
+        end: value.length + folded.length,
+        originalStart: match.index,
+        originalEnd: match.index + segment.length,
+      });
     }
     value += folded;
   }
@@ -129,7 +134,7 @@ function textPosition(runs: readonly TextRun[], offset: number, end: boolean): P
 export function findPageMatches(source: PageText, page: number, query: ReturnType<typeof prepareFindQuery>): PdfFindMatch[] {
   if (!query.value || !source.runs.length) return [];
   const key = query.matchCase ? "sensitive" : "insensitive";
-  const { value, changes } = source.normalized[key] ??= normalize(source.text, query.matchCase);
+  const { value, changes } = (source.normalized[key] ??= normalize(source.text, query.matchCase));
   const matches: PdfFindMatch[] = [];
   let index = value.indexOf(query.value);
   while (index !== -1) {
@@ -137,7 +142,11 @@ export function findPageMatches(source: PageText, page: number, query: ReturnTyp
     if (!query.wholeWord || (!wordCharacter(previousCodePoint(value, index)) && !wordCharacter(value.codePointAt(end)))) {
       const startOffset = originalOffset(changes, index, false);
       const endOffset = originalOffset(changes, end - 1, true);
-      const match: PdfFindMatch = { page, start: textPosition(source.runs, startOffset, false), end: textPosition(source.runs, endOffset, true) };
+      const match: PdfFindMatch = {
+        page,
+        start: textPosition(source.runs, startOffset, false),
+        end: textPosition(source.runs, endOffset, true),
+      };
       if (source.unpositioned) match.unpositioned = true;
       matches.push(match);
       // A ligature occupies one printed glyph even when it expands to several letters.

@@ -40,7 +40,9 @@ describe("reader cards", () => {
     phone = false;
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     vi.stubGlobal("matchMedia", (query: string) => ({
-      get matches() { return query === "(pointer: fine)" || phone; },
+      get matches() {
+        return query === "(pointer: fine)" || phone;
+      },
       addEventListener() {},
       removeEventListener() {},
     }));
@@ -48,14 +50,16 @@ describe("reader cards", () => {
     vi.spyOn(api, "languageStatus").mockResolvedValue([
       { id: "dict-en", kind: "dictionary", label: "English", sizeBytes: 1, installed: true },
     ]);
-    vi.spyOn(api, "dictionaryLookup").mockResolvedValue([{
-      headword: "house",
-      pos: "noun",
-      ipa: null,
-      part: null,
-      senses: Array.from({ length: 60 }, () => "A building for human habitation."),
-      wiktionaryUrl: "https://en.wiktionary.org/wiki/house",
-    }]);
+    vi.spyOn(api, "dictionaryLookup").mockResolvedValue([
+      {
+        headword: "house",
+        pos: "noun",
+        ipa: null,
+        part: null,
+        senses: Array.from({ length: 60 }, () => "A building for human habitation."),
+        wiktionaryUrl: "https://en.wiktionary.org/wiki/house",
+      },
+    ]);
     useReader.getState().reset(book);
     container = document.createElement("div");
     document.body.append(container);
@@ -100,7 +104,7 @@ describe("reader cards", () => {
       settings: { layout: "reflowable" },
       hooks: { content: { register: registerContent } },
       on: vi.fn(),
-      getContents: () => contents ? [contents] : [],
+      getContents: () => (contents ? [contents] : []),
       display: vi.fn(async () => {
         if (contents) return;
         const frameDoc = frame.contentDocument!;
@@ -131,9 +135,14 @@ describe("reader cards", () => {
     vi.spyOn(api, "cacheGet").mockResolvedValue("[]");
 
     const typography = { ...typographyFromSettings(useSettings.getState().values), width: "narrow", align: "justify" } as const;
-    await act(async () => root.render(
-      <ReadingTypographyContext value={typography}><EpubEngine doc={book} initial={null} /><DefineHost /></ReadingTypographyContext>,
-    ));
+    await act(async () =>
+      root.render(
+        <ReadingTypographyContext value={typography}>
+          <EpubEngine doc={book} initial={null} />
+          <DefineHost />
+        </ReadingTypographyContext>,
+      ),
+    );
     expect(firstDisplayStyle).toEqual({ lang: "fr-CA", width: "55ch", hyphens: "auto" });
     const frameDoc = frame.contentDocument!;
     vi.spyOn(frame, "getBoundingClientRect").mockReturnValue(new DOMRect(120, 160, 500, 200));
@@ -159,7 +168,14 @@ describe("reader cards", () => {
 
   it("uses the roomier side for a long definition and restores the toolbar trigger", async () => {
     useReader.getState().set({ selection });
-    await act(async () => root.render(<TooltipProvider><SelectionPopover /><DefineHost /></TooltipProvider>));
+    await act(async () =>
+      root.render(
+        <TooltipProvider>
+          <SelectionPopover />
+          <DefineHost />
+        </TooltipProvider>,
+      ),
+    );
     const trigger = document.querySelector<HTMLButtonElement>("button[data-define-trigger]")!;
     await act(async () => {
       trigger.focus();
@@ -190,13 +206,15 @@ describe("reader cards", () => {
   it.each(["desktop", "phone"])("focuses Translate and returns focus to the reader on %s", async (layout) => {
     phone = layout === "phone";
     useReader.getState().set({ selection });
-    await act(async () => root.render(
-      <TooltipProvider>
-        <main data-reader-surface="" tabIndex={-1} />
-        <TranslateCard />
-        <SelectionPopover />
-      </TooltipProvider>,
-    ));
+    await act(async () =>
+      root.render(
+        <TooltipProvider>
+          <main data-reader-surface="" tabIndex={-1} />
+          <TranslateCard />
+          <SelectionPopover />
+        </TooltipProvider>,
+      ),
+    );
     const trigger = document.querySelector<HTMLButtonElement>('button[aria-label="Translate"]')!;
     await act(async () => {
       trigger.focus();
@@ -214,13 +232,22 @@ describe("reader cards", () => {
   it.each(["Define", "Translate"])("releases native selection before showing %s on phones", async (action) => {
     phone = true;
     const clearSelection = vi.fn();
-    useReader.getState().set({ selection, engine: { clearSelection, goTo: vi.fn(), goToHighlight: vi.fn(), next: vi.fn(), prev: vi.fn(), bookmarkTarget: () => null } });
-    await act(async () => root.render(
-      <TooltipProvider>
-        <main data-reader-surface="" tabIndex={-1}>house</main>
-        <SelectionPopover /><DefineHost /><TranslateCard />
-      </TooltipProvider>,
-    ));
+    useReader.getState().set({
+      selection,
+      engine: { clearSelection, goTo: vi.fn(), goToHighlight: vi.fn(), next: vi.fn(), prev: vi.fn(), bookmarkTarget: () => null },
+    });
+    await act(async () =>
+      root.render(
+        <TooltipProvider>
+          <main data-reader-surface="" tabIndex={-1}>
+            house
+          </main>
+          <SelectionPopover />
+          <DefineHost />
+          <TranslateCard />
+        </TooltipProvider>,
+      ),
+    );
     const surface = document.querySelector<HTMLElement>("[data-reader-surface]")!;
     window.getSelection()!.selectAllChildren(surface);
     expect(window.getSelection()!.toString()).toBe("house");

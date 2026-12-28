@@ -2,6 +2,7 @@ import { create } from "zustand";
 import type { Anchor, Bookmark, Document, Highlight, HighlightColor, NamedHighlightColor } from "@/types";
 import type { PDFDocumentProxy } from "@/services/pdf";
 import type { ReadAloudPage } from "@/features/readAloud/playback";
+import type { PageSlide } from "./engines/epubSlide";
 
 export interface TocItem {
   label: string;
@@ -51,8 +52,12 @@ export interface ReaderEngine {
   find?: (query?: string, locator?: string) => void;
   history?: { back?: () => void; forward?: () => void };
   rotate?: (direction: 1 | -1) => void;
+  /** Symmetric trim per side, in whole percent, across this PDF. */
+  detectMargin?: (signal: AbortSignal, onProgress: (done: number, total: number) => void) => Promise<number>;
   print?: () => void;
   readAloud?: ReaderReadAloud;
+  /** A page drag that follows the finger (paged EPUB). */
+  swipe?: PageSlide;
   /** Current position as a bookmark locator + label. */
   bookmarkTarget: () => { locator: string; label: string; sortKey: number } | null;
 }
@@ -68,6 +73,8 @@ interface ReaderState {
   engine: ReaderEngine | null;
   pdf: PDFDocumentProxy | null;
   findQuery: string;
+  /** The open book was finished just now, and its card has not been closed. */
+  finished: boolean;
   lastColor: HighlightColor;
   reset: (doc: Document | null) => void;
   set: (p: Partial<ReaderState>) => void;
@@ -84,8 +91,22 @@ export const useReader = create<ReaderState>((set) => ({
   engine: null,
   pdf: null,
   findQuery: "",
+  finished: false,
   lastColor: "yellow",
-  reset: (doc) => set({ doc, highlights: [], bookmarks: [], toc: [], location: null, selection: null, activeHighlight: null, engine: null, pdf: null, findQuery: "" }),
+  reset: (doc) =>
+    set({
+      doc,
+      highlights: [],
+      bookmarks: [],
+      toc: [],
+      location: null,
+      selection: null,
+      activeHighlight: null,
+      engine: null,
+      pdf: null,
+      findQuery: "",
+      finished: false,
+    }),
   set: (p) => set(p),
 }));
 
@@ -106,7 +127,7 @@ export function isCustomColor(color: string): color is `#${string}` {
 
 /** Solid colour for a chip or swatch. */
 export function swatchOf(color: HighlightColor): string {
-  return isCustomColor(color) ? color : HL_SWATCH[color] ?? HL_SWATCH.yellow;
+  return isCustomColor(color) ? color : (HL_SWATCH[color] ?? HL_SWATCH.yellow);
 }
 
 /** Class that sets `--hl` on a highlight overlay; a custom colour also needs `hlVars`. */

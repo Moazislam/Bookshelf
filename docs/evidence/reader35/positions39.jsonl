@@ -1,0 +1,10 @@
+{"label":"open38","x":0,"w":358,"total":1790,"column":0,"dir":"ltr","chapter":"Outbound","visible":["01","02","03"],"offset":"","shadow":null}
+{"label":"return38","x":0,"w":358,"total":1432,"column":0,"dir":"ltr","chapter":"Return","visible":["01","02","03","04"],"offset":"","shadow":null}
+{"label":"rtl38","x":0,"w":358,"total":2148,"column":0,"dir":"rtl","chapter":"رحلة الذهاب","visible":["01","02","03","04","05"],"offset":"","shadow":null}
+{"label":"rtlKey38","x":-358,"w":358,"total":2148,"column":-1,"dir":"rtl","chapter":"رحلة الذهاب","visible":["05","06","07","08","09","10"],"offset":"","shadow":null}
+{"label":"rtlBack38","x":0,"w":358,"total":2148,"column":0,"dir":"rtl","chapter":"رحلة الذهاب","visible":["01","02","03","04","05"],"offset":"","shadow":null}
+{"label":"rtlSwipe38","x":-358,"w":358,"total":2148,"column":-1,"dir":"rtl","chapter":"رحلة الذهاب","visible":["05","06","07","08","09","10"],"offset":"","shadow":null}
+{"label":"rtlTap38","x":-716,"w":358,"total":2148,"column":-2,"dir":"rtl","chapter":"رحلة الذهاب","visible":["11","12","13","14","15","16"],"offset":"","shadow":null}
+{"label":"rtlBackTap38","x":-358,"w":358,"total":2148,"column":-1,"dir":"rtl","chapter":"رحلة الذهاب","visible":["05","06","07","08","09","10"],"offset":"","shadow":null}
+{"label":"rtlBackSwipe38","x":0,"w":358,"total":2148,"column":0,"dir":"rtl","chapter":"رحلة الذهاب","visible":["01","02","03","04","05"],"offset":"","shadow":null}
+{"label":"reopen38","x":1074,"w":358,"total":1790,"column":3,"dir":"ltr","chapter":"Outbound","visible":["11","12","13","14"],"offset":"","shadow":null}

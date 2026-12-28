@@ -39,18 +39,12 @@ fn find(id: &str) -> AppResult<&'static LanguagePack> {
     pack(id).ok_or_else(|| AppError::Invalid(format!("Unknown language pack {id}")))
 }
 
-async fn blocking<T: Send + 'static>(
-    work: impl FnOnce() -> AppResult<T> + Send + 'static,
-) -> AppResult<T> {
-    tauri::async_runtime::spawn_blocking(work)
-        .await
-        .map_err(|err| AppError::Other(format!("Language worker stopped: {err}")))?
+async fn blocking<T: Send + 'static>(work: impl FnOnce() -> AppResult<T> + Send + 'static) -> AppResult<T> {
+    tauri::async_runtime::spawn_blocking(work).await.map_err(|err| AppError::Other(format!("Language worker stopped: {err}")))?
 }
 
 fn lock() -> AppResult<std::sync::MutexGuard<'static, ()>> {
-    DOWNLOADS
-        .lock()
-        .map_err(|_| AppError::Other("Language download lock failed".into()))
+    DOWNLOADS.lock().map_err(|_| AppError::Other("Language download lock failed".into()))
 }
 
 #[tauri::command]
@@ -77,14 +71,7 @@ pub async fn language_download(app: AppHandle, id: String) -> AppResult<()> {
         let _guard = lock()?;
         crate::dictionary::with_closed_pack(pack, || {
             download_files(&pack_dir(&app, pack), pack.files, |received, total| {
-                let _ = app.emit(
-                    "language-pack-progress",
-                    Progress {
-                        pack: pack.id,
-                        received,
-                        total,
-                    },
-                );
+                let _ = app.emit("language-pack-progress", Progress { pack: pack.id, received, total });
             })
         })
     })

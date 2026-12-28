@@ -1,4 +1,4 @@
-import { memo, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { isMobile } from "@/services/api";
 import { pdfjs, type PDFDocumentProxy, type PDFPageProxy } from "@/services/pdf";
 import { cn } from "@/utils";
@@ -8,14 +8,21 @@ import { PdfAnnotations } from "./PdfAnnotations";
 import type { PdfBitmapCache } from "./bitmapCache";
 import type { PdfFindMatch } from "./findMatches";
 import { buildOcrTextLayer, placeOcrTextLayer } from "./ocrTextLayer";
-import { bitmapDimension, cappedOutputScale, releaseCanvas, renderCanvas, type PdfPageColors } from "./pageRendering";
-import type { PdfRenderQueue, PdfRenderTicket } from "./renderQueue";
+import {
+  bitmapDimension,
+  bitmapKey,
+  cappedOutputScale,
+  previewOutputScale,
+  releaseCanvas,
+  renderCanvas,
+  type PdfPageColors,
+} from "./pageRendering";
+import { bitmapPriority, OVERSCAN_PRIORITY, type PdfRenderQueue, type PdfRenderTicket } from "./renderQueue";
 import { normalizePdfRotation, rotatePdfRect, type PdfPoint } from "./rotation";
 import { usePdfDetail } from "./usePdfDetail";
 import { usePdfFindHighlights } from "./usePdfFindHighlights";
 import type { PdfOcrLineLoader } from "./usePdfTextSources";
 
-const OVERSCAN_PRIORITY = 20;
 const FADE_MS = 120;
 
 type Rect = { x: number; y: number; w: number; h: number; p?: number };
@@ -43,6 +50,9 @@ interface PdfPageProps {
   priority: number | null;
   pageColors?: PdfPageColors;
   previewing?: boolean;
+  sideTrim?: number;
+  trimmed?: boolean;
+  onFindMargin?: (inMargin: boolean) => void;
 }
 
 interface DisplayedBitmap {
@@ -54,9 +64,31 @@ interface DisplayedBitmap {
 }
 
 export const PdfPage = memo(function PdfPage({
-  pdf, page, scale, dpr, baseW, baseH, rotation, highlights, activeId, invert, findMatches, activeFindMatch, onSize,
-  onAnnotationNavigate, onAnnotationHistory, readOcrLines,
-  queue, cache, scrollRef, priority, pageColors, previewing = false,
+  pdf,
+  page,
+  scale,
+  dpr,
+  baseW,
+  baseH,
+  rotation,
+  highlights,
+  activeId,
+  invert,
+  findMatches,
+  activeFindMatch,
+  onSize,
+  onAnnotationNavigate,
+  onAnnotationHistory,
+  readOcrLines,
+  queue,
+  cache,
+  scrollRef,
+  priority,
+  pageColors,
+  previewing = false,
+  sideTrim,
+  trimmed,
+  onFindMargin,
 }: PdfPageProps) {
   const pageRef = useRef<HTMLDivElement>(null);
   const firstCanvas = useRef<HTMLCanvasElement>(null);
@@ -65,7 +97,7 @@ export const PdfPage = memo(function PdfPage({
   const textRef = useRef<HTMLDivElement>(null);
   const textLayer = useRef<{ page: PDFPageProxy; layer: pdfjs.TextLayer } | null>(null);
   const retryOcrText = useRef<(() => void) | null>(null);
-  const current = useRef({ scale, baseW, baseH, rotation });
+  const current = useRef({ scale, rotation });
   const [readyText, setReadyText] = useState<{
     pdf: PDFDocumentProxy;
     page: number;
@@ -77,6 +109,8 @@ export const PdfPage = memo(function PdfPage({
   const ticket = useRef<PdfRenderTicket | null>(null);
   const priorityRef = useRef(priority);
   const [displayed, setDisplayed] = useState<{ cache: PdfBitmapCache; key: string }>();
+  const [measured, setMeasured] = useState<{ pdf: PDFDocumentProxy; page: number; proxy: PDFPageProxy }>();
+  const proxy = measured?.pdf === pdf && measured.page === page ? measured.proxy : null;
   const mobile = isMobile();
   const baseBudget = mobile ? 4_000_000 : 8_000_000;
   const baseSide = mobile ? 4096 : 8192;
@@ -84,8 +118,9 @@ export const PdfPage = memo(function PdfPage({
   const requestable = priority !== null;
   const background = pageColors?.background;
   const foreground = pageColors?.foreground;
-  const colors = useMemo(() => background && foreground ? { background, foreground } : undefined, [background, foreground]);
-  const cacheKey = JSON.stringify([page, colors, rotation]);
+  const colors = useMemo(() => (background && foreground ? { background, foreground } : undefined), [background, foreground]);
+  const cacheKey = bitmapKey(page, colors, rotation);
+  const previewOnly = overscan || previewing;
   const w = baseW * scale;
   const h = baseH * scale;
   const requestedDensity = scale * dpr;
@@ -95,8 +130,31 @@ export const PdfPage = memo(function PdfPage({
 
   useLayoutEffect(() => {
     priorityRef.current = priority;
-    if (priority !== null) ticket.current?.setPriority(priority);
-  }, [priority]);
+    if (priority !== null) ticket.current?.setPriority(bitmapPriority(priority, front.current?.cacheKey === cacheKey));
+  }, [priority, cacheKey]);
+
+  // Measure even the look-ahead rows, independently of the expensive text/annotation layers.
+  useLayoutEffect(() => {
+    let cancelled = false;
+    let loaded: PDFPageProxy | undefined;
+    void pdf
+      .getPage(page)
+      .then((proxy) => {
+        if (cancelled) return;
+        loaded = proxy;
+        const base = proxy.getViewport({ scale: 1 });
+        onSize(page, base.width, base.height);
+        setMeasured({ pdf, page, proxy });
+        pageRef.current?.style.setProperty("--pdf-user-unit", String(base.userUnit));
+      })
+      .catch((error) => {
+        if (!cancelled) console.warn("PDF page measurement failed", page, error);
+      });
+    return () => {
+      cancelled = true;
+      if (loaded) loaded.recordedBBoxes = null;
+    };
+  }, [pdf, page, onSize]);
 
   useLayoutEffect(() => {
     const first = firstCanvas.current;
@@ -135,7 +193,7 @@ export const PdfPage = memo(function PdfPage({
     const show = (canvas: HTMLCanvasElement, key?: string) => {
       const old = front.current?.canvas;
       front.current = { canvas, cache, cacheKey, sharpKey: key, rotation };
-      setDisplayed((current) => current?.cache === cache && current.key === cacheKey ? current : { cache, key: cacheKey });
+      setDisplayed((current) => (current?.cache === cache && current.key === cacheKey ? current : { cache, key: cacheKey }));
       canvas.style.zIndex = "1";
       canvas.style.opacity = "1";
       if (!old) return;
@@ -165,32 +223,38 @@ export const PdfPage = memo(function PdfPage({
         const context = canvas.getContext("2d", { alpha: false });
         if (context) {
           context.drawImage(bitmap, 0, 0);
-          show(canvas);
+          show(canvas, `${cacheKey}:${bitmap.width}:${bitmap.height}`);
         } else releaseCanvas(canvas);
       }
     }
-    if (!requestable || (showsPage() && (overscan || front.current?.sharpKey === sharpKey))) return;
+    if (!proxy || !requestable || (showsPage() && (previewOnly || front.current?.sharpKey === sharpKey))) return;
 
-    ticket.current = queue.enqueue(first, priorityRef.current ?? OVERSCAN_PRIORITY, async (signal) => {
-      const proxy = await pdf.getPage(page);
-      if (signal.aborted) return;
+    const rank = () => bitmapPriority(priorityRef.current ?? OVERSCAN_PRIORITY, showsPage());
+    ticket.current = queue.enqueue(first, rank(), async (signal) => {
       const viewport = proxy.getViewport({ scale: 1, rotation: normalizePdfRotation(proxy.rotate + rotation) });
       const outputScale = cappedOutputScale(viewport.width, viewport.height, baseDensity, baseBudget, baseSide);
-      const previewScale = cappedOutputScale(viewport.width, viewport.height, 1, mobile ? 550_000 : 1_500_000, 2048);
-      const draw = async (output: number, sharp: boolean) => {
+      const previewScale = previewOutputScale(viewport.width, viewport.height, mobile);
+      const draw = async (output: number, sharp: boolean, signal: AbortSignal) => {
         const canvas = backCanvas();
         try {
           await renderCanvas({
-            page: proxy, viewport, canvas, outputScale: output, colors, signal,
+            page: proxy,
+            viewport,
+            canvas,
+            outputScale: output,
+            colors,
+            signal,
             recordOperations: sharp && needsDetail && !proxy.recordedBBoxes,
           });
           if (signal.aborted) return;
-          show(canvas, sharp ? `${cacheKey}:${canvas.width}:${canvas.height}` : undefined);
+          show(canvas, `${cacheKey}:${canvas.width}:${canvas.height}`);
           const previous = cache.get(cacheKey);
           const resizeWidth = Math.min(canvas.width, bitmapDimension(viewport.width, previewScale));
           const resizeHeight = Math.min(canvas.height, bitmapDimension(viewport.height, previewScale));
-          if ((!previous || resizeWidth * resizeHeight > previous.width * previous.height * 1.4) &&
-            typeof createImageBitmap === "function") {
+          if (
+            (!previous || resizeWidth * resizeHeight > previous.width * previous.height * 1.4) &&
+            typeof createImageBitmap === "function"
+          ) {
             try {
               const bitmap = await createImageBitmap(canvas, { resizeWidth, resizeHeight, resizeQuality: "low" });
               if (signal.aborted) bitmap.close();
@@ -205,46 +269,67 @@ export const PdfPage = memo(function PdfPage({
       };
 
       // Keep the look-ahead work small. The sharp pass runs when a page becomes visible.
-      if (overscan || (!showsPage() && outputScale > previewScale * 1.4)) {
-        await draw(previewScale, false);
-      }
-      if (!overscan && !signal.aborted) await draw(outputScale, true);
+      if (previewOnly || (!showsPage() && outputScale > previewScale * 1.4)) {
+        await draw(previewScale, false, signal);
+        // Yield the slot to any other visible page still waiting for its first pixels.
+        if (!previewOnly && !signal.aborted) ticket.current = queue.enqueue(first, rank(), (next) => draw(outputScale, true, next));
+      } else await draw(outputScale, true, signal);
     });
     return () => {
       ticket.current?.cancel();
       ticket.current = null;
     };
-  }, [pdf, page, queue, cache, cacheKey, sharpKey, rotation, colors, mobile, baseDensity, baseBudget, baseSide, needsDetail, overscan, requestable]);
+  }, [
+    proxy,
+    queue,
+    cache,
+    cacheKey,
+    sharpKey,
+    rotation,
+    colors,
+    mobile,
+    baseDensity,
+    baseBudget,
+    baseSide,
+    needsDetail,
+    previewOnly,
+    requestable,
+  ]);
 
   useLayoutEffect(() => {
-    current.current = { scale, baseW, baseH, rotation };
-  }, [scale, baseW, baseH, rotation]);
+    current.current = { scale, rotation };
+  }, [scale, rotation]);
+
+  // Once built, keep the layers until unmount so scrolling a selection out of view doesn't destroy it.
+  const [layersReady, setLayersReady] = useState(false);
+  useEffect(() => {
+    if (layersReady || !requestable || previewOnly) return;
+    const start = () => setLayersReady(true);
+    if (typeof window.requestIdleCallback === "function") {
+      const id = window.requestIdleCallback(start, { timeout: 200 });
+      return () => window.cancelIdleCallback(id);
+    }
+    const id = window.setTimeout(start, 50);
+    return () => window.clearTimeout(id);
+  }, [layersReady, requestable, previewOnly]);
 
   useLayoutEffect(() => {
     const mounted = textLayer.current;
-    mounted?.layer.update({ viewport: mounted.page.getViewport({ scale, rotation: normalizePdfRotation(mounted.page.rotate + rotation) }) });
+    mounted?.layer.update({
+      viewport: mounted.page.getViewport({ scale, rotation: normalizePdfRotation(mounted.page.rotate + rotation) }),
+    });
     // update() resizes the layer for pdf.js text; an OCR layer has its own geometry.
     if (mounted && textRef.current?.dataset.ocr) placeOcrTextLayer(textRef.current, mounted.page.getViewport({ scale: 1 }), rotation);
   }, [scale, dpr, rotation]);
 
   useLayoutEffect(() => {
     const container = textRef.current;
-    const element = pageRef.current;
-    if (!container || !element) return;
+    if (!container || !layersReady || !proxy) return;
     let cancelled = false;
-    let loaded: PDFPageProxy | undefined;
     let layer: pdfjs.TextLayer | undefined;
     void (async () => {
-      const proxy = await pdf.getPage(page);
-      if (cancelled) return;
-      loaded = proxy;
       const base = proxy.getViewport({ scale: 1 });
-      const { scale, baseW, baseH, rotation } = current.current;
-      const quarterTurn = rotation % 180 !== 0;
-      const width = quarterTurn ? baseH : baseW;
-      const height = quarterTurn ? baseW : baseH;
-      if (Math.abs(base.width - width) > 0.5 || Math.abs(base.height - height) > 0.5) onSize(page, base.width, base.height);
-      element.style.setProperty("--pdf-user-unit", String(base.userUnit));
+      const { scale, rotation } = current.current;
       layer = new pdfjs.TextLayer({
         textContentSource: proxy.streamTextContent(),
         container,
@@ -267,15 +352,17 @@ export const PdfPage = memo(function PdfPage({
       }
       const renderOcr = () => {
         retryOcrText.current = null;
-        void readOcrLines(page).then((lines) => {
-          if (cancelled) return;
-          finishLayer(lines.length ? buildOcrTextLayer(container, lines, base, current.current.rotation) : nativeDivs);
-        }).catch((error) => {
-          if (cancelled) return;
-          retryOcrText.current = renderOcr;
-          container.dataset.readAloudReady = "true";
-          console.warn("PDF OCR text layer failed", page, error);
-        });
+        void readOcrLines(page)
+          .then((lines) => {
+            if (cancelled) return;
+            finishLayer(lines.length ? buildOcrTextLayer(container, lines, base, current.current.rotation) : nativeDivs);
+          })
+          .catch((error) => {
+            if (cancelled) return;
+            retryOcrText.current = renderOcr;
+            container.dataset.readAloudReady = "true";
+            console.warn("PDF OCR text layer failed", page, error);
+          });
       };
       renderOcr();
     })().catch((error) => {
@@ -292,27 +379,44 @@ export const PdfPage = memo(function PdfPage({
       container.replaceChildren();
       delete container.dataset.readAloudReady;
       delete container.dataset.ocr;
-      // The proxy outlives the virtual page, but the detail operation index can be large.
-      if (loaded) loaded.recordedBBoxes = null;
     };
-  }, [pdf, page, onSize, readOcrLines]);
+  }, [pdf, page, proxy, layersReady, readOcrLines]);
 
   useLayoutEffect(() => {
     // Find can recover from a failed OCR read while this page stays mounted.
     if (activeFindMatch || findMatches?.length) retryOcrText.current?.();
   }, [activeFindMatch, findMatches]);
 
-  const divs = readyText?.pdf === pdf && readyText.page === page && readyText.readOcrLines === readOcrLines
-    ? readyText.divs : undefined;
+  const divs = readyText?.pdf === pdf && readyText.page === page && readyText.readOcrLines === readOcrLines ? readyText.divs : undefined;
   const findRects = usePdfFindHighlights({
     divs,
-    matches: findMatches, active: activeFindMatch, pageRef, scrollRef, rotation, previewing,
+    matches: findMatches,
+    active: activeFindMatch,
+    pageRef,
+    scrollRef,
+    rotation,
+    previewing,
+    sideTrim,
+    trimmed,
+    onMargin: onFindMargin,
   });
 
   usePdfDetail({
-    pdf, pageNumber: page, pageRef, canvasRef: detailCanvas, scrollRef, scale, dpr, rotation, maxCanvasSide: baseSide, baseW, baseH, colors,
-    priority, queue, enabled: !previewing && requestable && !overscan &&
-      displayed?.cache === cache && displayed.key === cacheKey && needsDetail,
+    pdf,
+    pageNumber: page,
+    pageRef,
+    canvasRef: detailCanvas,
+    scrollRef,
+    scale,
+    dpr,
+    rotation,
+    maxCanvasSide: baseSide,
+    baseW,
+    baseH,
+    colors,
+    priority,
+    queue,
+    enabled: !previewing && requestable && !overscan && displayed?.cache === cache && displayed.key === cacheKey && needsDetail,
   });
 
   const rects = useMemo(() => {
@@ -334,7 +438,12 @@ export const PdfPage = memo(function PdfPage({
       role="group"
       aria-label={`Page ${page}`}
       className={cn("pdf-page mx-auto", invert && "pdf-dim")}
-      style={{ width: w, height: h, backgroundColor: colors?.background, ["--total-scale-factor" as string]: `calc(${scale} * var(--pdf-user-unit, 1))` }}
+      style={{
+        width: w,
+        height: h,
+        backgroundColor: colors?.background,
+        ["--total-scale-factor" as string]: `calc(${scale} * var(--pdf-user-unit, 1))`,
+      }}
     >
       <div className="pointer-events-none absolute inset-0 z-0 overflow-hidden rounded-[2px]" aria-hidden="true">
         <canvas ref={firstCanvas} className="pdf-base-canvas" width={0} height={0} style={{ opacity: 0 }} />
@@ -347,7 +456,14 @@ export const PdfPage = memo(function PdfPage({
             key={`${id}-${i}`}
             data-hl={id}
             className={cn(hlClass(color), activeId === id && "active")}
-            style={{ ...hlVars(color), left: `${r.x * 100}%`, top: `${r.y * 100}%`, width: `${r.w * 100}%`, height: `${r.h * 100}%`, pointerEvents: "none" }}
+            style={{
+              ...hlVars(color),
+              left: `${r.x * 100}%`,
+              top: `${r.y * 100}%`,
+              width: `${r.w * 100}%`,
+              height: `${r.h * 100}%`,
+              pointerEvents: "none",
+            }}
           />
         ))}
       </div>
@@ -363,7 +479,16 @@ export const PdfPage = memo(function PdfPage({
           ))}
         </div>
       )}
-      <PdfAnnotations pdf={pdf} page={page} scale={scale} rotation={rotation} onNavigate={onAnnotationNavigate} onHistory={onAnnotationHistory} />
+      {layersReady && (
+        <PdfAnnotations
+          pdf={pdf}
+          page={page}
+          scale={scale}
+          rotation={rotation}
+          onNavigate={onAnnotationNavigate}
+          onHistory={onAnnotationHistory}
+        />
+      )}
     </div>
   );
 });

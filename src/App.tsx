@@ -1,13 +1,16 @@
+import { checkWeeklyBackup } from "@/services/backup";
 import { ask, ConfirmDialog } from "@/components/ui/ConfirmDialog";
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore, type ComponentType } from "react";
 import { createHashRouter, Navigate, RouterProvider } from "react-router-dom";
 import { Toaster } from "sonner";
 import { AppShell } from "@/components/layout/AppShell";
 import { RouteError } from "@/components/layout/RouteError";
 import { EyeComfortOverlay } from "@/components/layout/EyeComfort";
+import { ImportTarget } from "@/features/documents/ImportTarget";
 import { DocumentDialogs } from "@/components/library/DocumentDialogs";
-import { TooltipProvider } from "@/components/ui";
+import { Spinner, TooltipProvider } from "@/components/ui";
 import { usePhoneLayout } from "@/components/ui/Sheet";
+import { ownTitleBar } from "@/components/layout/WindowControls";
 import { DashboardPage } from "@/pages/Dashboard";
 import { useLibrary } from "@/stores/library";
 import { useSettings } from "@/stores/settings";
@@ -25,6 +28,17 @@ import { FeedbackDialog } from "@/features/feedback/FeedbackDialog";
 import { api, isMobile, isTauri } from "@/services/api";
 import { flushUndoRemovals, hasUndoRemovals } from "@/features/undoRemoval";
 
+/** Shown while a lazily loaded page arrives on a cold start, so the shell renders straight away. */
+function PageLoading() {
+  return (
+    <div role="status" aria-label="Loading" className="grid min-h-[40vh] place-items-center text-muted">
+      <Spinner />
+    </div>
+  );
+}
+
+const page = (load: () => Promise<ComponentType>) => ({ lazy: async () => ({ Component: await load() }), HydrateFallback: PageLoading });
+
 const router = createHashRouter([
   {
     path: "/",
@@ -32,18 +46,18 @@ const router = createHashRouter([
     errorElement: <RouteError />,
     children: [
       { index: true, element: <DashboardPage /> },
-      { path: "library", lazy: async () => ({ Component: (await import("@/pages/Library")).LibraryPage }) },
-      { path: "reading", lazy: async () => ({ Component: (await import("@/pages/Library")).ReadingPage }) },
-      { path: "favorites", lazy: async () => ({ Component: (await import("@/pages/Library")).FavoritesPage }) },
-      { path: "collections", lazy: async () => ({ Component: (await import("@/pages/Collections")).CollectionsPage }) },
-      { path: "collections/:id", lazy: async () => ({ Component: (await import("@/pages/Collections")).CollectionDetailPage }) },
-      { path: "notes", lazy: async () => ({ Component: (await import("@/pages/Notes")).NotesPage }) },
-      { path: "history", lazy: async () => ({ Component: (await import("@/pages/History")).HistoryPage }) },
-      { path: "stats", lazy: async () => ({ Component: (await import("@/pages/Statistics")).StatisticsPage }) },
-      { path: "settings", lazy: async () => ({ Component: (await import("@/pages/Settings")).SettingsPage }) },
+      { path: "library", ...page(async () => (await import("@/pages/Library")).LibraryPage) },
+      { path: "reading", ...page(async () => (await import("@/pages/Library")).ReadingPage) },
+      { path: "favorites", ...page(async () => (await import("@/pages/Library")).FavoritesPage) },
+      { path: "collections", ...page(async () => (await import("@/pages/Collections")).CollectionsPage) },
+      { path: "collections/:id", ...page(async () => (await import("@/pages/Collections")).CollectionDetailPage) },
+      { path: "notes", ...page(async () => (await import("@/pages/Notes")).NotesPage) },
+      { path: "history", ...page(async () => (await import("@/pages/History")).HistoryPage) },
+      { path: "stats", ...page(async () => (await import("@/pages/Statistics")).StatisticsPage) },
+      { path: "settings", ...page(async () => (await import("@/pages/Settings")).SettingsPage) },
     ],
   },
-  { path: "/read/:id", lazy: async () => ({ Component: (await import("@/pages/Reader")).ReaderPage }), errorElement: <RouteError /> },
+  { path: "/read/:id", ...page(async () => (await import("@/pages/Reader")).ReaderPage), errorElement: <RouteError /> },
   { path: "*", element: <Navigate to="/" replace /> },
 ]);
 
@@ -51,12 +65,35 @@ const subscribePath = (cb: () => void) => router.subscribe(cb);
 const getPath = () => router.state.location.pathname;
 
 export default function App({ initialLoad }: { initialLoad: Promise<unknown> | null }) {
+  useEffect(() => {
+    if (!initialLoad) return;
+    let active = true;
+    void initialLoad.then(() => {
+      if (!active) return;
+      // The Android fast path may finish loading before React mounts. Count
+      // the same two frames only once the shell is mounted and data is ready.
+      if (!useLibrary.getState().loadFailed) {
+        requestAnimationFrame(() =>
+          requestAnimationFrame(() => {
+            if (active) void api.libraryPainted().catch(() => {});
+          }),
+        );
+      }
+      void checkWeeklyBackup();
+    });
+    const timer = window.setInterval(() => void checkWeeklyBackup(), 3600000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [initialLoad]);
   const pathname = useSyncExternalStore(subscribePath, getPath);
   const direction = useSettings((s) => s.direction);
   const phone = usePhoneLayout();
   const toastAtTop = phone && (pathname === "/" || pathname === "/library");
+  // Keep persistent import errors below the Activity button used to resolve them.
   const toastOffset = toastAtTop
-    ? { top: "calc(1rem + env(safe-area-inset-top, 0px))" }
+    ? { top: `calc(${ownTitleBar() ? "6.25rem" : "4.75rem"} + env(safe-area-inset-top, 0px))` }
     : phone && !pathname.startsWith("/read/")
       ? { bottom: "calc(4.75rem + env(safe-area-inset-bottom, 0px))" }
       : undefined;
@@ -72,10 +109,7 @@ export default function App({ initialLoad }: { initialLoad: Promise<unknown> | n
     if (!initialLoad) return;
     let disposed = false;
     (async () => {
-      await Promise.all([
-        initialLoad,
-        initImportListeners().catch(error => console.warn("Import notifications unavailable", error)),
-      ]);
+      await Promise.all([initialLoad, initImportListeners().catch((error) => console.warn("Import notifications unavailable", error))]);
       if (disposed) return;
       initAndroidImportListeners((id) => {
         const path = `/read/${id}`;
@@ -90,12 +124,19 @@ export default function App({ initialLoad }: { initialLoad: Promise<unknown> | n
         if (!documents.length) return;
         resumePendingPdfWork(documents);
         void resumeInterruptedOcr(documents);
-        api.checkMissingFiles().then((n) => { if (n) void useLibrary.getState().refreshDocuments(); }).catch(() => {});
+        api
+          .checkMissingFiles()
+          .then((n) => {
+            if (n) void useLibrary.getState().refreshDocuments();
+          })
+          .catch(() => {});
       };
       if ("requestIdleCallback" in window) requestIdleCallback(resume, { timeout: 1500 });
       else setTimeout(resume, 150);
     })();
-    return () => { disposed = true; };
+    return () => {
+      disposed = true;
+    };
   }, [initialLoad]);
 
   useEffect(() => {
@@ -120,10 +161,12 @@ export default function App({ initialLoad }: { initialLoad: Promise<unknown> | n
     });
     let disposed = false;
     let stopBack: (() => void) | undefined;
-    void listenAndroidBack(() => router.state.location.pathname === "/").then((stop) => {
-      if (disposed) stop();
-      else stopBack = stop;
-    }).catch((e) => console.warn("Could not listen for Android Back", e));
+    void listenAndroidBack(() => router.state.location.pathname === "/")
+      .then((stop) => {
+        if (disposed) stop();
+        else stopBack = stop;
+      })
+      .catch((e) => console.warn("Could not listen for Android Back", e));
     return () => {
       disposed = true;
       stopBack?.();
@@ -135,7 +178,9 @@ export default function App({ initialLoad }: { initialLoad: Promise<unknown> | n
 
   useEffect(() => {
     let pathname = getPath();
-    const flush = () => { void flushUndoRemovals(); };
+    const flush = () => {
+      void flushUndoRemovals();
+    };
     const stopRoute = router.subscribe(({ location }) => {
       if (pathname === location.pathname) return;
       pathname = location.pathname;
@@ -165,11 +210,18 @@ export default function App({ initialLoad }: { initialLoad: Promise<unknown> | n
         if (closing) return;
         closing = true;
         try {
-          if (recognising && !await ask("BookShelf is still recognising text in a scanned book. If you quit now, it will continue from the same page next time you open BookShelf.", {
-            title: "Text recognition is running",
-            okLabel: "Quit anyway",
-            cancelLabel: "Keep running",
-          })) return;
+          if (
+            recognising &&
+            !(await ask(
+              "BookShelf is still recognising text in a scanned book. If you quit now, it will continue from the same page next time you open BookShelf.",
+              {
+                title: "Text recognition is running",
+                okLabel: "Quit anyway",
+                cancelLabel: "Keep running",
+              },
+            ))
+          )
+            return;
           await flushUndoRemovals();
           await appWindow.destroy();
         } catch (err) {
@@ -181,13 +233,17 @@ export default function App({ initialLoad }: { initialLoad: Promise<unknown> | n
       if (disposed) stop();
       else unlisten = stop;
     })().catch((err) => console.warn("Could not listen for window close", err));
-    return () => { disposed = true; unlisten?.(); };
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
   }, []);
 
   return (
     <TooltipProvider delayDuration={400} skipDelayDuration={200}>
       <RouterProvider router={router} />
       <DocumentDialogs />
+      <ImportTarget />
       <OcrDialog />
       <EyeComfortOverlay />
       <Tour pathname={pathname} />

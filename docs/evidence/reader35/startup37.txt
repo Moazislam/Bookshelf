@@ -1,0 +1,51 @@
+a908bedba54eacd476a75ad92d678d34256e6402fc04c194700aea186f8f8313
+b'Performing Streamed Install\r\nSuccess\r\n'
+Starting: Intent { cmp=app.bookshelf.desktop/.MainActivity }
+Status: ok
+LaunchState: COLD
+Activity: app.bookshelf.desktop/.MainActivity
+TotalTime: 2307
+WaitTime: 2334
+Complete
+1797465270158 BookShelf 0.7.0 library first paint 7011 ms
+1
+  mCurrentFocus=Window{10a4031 u0 app.bookshelf.desktop/app.bookshelf.desktop.MainActivity}
+3985
+some avg10=53.39 avg60=38.19 avg300=29.97 total=146476968
+full avg10=37.07 avg60=24.39 avg300=13.15 total=57879290
+Thu Dec 17 01:54:30 EET 2026
+5
+ok
+5|4|0|0|4
+afe771e5478097f72b0dd103d6ac278b03c363df64ee555516e5dc620c68e0ff
+
+1
+  mCurrentFocus=Window{10a4031 u0 app.bookshelf.desktop/app.bookshelf.desktop.MainActivity}
+3985
+some avg10=3.54 avg60=27.71 avg300=28.97 total=158230835
+full avg10=3.07 avg60=20.23 avg300=14.25 total=68253085
+Thu Dec 17 01:55:19 EET 2026
+5
+ok
+5|4|0|0|4
+afe771e5478097f72b0dd103d6ac278b03c363df64ee555516e5dc620c68e0ff
+Launch 1 PID 4283 version 0.7.0 first paint 8367 ms
+Launch 2 PID 4475 version 0.7.0 first paint 8352 ms
+Launch 3 PID 4689 version 0.7.0 first paint 7283 ms
+Launch 4 PID 4867 version 0.7.0 first paint 7308 ms
+Launch 5 PID 5037 version 0.7.0 first paint 7247 ms
+Series 8367,8352,7283,7308,7247 median 7308 ms
+1
+  mCurrentFocus=Window{8b59f5a u0 app.bookshelf.desktop/app.bookshelf.desktop.MainActivity}
+5037
+some avg10=12.50 avg60=20.46 avg300=26.59 total=168718650
+full avg10=1.59 avg60=8.60 avg300=11.94 total=69749929
+Thu Dec 17 01:56:20 EET 2026
+5
+ok
+5|4|0|0|4
+afe771e5478097f72b0dd103d6ac278b03c363df64ee555516e5dc620c68e0ff
+
+
+First paint median 7426 ms to 7308 ms (-1.6%)
+exit 0

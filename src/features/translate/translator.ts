@@ -123,7 +123,10 @@ export type WorkerResponse =
 export type TranslateErrorCode = "missing-pack" | "engine" | "cancelled";
 
 export class TranslateError extends Error {
-  constructor(readonly code: TranslateErrorCode, message: string) {
+  constructor(
+    readonly code: TranslateErrorCode,
+    message: string,
+  ) {
     super(message);
     this.name = "TranslateError";
   }
@@ -239,14 +242,18 @@ export function translateParagraphs(
   if (options.signal?.aborted) return Promise.reject(new TranslateError("cancelled", "Translation cancelled"));
   return new Promise((resolve, reject) => {
     const job: Job = { id: nextId++, from, to, paragraphs, results: [], resolve, reject, ...options };
-    options.signal?.addEventListener("abort", () => {
-      if (active === job) {
-        worker?.postMessage({ type: "cancel", id: job.id } satisfies WorkerRequest);
-      } else if (queue.includes(job)) {
-        queue.splice(queue.indexOf(job), 1);
-        reject(new TranslateError("cancelled", "Translation cancelled"));
-      }
-    }, { once: true });
+    options.signal?.addEventListener(
+      "abort",
+      () => {
+        if (active === job) {
+          worker?.postMessage({ type: "cancel", id: job.id } satisfies WorkerRequest);
+        } else if (queue.includes(job)) {
+          queue.splice(queue.indexOf(job), 1);
+          reject(new TranslateError("cancelled", "Translation cancelled"));
+        }
+      },
+      { once: true },
+    );
     queue.push(job);
     pump();
   });

@@ -81,10 +81,7 @@ fn content_range_matches(range: &str, offset: u64, size: u64) -> bool {
     unit.eq_ignore_ascii_case("bytes")
         && [(start, offset), (end, size - 1), (total, size)]
             .into_iter()
-            .all(|(value, expected)| {
-                value.bytes().all(|byte| byte.is_ascii_digit())
-                    && value.parse::<u64>() == Ok(expected)
-            })
+            .all(|(value, expected)| value.bytes().all(|byte| byte.is_ascii_digit()) && value.parse::<u64>() == Ok(expected))
 }
 
 fn remove_if_present(path: &Path) -> io::Result<()> {
@@ -95,11 +92,7 @@ fn remove_if_present(path: &Path) -> io::Result<()> {
 }
 
 fn open_lock_file(path: &Path) -> io::Result<File> {
-    OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(path)
+    OpenOptions::new().write(true).create(true).truncate(false).open(path)
 }
 
 // Keep this lock in the parent and hold it while opening or removing a pack's lock.
@@ -114,9 +107,7 @@ fn try_lock_directory(dir: &Path) -> AppResult<File> {
     let lock = open_lock_file(&dir.join(LOCK_NAME))?;
     match lock.try_lock() {
         Ok(()) => Ok(lock),
-        Err(TryLockError::WouldBlock) => Err(AppError::Other(
-            "Another BookShelf window is already downloading these files".into(),
-        )),
+        Err(TryLockError::WouldBlock) => Err(AppError::Other("Another BookShelf window is already downloading these files".into())),
         Err(TryLockError::Error(err)) => Err(err.into()),
     }
 }
@@ -150,11 +141,35 @@ pub(crate) fn delete_files(dir: &Path, files: &[ModelFile]) -> AppResult<()> {
     Ok(())
 }
 
-pub(crate) fn download_files(
-    dir: &Path,
-    files: &[ModelFile],
-    mut progress: impl FnMut(u64, u64),
-) -> AppResult<()> {
+/// Writes model files shipped inside the app (checked against the manifest when the app was built)
+/// unless a complete copy is already there. Returns whether anything was written.
+pub(crate) fn install_embedded(dir: &Path, files: &[(ModelFile, &[u8])]) -> AppResult<bool> {
+    if files.iter().all(|(file, _)| file_present(dir, file)) {
+        return Ok(false);
+    }
+    if let Some(parent) = dir.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let _lock = {
+        let _parent_lock = lock_parent(dir)?;
+        fs::create_dir_all(dir)?;
+        try_lock_directory(dir)?
+    };
+    for (file, bytes) in files {
+        if file_present(dir, file) {
+            continue;
+        }
+        if file.gzip || bytes.len() as u64 != file.size {
+            return Err(AppError::Other(format!("The built-in model file {} is damaged", file.id)));
+        }
+        let partial = partial_path(dir, file);
+        fs::write(&partial, bytes)?;
+        fs::rename(&partial, dir.join(file.id))?;
+    }
+    Ok(true)
+}
+
+pub(crate) fn download_files(dir: &Path, files: &[ModelFile], mut progress: impl FnMut(u64, u64)) -> AppResult<()> {
     if let Some(parent) = dir.parent() {
         fs::create_dir_all(parent)?;
     }
@@ -172,20 +187,13 @@ pub(crate) fn download_files(
     let total: u64 = files.iter().map(|file| file.size).sum();
     let mut completed = 0;
     for file in files {
-        download_file(&agent, dir, file, |received| {
-            progress(completed + received, total)
-        })?;
+        download_file(&agent, dir, file, |received| progress(completed + received, total))?;
         completed += file.size;
     }
     Ok(())
 }
 
-fn download_file(
-    agent: &ureq::Agent,
-    dir: &Path,
-    file: &ModelFile,
-    mut progress: impl FnMut(u64),
-) -> AppResult<()> {
+fn download_file(agent: &ureq::Agent, dir: &Path, file: &ModelFile, mut progress: impl FnMut(u64)) -> AppResult<()> {
     let destination = dir.join(file.id);
     let partial = partial_path(dir, file);
     if file_present(dir, file) && (file.gzip || hash_matches(hash_file(&destination)?, file)) {
@@ -228,9 +236,7 @@ fn download_file(
             .http_status_as_error(false)
             .build()
             .call()
-            .map_err(|err| {
-                AppError::Other(format!("Could not download file {}: {err}", file.id))
-            })?;
+            .map_err(|err| AppError::Other(format!("Could not download file {}: {err}", file.id)))?;
 
         match response.status().as_u16() {
             200 => {
@@ -252,25 +258,13 @@ fn download_file(
                 retried = true;
             }
             status => {
-                return Err(AppError::Other(format!(
-                    "Unexpected download status {status} for file {}",
-                    file.id
-                )));
+                return Err(AppError::Other(format!("Unexpected download status {status} for file {}", file.id)));
             }
         }
     };
 
-    let mut hash = if received > 0 {
-        hash_file(&partial)?
-    } else {
-        Sha256::new()
-    };
-    let mut output = OpenOptions::new()
-        .create(true)
-        .write(true)
-        .append(received > 0)
-        .truncate(received == 0)
-        .open(&partial)?;
+    let mut hash = if received > 0 { hash_file(&partial)? } else { Sha256::new() };
+    let mut output = OpenOptions::new().create(true).write(true).append(received > 0).truncate(received == 0).open(&partial)?;
     let mut body = response.body_mut().as_reader();
     let mut buffer = [0; 64 * 1024];
     let mut last_progress = Instant::now();
@@ -284,10 +278,7 @@ fn download_file(
         if received > file.size {
             drop(output);
             remove_if_present(&partial)?;
-            return Err(AppError::Other(format!(
-                "Download exceeds the expected size of file {}",
-                file.id
-            )));
+            return Err(AppError::Other(format!("Download exceeds the expected size of file {}", file.id)));
         }
         hash.update(&buffer[..n]);
         output.write_all(&buffer[..n])?;
@@ -299,10 +290,7 @@ fn download_file(
 
     // A short transfer can resume. A complete file with the wrong digest cannot.
     if received != file.size {
-        return Err(AppError::Other(format!(
-            "Incomplete download of file {}",
-            file.id
-        )));
+        return Err(AppError::Other(format!("Incomplete download of file {}", file.id)));
     }
     if !hash_matches(hash, file) {
         drop(output);
@@ -336,17 +324,11 @@ fn finalise(dir: &Path, file: &ModelFile) -> AppResult<()> {
                 }
                 UnpackError::Io(err) => err,
             };
-            return Err(AppError::Other(format!(
-                "Could not unpack file {}: {err}",
-                file.id
-            )));
+            return Err(AppError::Other(format!("Could not unpack file {}: {err}", file.id)));
         }
     };
     fs::rename(&unpacked, &destination)?;
-    fs::write(
-        sibling(dir, file, "sha256"),
-        format!("{} {written}", file.sha256),
-    )?;
+    fs::write(sibling(dir, file, "sha256"), format!("{} {written}", file.sha256))?;
     remove_if_present(&partial)?;
     Ok(())
 }
@@ -374,12 +356,7 @@ fn unpack_gzip(source: &Path, target: &Path, limit: u64) -> Result<u64, UnpackEr
             // flate2 reports malformed gzip and premature EOF as these errors.
             Err(err)
                 if err.raw_os_error().is_none()
-                    && matches!(
-                        err.kind(),
-                        io::ErrorKind::InvalidInput
-                            | io::ErrorKind::InvalidData
-                            | io::ErrorKind::UnexpectedEof
-                    ) =>
+                    && matches!(err.kind(), io::ErrorKind::InvalidInput | io::ErrorKind::InvalidData | io::ErrorKind::UnexpectedEof) =>
             {
                 return Err(UnpackError::Data(err));
             }
@@ -390,10 +367,7 @@ fn unpack_gzip(source: &Path, target: &Path, limit: u64) -> Result<u64, UnpackEr
         }
         written += n as u64;
         if written > limit {
-            return Err(UnpackError::Data(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "unpacked size exceeds the limit",
-            )));
+            return Err(UnpackError::Data(io::Error::new(io::ErrorKind::InvalidData, "unpacked size exceeds the limit")));
         }
         output.write_all(&buffer[..n])?;
     }
@@ -408,33 +382,19 @@ mod tests {
     use std::io::{BufRead, BufReader};
     use std::net::TcpListener;
 
-    fn local_server(
-        response: impl Into<Vec<u8>>,
-        required_header: Option<&'static str>,
-    ) -> (String, std::thread::JoinHandle<()>) {
+    fn local_server(response: impl Into<Vec<u8>>, required_header: Option<&'static str>) -> (String, std::thread::JoinHandle<()>) {
         local_server_sequence([(response.into(), required_header)])
     }
 
-    fn local_server_sequence<const N: usize>(
-        responses: [(Vec<u8>, Option<&'static str>); N],
-    ) -> (String, std::thread::JoinHandle<()>) {
+    fn local_server_sequence<const N: usize>(responses: [(Vec<u8>, Option<&'static str>); N]) -> (String, std::thread::JoinHandle<()>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}/model", listener.local_addr().unwrap());
         let handle = std::thread::spawn(move || {
             for (response, required_range) in responses {
                 let (mut stream, _) = listener.accept().unwrap();
-                stream
-                    .set_read_timeout(Some(Duration::from_secs(5)))
-                    .unwrap();
-                let headers: Vec<_> = BufReader::new(&stream)
-                    .lines()
-                    .map(Result::unwrap)
-                    .take_while(|line| !line.is_empty())
-                    .collect();
-                let range = headers.iter().find(|line| {
-                    line.split_once(':')
-                        .is_some_and(|(name, _)| name.eq_ignore_ascii_case("range"))
-                });
+                stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+                let headers: Vec<_> = BufReader::new(&stream).lines().map(Result::unwrap).take_while(|line| !line.is_empty()).collect();
+                let range = headers.iter().find(|line| line.split_once(':').is_some_and(|(name, _)| name.eq_ignore_ascii_case("range")));
                 match required_range {
                     Some(header) => {
                         assert!(range.is_some_and(|line| line.eq_ignore_ascii_case(header)));
@@ -448,11 +408,7 @@ mod tests {
     }
 
     fn test_agent() -> ureq::Agent {
-        ureq::Agent::config_builder()
-            .proxy(None)
-            .timeout_global(Some(Duration::from_secs(5)))
-            .build()
-            .into()
+        ureq::Agent::config_builder().proxy(None).timeout_global(Some(Duration::from_secs(5))).build().into()
     }
 
     fn hello_file(url: String) -> ModelFile {
@@ -478,12 +434,7 @@ mod tests {
         let held = open_lock_file(&dir.join(LOCK_NAME)).unwrap();
         held.try_lock().unwrap();
         let busy = "Another BookShelf window is already downloading these files";
-        assert_eq!(
-            download_files(&dir, &files, |_, _| {})
-                .unwrap_err()
-                .to_string(),
-            busy
-        );
+        assert_eq!(download_files(&dir, &files, |_, _| {}).unwrap_err().to_string(), busy);
         assert_eq!(delete_files(&dir, &files).unwrap_err().to_string(), busy);
         assert_eq!(fs::read(&partial).unwrap(), b"hello");
         assert!(!installed(&dir, &files));
@@ -505,6 +456,23 @@ mod tests {
         fs::remove_file(other).unwrap();
         delete_files(&dir, &files).unwrap();
         assert!(!dir.join(LOCK_NAME).exists());
+    }
+
+    #[test]
+    fn embedded_files_are_written_once_and_damaged_ones_rejected() {
+        let parent = tempfile::tempdir().unwrap();
+        let dir = parent.path().join("pack");
+        let file = hello_file(String::new());
+        assert!(install_embedded(&dir, &[(file, b"hello")]).unwrap());
+        assert!(installed(&dir, &[file]));
+        assert!(!partial_path(&dir, &file).exists());
+        // A complete copy is left alone.
+        assert!(!install_embedded(&dir, &[(file, b"hello")]).unwrap());
+
+        fs::remove_file(dir.join(file.id)).unwrap();
+        let damaged = install_embedded(&dir, &[(file, b"hell")]).unwrap_err();
+        assert_eq!(damaged.to_string(), "The built-in model file model is damaged");
+        assert!(!installed(&dir, &[file]));
     }
 
     #[test]
@@ -535,10 +503,7 @@ mod tests {
         let partial = partial_path(dir.path(), &file);
         fs::write(&partial, b"he").unwrap();
         let mut observed = Vec::new();
-        download_file(&test_agent(), dir.path(), &file, |received| {
-            observed.push(received)
-        })
-        .unwrap();
+        download_file(&test_agent(), dir.path(), &file, |received| observed.push(received)).unwrap();
         assert_eq!(observed, [2, 5]);
         assert_eq!(fs::read(dir.path().join(file.id)).unwrap(), b"hello");
         assert!(!partial.exists());
@@ -557,10 +522,7 @@ mod tests {
         ];
         for response in invalid_responses {
             let dir = tempfile::tempdir().unwrap();
-            let (url, server) = local_server_sequence([
-                (response.into(), Some("Range: bytes=2-")),
-                (http_ok(b"hello"), None),
-            ]);
+            let (url, server) = local_server_sequence([(response.into(), Some("Range: bytes=2-")), (http_ok(b"hello"), None)]);
             let file = hello_file(url);
             let partial = partial_path(dir.path(), &file);
             fs::write(&partial, b"xx").unwrap();
@@ -580,15 +542,8 @@ mod tests {
     fn rejects_a_second_bad_range_response() {
         let dir = tempfile::tempdir().unwrap();
         let (url, server) = local_server_sequence([
-            (
-                "HTTP/1.1 416 Range Not Satisfiable\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"
-                    .into(),
-                Some("Range: bytes=2-"),
-            ),
-            (
-                "HTTP/1.1 206 Partial Content\r\nContent-Length: 3\r\n\r\nllo".into(),
-                None,
-            ),
+            ("HTTP/1.1 416 Range Not Satisfiable\r\nConnection: close\r\nContent-Length: 0\r\n\r\n".into(), Some("Range: bytes=2-")),
+            ("HTTP/1.1 206 Partial Content\r\nContent-Length: 3\r\n\r\nllo".into(), None),
         ]);
         let file = hello_file(url);
         let partial = partial_path(dir.path(), &file);
@@ -640,19 +595,10 @@ mod tests {
         let (url, server) = local_server(http_ok(&compressed), None);
         let file = gzip_file(url, &compressed);
         let mut observed = Vec::new();
-        download_file(&test_agent(), &dir, &file, |received| {
-            observed.push(received)
-        })
-        .unwrap();
+        download_file(&test_agent(), &dir, &file, |received| observed.push(received)).unwrap();
         assert_eq!(observed.last(), Some(&file.size));
-        assert_eq!(
-            fs::read(dir.join("model.bin")).unwrap(),
-            b"unpacked model bytes"
-        );
-        assert_eq!(
-            fs::read_to_string(dir.join("model.bin.sha256")).unwrap(),
-            format!("{} 20", file.sha256)
-        );
+        assert_eq!(fs::read(dir.join("model.bin")).unwrap(), b"unpacked model bytes");
+        assert_eq!(fs::read_to_string(dir.join("model.bin.sha256")).unwrap(), format!("{} 20", file.sha256));
         assert!(installed(&dir, &[file]));
         for suffix in ["part", "unpack"] {
             assert!(!sibling(&dir, &file, suffix).exists());

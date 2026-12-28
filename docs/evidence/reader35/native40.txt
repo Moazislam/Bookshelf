@@ -1,0 +1,37 @@
+versionName=0.3.1
+Active default network: none
+4
+ok
+5|4|0|0|4
+afe771e5478097f72b0dd103d6ac278b03c363df64ee555516e5dc620c68e0ff
+77c674836a574950b92184c58243b507f35f806f8d26b5213055d010777222a1
+b'Performing Streamed Install\r\nSuccess\r\n'
+Starting: Intent { cmp=app.bookshelf.desktop/.MainActivity }
+Status: ok
+LaunchState: COLD
+Activity: app.bookshelf.desktop/.MainActivity
+TotalTime: 6732
+WaitTime: 6767
+Complete
+1797467935796 BookShelf 0.7.0 library first paint 12015 ms
+1
+  mCurrentFocus=Window{4b29411 u0 app.bookshelf.desktop/app.bookshelf.desktop.MainActivity}
+4089
+some avg10=57.82 avg60=46.24 avg300=32.64 total=156930461
+full avg10=41.61 avg60=31.32 avg300=15.66 total=69460452
+Thu Dec 17 02:38:57 EET 2026
+5
+ok
+5|4|0|0|4
+afe771e5478097f72b0dd103d6ac278b03c363df64ee555516e5dc620c68e0ff
+
+
+Width cycle on the intermediate build
+{"label":"start40","x":0,"w":358,"total":5012,"column":0,"dir":"ltr","chapter":"The Glass Tide","visible":["1","2"],"offset":"","shadow":null,"saved":"epubcfi(/6/2!/4/2/1:0)"}
+{"label":"first40","x":358,"w":358,"total":5012,"column":1,"dir":"ltr","chapter":"The Glass Tide","visible":["3","4","5"],"offset":"","shadow":null,"saved":"epubcfi(/6/2!/4/8/2[entry-0-2]/1:0)"}
+{"label":"second40","x":716,"w":358,"total":5012,"column":2,"dir":"ltr","chapter":"The Glass Tide","visible":["5","6","7"],"offset":"","shadow":null,"saved":"epubcfi(/6/2!/4/12/1:107)"}
+{"label":"saved40","x":1074,"w":358,"total":5012,"column":3,"dir":"ltr","chapter":"The Glass Tide","visible":["7","8","9"],"offset":"","shadow":null,"saved":"epubcfi(/6/2!/4/16/1:223)"}
+{"label":"before40","x":1074,"w":358,"total":5012,"column":3,"dir":"ltr","chapter":"The Glass Tide","visible":["7","8","9"],"offset":"","shadow":null,"saved":"epubcfi(/6/2!/4/16/1:217)"}
+{"label":"stable40","x":1074,"w":358,"total":5012,"column":3,"dir":"ltr","chapter":"The Glass Tide","visible":["7","8","9"],"offset":"","shadow":null,"saved":"epubcfi(/6/2!/4/16/1:217)"}
+{"label":"wide40","x":856,"w":428,"total":5564,"column":2,"dir":"ltr","chapter":"The Glass Tide","visible":["5","6","7","8"],"offset":"","shadow":null,"saved":"epubcfi(/6/2!/4/16/1:217)"}
+{"label":"narrow40","x":716,"w":358,"total":5012,"column":2,"dir":"ltr","chapter":"The Glass Tide","visible":["5","6","7"],"offset":"","shadow":null,"saved":"epubcfi(/6/2!/4/16/1:217)"}

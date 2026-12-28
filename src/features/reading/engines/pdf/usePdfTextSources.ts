@@ -24,10 +24,12 @@ function createOcrPageLoader(id: string, hasIndexedOcr: boolean): PdfOcrLineLoad
       hasLines = undefined;
       throw error;
     });
-    const request = hasLines.then((available) => available ? api.getOcrLines(id, page) : []).catch((error) => {
-      if (pages.get(page) === request) pages.delete(page);
-      throw error;
-    });
+    const request = hasLines
+      .then((available) => (available ? api.getOcrLines(id, page) : []))
+      .catch((error) => {
+        if (pages.get(page) === request) pages.delete(page);
+        throw error;
+      });
     pages.set(page, request);
     return request;
   };
@@ -36,7 +38,8 @@ function createOcrPageLoader(id: string, hasIndexedOcr: boolean): PdfOcrLineLoad
 function createIndexedTextLoader(id: string): PdfIndexedTextLoader {
   let pages: Promise<Map<string, ReturnType<typeof createIndexedPageFindText>>> | undefined;
   return async (page) => {
-    pages ??= api.getIndexedPdfText(id)
+    pages ??= api
+      .getIndexedPdfText(id)
       .then((rows) => new Map(rows.map(([locator, text]) => [locator, createIndexedPageFindText(text)])))
       .catch((error) => {
         pages = undefined;
@@ -50,9 +53,15 @@ export function usePdfTextSources(pdf: PDFDocumentProxy | null, doc: Document) {
   const { id, textIndexed, textSource } = useLibrary((s) => s.byId[doc.id] ?? doc);
   const ocrRunning = useOcr((s) => !!s.jobs[id]);
   // Rendering and Find share requests until the PDF changes or OCR is run again.
-  const readOcrLines = useMemo(() => pdf && !ocrRunning && (textSource === "ocr" || textSource === "none")
-    ? createOcrPageLoader(id, textSource === "ocr") : undefined, [pdf, id, textSource, ocrRunning]);
+  const readOcrLines = useMemo(
+    () =>
+      pdf && !ocrRunning && (textSource === "ocr" || textSource === "none") ? createOcrPageLoader(id, textSource === "ocr") : undefined,
+    [pdf, id, textSource, ocrRunning],
+  );
   // Partial OCR runs can leave searchable rows before updating the document's index flags.
-  const readIndexedText = useMemo(() => pdf && !ocrRunning ? createIndexedTextLoader(id) : undefined, [pdf, id, textIndexed, textSource, ocrRunning]);
+  const readIndexedText = useMemo(
+    () => (pdf && !ocrRunning ? createIndexedTextLoader(id) : undefined),
+    [pdf, id, textIndexed, textSource, ocrRunning],
+  );
   return { readOcrLines, readIndexedText };
 }

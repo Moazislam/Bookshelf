@@ -1,0 +1,15 @@
+{"label":"outbound","x":0,"w":358,"total":1790,"column":0,"chapter":"Outbound\n\nEntry","visible":["01","02","03"],"offset":"","shadow":null}
+{"label":"left-drag","x":0,"w":358,"total":1790,"column":0,"chapter":"Outbound\n\nEntry","visible":["01","02","03","04","05","06","07"],"offset":"translate3d(-130px, 0px, 0px)","shadow":"1"}
+{"label":"second","x":358,"w":358,"total":1790,"column":1,"chapter":"Outbound\n\nEntry","visible":["04","05","06","07"],"offset":"","shadow":null}
+{"label":"cancel","x":358,"w":358,"total":1790,"column":1,"chapter":"Outbound\n\nEntry","visible":["04","05","06","07"],"offset":"","shadow":null}
+{"label":"right-drag","x":358,"w":358,"total":1920,"column":1,"chapter":"Outbound\n\nEntry","visible":["01","02","03","04","05","06","07"],"offset":"translate3d(130px, 0px, 0px)","shadow":"1"}
+{"label":"first-again","x":0,"w":358,"total":1790,"column":0,"chapter":"Outbound\n\nEntry","visible":["01","02","03"],"offset":"","shadow":null}
+{"label":"fourth","x":1074,"w":358,"total":1790,"column":3,"chapter":"Outbound\n\nEntry","visible":["11","12","13","14"],"offset":"","shadow":null}
+{"label":"restored","x":1074,"w":358,"total":1790,"column":3,"chapter":"Outbound\n\nEntry","visible":["11","12","13","14"],"offset":"","shadow":null}
+{"label":"previous","x":716,"w":358,"total":1790,"column":2,"chapter":"Outbound\n\nEntry","visible":["07","08","09","10"],"offset":"","shadow":null}
+{"label":"returned","x":1074,"w":358,"total":1790,"column":3,"chapter":"Outbound\n\nEntry","visible":["11","12","13","14"],"offset":"","shadow":null}
+{"label":"last","x":1432,"w":358,"total":1790,"column":4,"chapter":"Outbound\n\nEntry","visible":["14","15"],"offset":"","shadow":null}
+{"label":"chapter-drag","x":1432,"w":358,"total":1790,"column":4,"chapter":"Outbound\n\nEntry","visible":["14","15"],"offset":"translate3d(-145px, 0px, 0px)","shadow":"1"}
+{"label":"newchapter","x":0,"w":358,"total":1432,"column":0,"chapter":"Return\n\nEntry 0","visible":["01","02","03","04"],"offset":"","shadow":null}
+{"label":"oldchapter","x":1432,"w":358,"total":1790,"column":4,"chapter":"Outbound\n\nEntry","visible":["14","15"],"offset":"","shadow":null}
+{"label":"native","x":1074,"w":358,"total":1790,"column":3,"chapter":"Outbound\n\nEntry","visible":["11","12","13","14"],"offset":"","shadow":null}

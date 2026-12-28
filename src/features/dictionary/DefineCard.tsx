@@ -42,7 +42,9 @@ function useLookup(word: string, lang: DictionaryLanguage): Lookup {
       (entries) => alive && setResult({ key, lookup: entries.length ? { status: "ready", entries } : { status: "none" } }),
       (error) => alive && setResult({ key, lookup: { status: "error", message: errorMessage(error) } }),
     );
-    return () => { alive = false; };
+    return () => {
+      alive = false;
+    };
   }, [key, installed, lang, word]);
   if (!packs) return { status: "loading" };
   if (!pack) return { status: "unavailable" };
@@ -74,14 +76,18 @@ function DownloadPrompt({ lang, sizeBytes }: { lang: DictionaryLanguage; sizeByt
   };
   return (
     <div className="space-y-3">
-      <p className="text-[13px] text-muted">The {name} dictionary is not installed. It downloads once ({formatBytes(sizeBytes)}) and then works offline.</p>
+      <p className="text-[13px] text-muted">
+        The {name} dictionary is not installed. It downloads once ({formatBytes(sizeBytes)}) and then works offline.
+      </p>
       {download ? (
         <div className="flex items-center gap-3" role="status" aria-label={`Downloading the ${name} dictionary`}>
           <Progress value={fraction} className="flex-1" />
           <span className="w-9 text-end text-[12px] tabular-nums text-muted">{Math.round(fraction * 100)}%</span>
         </div>
       ) : (
-        <Button size="sm" disabled={busy} onClick={start}><Download /> Download {name} dictionary</Button>
+        <Button size="sm" disabled={busy} onClick={start}>
+          <Download /> Download {name} dictionary
+        </Button>
       )}
     </div>
   );
@@ -92,12 +98,20 @@ function EntryView({ entry, rtl, word }: { entry: DictionaryEntry; rtl: boolean;
     <section className="space-y-1.5">
       {entry.part && <p className="text-[11px] text-subtle">Part of the compound “{word}”</p>}
       <div className="flex flex-wrap items-baseline gap-x-2">
-        <h3 dir={rtl ? "rtl" : undefined} lang={rtl ? "ar" : undefined} className="font-serif text-xl font-medium leading-tight">{entry.headword}</h3>
-        {entry.ipa && <span className="text-[13px] text-muted" dir="ltr">{entry.ipa}</span>}
+        <h3 dir={rtl ? "rtl" : undefined} lang={rtl ? "ar" : undefined} className="font-serif text-xl font-medium leading-tight">
+          {entry.headword}
+        </h3>
+        {entry.ipa && (
+          <span className="text-[13px] text-muted" dir="ltr">
+            {entry.ipa}
+          </span>
+        )}
       </div>
       <p className="text-[12px] italic text-muted">{entry.pos}</p>
       <ol className="list-decimal space-y-1 ps-5 text-[13px] marker:text-subtle">
-        {entry.senses.map((sense, i) => <li key={i}>{sense}</li>)}
+        {entry.senses.map((sense, i) => (
+          <li key={i}>{sense}</li>
+        ))}
       </ol>
     </section>
   );
@@ -120,11 +134,20 @@ function DefineContent({ request, lang }: { request: DefineRequest; lang: Dictio
               <Skeleton className="h-3.5 w-4/5" />
             </div>
           )}
-          {lookup.status === "ready" && entries.map((entry, i) => (
-            <div key={i} className={cn(i > 0 && "border-t border-border pt-3")}><EntryView entry={entry} rtl={rtl} word={request.word} /></div>
-          ))}
-          {lookup.status === "none" && <p className="text-[13px] text-muted">No entry for “{request.word}” in the {DICTIONARY_LANGUAGE_NAMES[lang]} dictionary.</p>}
-          {lookup.status === "unavailable" && <p className="text-[13px] text-muted">The {DICTIONARY_LANGUAGE_NAMES[lang]} dictionary isn't available yet.</p>}
+          {lookup.status === "ready" &&
+            entries.map((entry, i) => (
+              <div key={i} className={cn(i > 0 && "border-t border-border pt-3")}>
+                <EntryView entry={entry} rtl={rtl} word={request.word} />
+              </div>
+            ))}
+          {lookup.status === "none" && (
+            <p className="text-[13px] text-muted">
+              No entry for “{request.word}” in the {DICTIONARY_LANGUAGE_NAMES[lang]} dictionary.
+            </p>
+          )}
+          {lookup.status === "unavailable" && (
+            <p className="text-[13px] text-muted">The {DICTIONARY_LANGUAGE_NAMES[lang]} dictionary isn't available yet.</p>
+          )}
           {lookup.status === "missing" && <DownloadPrompt lang={lang} sizeBytes={lookup.sizeBytes} />}
           {lookup.status === "error" && <p className="text-[13px] text-danger">{lookup.message}</p>}
         </div>
@@ -134,7 +157,9 @@ function DefineContent({ request, lang }: { request: DefineRequest; lang: Dictio
           <Button size="sm" variant="ghost" className="-ms-2.5" onClick={() => void openWiktionary(first.wiktionaryUrl)}>
             <ExternalLink /> View on Wiktionary
           </Button>
-        ) : <span />}
+        ) : (
+          <span />
+        )}
         <span className="whitespace-nowrap text-[11px] text-subtle">Wiktionary, CC BY-SA 4.0</span>
       </div>
     </div>
@@ -145,7 +170,9 @@ function useDismissOnDesktop() {
   const close = useDefine((s) => s.close);
   const selected = useReader((s) => s.selection);
   // The selection going away (a click elsewhere in the book) closes the card.
-  useEffect(() => { if (!selected) close(); }, [selected, close]);
+  useEffect(() => {
+    if (!selected) close();
+  }, [selected, close]);
   useEffect(() => {
     const onPointerDown = (event: PointerEvent) => {
       if (!(event.target as Element | null)?.closest?.("[data-define-card]")) close();
@@ -157,9 +184,10 @@ function useDismissOnDesktop() {
       event.stopImmediatePropagation();
       close();
     };
-    const frameDocument = useReader.getState().doc?.format === "docx"
-      ? document.querySelector<HTMLIFrameElement>("[data-reader-surface] iframe")?.contentDocument
-      : null;
+    const frameDocument =
+      useReader.getState().doc?.format === "docx"
+        ? document.querySelector<HTMLIFrameElement>("[data-reader-surface] iframe")?.contentDocument
+        : null;
     document.addEventListener("pointerdown", onPointerDown, true);
     frameDocument?.addEventListener("pointerdown", onPointerDown, true);
     window.addEventListener("keydown", onKey, true);
@@ -259,7 +287,9 @@ export function DefineHost() {
   const phone = usePhoneLayout();
   useDoubleClickDefine();
   useEffect(() => close, [close]);
-  useEffect(() => { if (request) void refreshLanguages(); }, [request]);
+  useEffect(() => {
+    if (request) void refreshLanguages();
+  }, [request]);
   const lang = useMemo(() => pickDictionaryLanguage(language, request?.word ?? ""), [language, request?.word]);
   if (phone) {
     // The sheet stays mounted so it can animate out with its last contents.

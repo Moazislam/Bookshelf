@@ -1,0 +1,101 @@
+16 December 2026 | BookShelf_API37 offline, 780x1688, density 320 | x86_64 debug
+Before upgrade version 0.3.1, schema 4, integrity ok, selected counts 5|4|0|0|4
+afe771e5478097f72b0dd103d6ac278b03c363df64ee555516e5dc620c68e0ff
+
+874db0f9d5ab0d5704b6ee147b698c433e38877ba373f673264b4a9491691b73
+b'Performing Streamed Install\r\nSuccess\r\n'
+Starting: Intent { cmp=app.bookshelf.desktop/.MainActivity }
+Status: ok
+LaunchState: COLD
+Activity: app.bookshelf.desktop/.MainActivity
+TotalTime: 2108
+WaitTime: 2118
+Complete
+1797441953849 BookShelf 0.7.0 library first paint 38712 ms
+1
+  mCurrentFocus=Window{9e523a9 u0 app.bookshelf.desktop/app.bookshelf.desktop.MainActivity}
+3518
+some avg10=76.39 avg60=69.81 avg300=27.52 total=101405176
+full avg10=51.50 avg60=29.54 avg300=9.15 total=32238010
+Wed Dec 16 19:25:54 EET 2026
+5
+ok
+5|4|0|0|4
+afe771e5478097f72b0dd103d6ac278b03c363df64ee555516e5dc620c68e0ff
+
+1
+  mCurrentFocus=Window{9e523a9 u0 app.bookshelf.desktop/app.bookshelf.desktop.MainActivity}
+3518
+some avg10=3.28 avg60=37.35 avg300=27.13 total=119000763
+full avg10=3.11 avg60=22.37 avg300=11.80 total=47634559
+Wed Dec 16 19:27:01 EET 2026
+5
+ok
+5|4|0|0|4
+afe771e5478097f72b0dd103d6ac278b03c363df64ee555516e5dc620c68e0ff
+Launch 1 PID 4194 version 0.7.0 first paint 3322 ms
+Launch 2 PID 4338 version 0.7.0 first paint 4711 ms
+Launch 3 PID 4503 version 0.7.0 first paint 4659 ms
+Launch 4 PID 4660 version 0.7.0 first paint 4692 ms
+Launch 5 PID 4819 version 0.7.0 first paint 7796 ms
+Series 3322,4711,4659,4692,7796 median 4692 ms
+1
+  mCurrentFocus=Window{f333957 u0 app.bookshelf.desktop/app.bookshelf.desktop.MainActivity}
+4819
+some avg10=7.37 avg60=24.24 avg300=25.28 total=126560613
+full avg10=0.60 avg60=11.54 avg300=10.54 total=49572966
+Wed Dec 16 19:27:50 EET 2026
+5
+ok
+5|4|0|0|4
+afe771e5478097f72b0dd103d6ac278b03c363df64ee555516e5dc620c68e0ff
+
+First paint median 7426 ms to 4692 ms (-36.8%)
+exit 0
+5
+ok
+5|4|0|0|4
+afe771e5478097f72b0dd103d6ac278b03c363df64ee555516e5dc620c68e0ff
+1
+  mCurrentFocus=Window{f333957 u0 app.bookshelf.desktop/app.bookshelf.desktop.MainActivity}
+4819
+some avg10=14.41 avg60=17.75 avg300=23.49 total=128456216
+full avg10=13.81 avg60=9.75 avg300=10.10 total=51439673
+Wed Dec 16 19:28:18 EET 2026
+--replace-launcher SHA-256 874db0f9d5ab0d5704b6ee147b698c433e38877ba373f673264b4a9491691b73 prior PID 4819
+Launch 1 PID 5094 version 0.7.0 first paint 8181 ms
+Same process and foreground window 15 seconds after paint
+19:28:27.515 emitter PID 4819 wm_on_top_resumed_lost_called
+19:28:27.517 emitter PID 665 am_kill
+19:28:27.519 emitter PID 665 wm_finish_activity
+19:28:29.687 emitter PID 665 wm_finish_activity CLEAR_TASK
+19:28:30.931 emitter PID 5094 wm_on_create_called
+19:28:30.936 emitter PID 5094 wm_on_start_called
+19:28:30.973 emitter PID 5094 wm_on_resume_called
+19:28:31.690 emitter PID 5094 wm_on_top_resumed_gained_called
+process=app.bookshelf.desktop reason=16 (PACKAGE UPDATED) subreason=0 (UNKNOWN) status=0
+          process=app.bookshelf.desktop reason=10 (USER REQUESTED) subreason=21 (FORCE STOP) status=0
+          process=app.bookshelf.desktop reason=10 (USER REQUESTED) subreason=21 (FORCE STOP) status=0
+--replace-launcher exit 0
+
+5
+ok
+5|4|0|0|4
+afe771e5478097f72b0dd103d6ac278b03c363df64ee555516e5dc620c68e0ff
+5
+ok
+5|4|0|0|4
+afe771e5478097f72b0dd103d6ac278b03c363df64ee555516e5dc620c68e0ff
+1
+  mCurrentFocus=Window{e7a55e9 u0 app.bookshelf.desktop/app.bookshelf.desktop.MainActivity}
+5094
+some avg10=9.99 avg60=20.15 avg300=23.65 total=137874728
+full avg10=3.51 avg60=9.70 avg300=10.20 total=55458980
+Wed Dec 16 19:28:55 EET 2026
+Activity replaced, PID 5094 retained one responsive WebView and the same book IDs
+--recreate exit 0
+
+5
+ok
+5|4|0|0|4
+afe771e5478097f72b0dd103d6ac278b03c363df64ee555516e5dc620c68e0ff

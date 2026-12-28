@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { BookmarkPlus, ChevronDown, Pencil, Plus, ScanText, Search, StickyNote, Trash, X } from "lucide-react";
 import { toast } from "sonner";
 import { api, errorMessage } from "@/services/api";
@@ -15,7 +15,6 @@ import { NoteEditor } from "@/components/notes/NoteEditor";
 import { TagChip } from "@/components/library/TagPicker";
 import { useDocDialogs } from "@/components/library/DocumentDialogs";
 import { useLibrary } from "@/stores/library";
-import { useSettings } from "@/stores/settings";
 import { useDebouncedValue } from "@/hooks";
 import { BackPriority, useBackHandler } from "@/hooks/useBackHandler";
 import { cn, formatBytes, formatDate, FORMAT_LABEL, relativeTime, snippetParts, STATUS_LABEL } from "@/utils";
@@ -83,7 +82,9 @@ export function SidePanel(props: SidePanelProps) {
   return (
     <Sheet
       open={props.open}
-      onOpenChange={(open) => { if (!open) props.onClose(); }}
+      onOpenChange={(open) => {
+        if (!open) props.onClose();
+      }}
       title={panelTitles[props.side]}
       backPriority={BackPriority.readerPanel}
       className="h-[min(35rem,80vh)] supports-[height:100dvh]:h-[min(35rem,80dvh)]"
@@ -100,7 +101,8 @@ function DesktopSidePanel({ side, open, onClose, children, width, maxWidth, onRe
   useBackHandler(open, onClose, BackPriority.readerPanel);
   const onPointerDown = (e: React.PointerEvent) => {
     (e.target as HTMLElement).setPointerCapture(e.pointerId);
-    const startX = e.clientX, startW = width;
+    const startX = e.clientX,
+      startW = width;
     // The "left" panel sits at the start edge, so in RTL it is on the right and grows leftwards.
     const rtl = getComputedStyle(e.currentTarget).direction === "rtl";
     const growth = (side === "left") !== rtl ? 1 : -1;
@@ -143,50 +145,46 @@ function DesktopSidePanel({ side, open, onClose, children, width, maxWidth, onRe
         role="separator"
         aria-orientation="vertical"
         aria-label="Resize panel"
-        className={cn("absolute inset-y-0 z-10 w-1.5 cursor-col-resize hover:bg-accent/30 active:bg-accent/40", side === "left" ? "-end-[3px]" : "-start-[3px]")}
+        className={cn(
+          "absolute inset-y-0 z-10 w-1.5 cursor-col-resize hover:bg-accent/30 active:bg-accent/40",
+          side === "left" ? "-end-[3px]" : "-start-[3px]",
+        )}
       />
     </aside>
   );
 }
 
-function PanelTabs<T extends string>({ value, onChange, tabs }: { value: T; onChange: (v: T) => void; tabs: { value: T; label: string; count?: number }[] }) {
-  const direction = useSettings((s) => s.direction);
-  const row = useRef<HTMLDivElement>(null);
-  const underline = useRef<HTMLSpanElement>(null);
-  const active = useRef<HTMLButtonElement>(null);
-  useLayoutEffect(() => {
-    const indicator = underline.current;
-    const button = active.current;
-    if (!indicator || !button || !row.current) return;
-    const placeUnderline = () => {
-      // Use the scrollable row's coordinates so the underline moves with the tabs. offsetLeft and the
-      // underline's left-0 origin are both physical, so this holds in RTL too.
-      if (indicator.style.transform) indicator.classList.add("transition-transform");
-      indicator.style.transform = `translateX(${button.offsetLeft + 8}px) scaleX(${Math.max(0, button.offsetWidth - 16) / 100})`;
-    };
-    placeUnderline();
-    const observer = new ResizeObserver(placeUnderline);
-    row.current.querySelectorAll("button").forEach((tab) => observer.observe(tab));
-    return () => observer.disconnect();
-  }, [value, direction]);
-
+function PanelTabs<T extends string>({
+  value,
+  onChange,
+  tabs,
+}: {
+  value: T;
+  onChange: (v: T) => void;
+  tabs: { value: T; label: string; count?: number }[];
+}) {
   return (
     <div className="shrink-0 overflow-x-auto border-b border-border [scrollbar-width:none]">
       {/* pb-1 and px-1.5: the scroller clips the 4px focus outline of the tabs at its edges. */}
-      <div ref={row} className="relative inline-flex min-w-full items-center gap-0.5 px-1.5 pb-1 pt-2 align-top">
+      <div className="relative flex w-full flex-wrap items-center gap-0.5 px-1.5 pb-1 pt-2 align-top">
         {tabs.map((t) => (
           <button
             key={t.value}
-            ref={value === t.value ? active : undefined}
             aria-pressed={value === t.value}
             onClick={() => onChange(t.value)}
-            className={cn("relative h-11 shrink-0 rounded-t-md px-2 text-[13px] font-medium max-md:active:bg-bg-subtle md:h-8", value === t.value ? "text-fg" : "text-subtle hover:text-muted")}
+            className={cn(
+              "relative h-11 shrink-0 rounded-t-md px-2 text-[13px] font-medium max-md:active:bg-bg-subtle md:h-8",
+              value === t.value ? "text-fg shadow-[inset_0_-2px_var(--accent)]" : "text-subtle hover:text-muted",
+            )}
           >
             {t.label}
-            {t.count ? <span className="ms-1.5 text-[11px] text-subtle"><bdi dir="ltr">{t.count}</bdi></span> : null}
+            {t.count ? (
+              <span className="ms-1.5 text-[11px] text-subtle">
+                <bdi dir="ltr">{t.count}</bdi>
+              </span>
+            ) : null}
           </button>
         ))}
-        <span ref={underline} aria-hidden="true" className="pointer-events-none absolute bottom-0 left-0 h-0.5 w-[100px] origin-left rounded-full bg-accent duration-(--motion-normal) ease-(--motion-ease)" />
       </div>
     </div>
   );
@@ -218,14 +216,31 @@ function TocTree({ items, depth, current }: { items: TocItem[]; depth: number; c
   );
 }
 
-function TocNode({ item, depth, engine, current }: { item: TocItem; depth: number; engine: ReturnType<typeof useReader.getState>["engine"]; current?: string }) {
+function TocNode({
+  item,
+  depth,
+  engine,
+  current,
+}: {
+  item: TocItem;
+  depth: number;
+  engine: ReturnType<typeof useReader.getState>["engine"];
+  current?: string;
+}) {
   const [open, setOpen] = useState(depth < 1);
   const isCurrent = current && item.label.trim() === current.trim();
   return (
     <li>
-      <div className={cn("group flex items-center rounded-md hover:bg-bg-subtle", isCurrent && "bg-accent-soft")} style={{ paddingInlineStart: 6 + depth * 12 }}>
+      <div
+        className={cn("group flex items-center rounded-md hover:bg-bg-subtle", isCurrent && "bg-accent-soft")}
+        style={{ paddingInlineStart: 6 + depth * 12 }}
+      >
         {item.children.length ? (
-          <button onClick={() => setOpen(!open)} className="grid size-5 shrink-0 place-items-center text-subtle" aria-label={open ? "Collapse" : "Expand"}>
+          <button
+            onClick={() => setOpen(!open)}
+            className="grid size-5 shrink-0 place-items-center text-subtle"
+            aria-label={open ? "Collapse" : "Expand"}
+          >
             <ChevronDown className={cn("size-3 transition-transform", !open && "-rotate-90 rtl:rotate-90")} />
           </button>
         ) : (
@@ -234,7 +249,11 @@ function TocNode({ item, depth, engine, current }: { item: TocItem; depth: numbe
         <button
           disabled={!item.locator}
           onClick={() => item.locator && engine?.goTo(item.locator)}
-          className={cn("min-w-0 flex-1 truncate py-1.5 pe-2 text-start text-[13px]", isCurrent ? "font-medium text-fg" : "text-muted group-hover:text-fg", !item.locator && "opacity-50")}
+          className={cn(
+            "min-w-0 flex-1 truncate py-1.5 pe-2 text-start text-[13px]",
+            isCurrent ? "font-medium text-fg" : "text-muted group-hover:text-fg",
+            !item.locator && "opacity-50",
+          )}
           title={item.label}
         >
           <bdi dir="auto">{item.label}</bdi>
@@ -272,7 +291,9 @@ function BookmarksTab() {
         </Button>
       </div>
       {bookmarks.length === 0 ? (
-        <p className="px-4 py-6 text-center text-[13px] text-subtle">No bookmarks yet. Press <bdi dir="ltr">Ctrl+D</bdi> to bookmark where you are.</p>
+        <p className="px-4 py-6 text-center text-[13px] text-subtle">
+          No bookmarks yet. Press <bdi dir="ltr">Ctrl+D</bdi> to bookmark where you are.
+        </p>
       ) : (
         <ul className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
           {bookmarks.map((b) => (
@@ -281,22 +302,45 @@ function BookmarksTab() {
                 <form
                   onSubmit={async (e) => {
                     e.preventDefault();
-                    const updated = await api.updateBookmark(b.id, label);
-                    const reader = useReader.getState();
-                    if (reader.doc?.id === doc.id) set({ bookmarks: reader.bookmarks.map((x) => (x.id === b.id ? updated : x)) });
-                    setEditing(null);
+                    try {
+                      const updated = await api.updateBookmark(b.id, label);
+                      const reader = useReader.getState();
+                      if (reader.doc?.id === doc.id) set({ bookmarks: reader.bookmarks.map((x) => (x.id === b.id ? updated : x)) });
+                      setEditing(null);
+                    } catch (error) {
+                      toast.error("Could not rename bookmark", { description: errorMessage(error) });
+                    }
                   }}
                 >
-                  <Input autoFocus dir="auto" value={label} onChange={(e) => setLabel(e.target.value)} onBlur={() => setEditing(null)} className="h-7 text-[13px]" />
+                  <Input
+                    autoFocus
+                    dir="auto"
+                    value={label}
+                    onChange={(e) => setLabel(e.target.value)}
+                    onBlur={() => setEditing(null)}
+                    className="h-7 text-[13px]"
+                  />
                 </form>
               ) : (
                 <div className="flex items-start gap-2">
                   <button className="min-w-0 flex-1 text-start" onClick={() => engine?.goTo(b.locator)}>
-                    <div className="line-clamp-2 text-[13px] font-medium"><bdi dir="auto">{b.label}</bdi></div>
+                    <div className="line-clamp-2 text-[13px] font-medium">
+                      <bdi dir="auto">{b.label}</bdi>
+                    </div>
                     <div className="text-[11px] text-subtle">{relativeTime(b.createdAt)}</div>
                   </button>
                   <div className="flex md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100">
-                    <Button variant="ghost" size="icon-sm" aria-label="Rename" onClick={() => { setEditing(b.id); setLabel(b.label); }}><Pencil /></Button>
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label="Rename"
+                      onClick={() => {
+                        setEditing(b.id);
+                        setLabel(b.label);
+                      }}
+                    >
+                      <Pencil />
+                    </Button>
                     <PanelDeleteButton label="Delete bookmark" onClick={() => deleteReaderBookmark(b)} />
                   </div>
                 </div>
@@ -328,7 +372,9 @@ function SearchTab({ onPickSearchResult }: { onPickSearchResult?: () => void }) 
     return () => window.removeEventListener("bookshelf:focus-find", on);
   }, []);
   useEffect(() => {
-    if (doc.format !== "pdf") setQ(findQuery);
+    // Adopt a query set elsewhere, but keep the space typed between words: the
+    // debounced copy is trimmed and would otherwise overwrite it mid-typing.
+    if (doc.format !== "pdf") setQ((current) => (current.trim() === findQuery ? current : findQuery));
   }, [doc.format, findQuery]);
   useEffect(() => {
     set({ findQuery: dq });
@@ -339,7 +385,9 @@ function SearchTab({ onPickSearchResult }: { onPickSearchResult?: () => void }) 
     api
       .searchInDocument(doc.id, dq)
       .then((h) => alive && setHits(h))
-      .catch((error) => { if (alive) console.warn("Could not search the document index", error); })
+      .catch((error) => {
+        if (alive) console.warn("Could not search the document index", error);
+      })
       .finally(() => alive && setLoading(false));
     return () => {
       alive = false;
@@ -355,35 +403,74 @@ function SearchTab({ onPickSearchResult }: { onPickSearchResult?: () => void }) 
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="relative p-3">
         <Search className="pointer-events-none absolute start-5.5 top-1/2 size-3.5 -translate-y-1/2 text-subtle" />
-        <Input ref={inputRef} autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find in document…" className="h-8 px-8" />
+        <Input
+          ref={inputRef}
+          autoFocus
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          placeholder="Find in document…"
+          className="h-8 px-8"
+        />
         {q && (
-          <button className="absolute end-5 top-1/2 -translate-y-1/2 text-subtle hover:text-fg" onClick={() => setQ("")} aria-label="Clear search">
+          <button
+            className="absolute end-5 top-1/2 -translate-y-1/2 text-subtle hover:text-fg"
+            onClick={() => setQ("")}
+            aria-label="Clear search"
+          >
             <X className="size-3.5" />
           </button>
         )}
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
-        {loading && <div className="flex justify-center py-4"><Spinner className="text-subtle" /></div>}
-        {!doc.textIndexed && doc.format === "pdf" && <p className="px-3 py-2 text-[12px] text-warning">This PDF is still being indexed — results may be incomplete.</p>}
+        {loading && (
+          <div className="flex justify-center py-4">
+            <Spinner className="text-subtle" />
+          </div>
+        )}
+        {!doc.textIndexed && doc.format === "pdf" && (
+          <p className="px-3 py-2 text-[12px] text-warning">This PDF is still being indexed — results may be incomplete.</p>
+        )}
         {needsOcr(libDoc) && (
           <div className="px-3 py-4 text-center text-[13px] text-subtle">
-            <p>{doc.format === "cbz" ? "This comic contains images only" : "This looks like a scanned book"}, so there is no text to search yet.</p>
+            <p>
+              {doc.format === "cbz" ? "This comic contains images only" : "This looks like a scanned book"}, so there is no text to search
+              yet.
+            </p>
             <Button size="sm" variant="secondary" className="mt-3" onClick={() => useOcr.getState().openDialog(doc.id)}>
-              <ScanText /> {ocrJob ? `Recognising text… ${ocrJob.total ? Math.round((ocrJob.done / ocrJob.total) * 100) : 0}%` : "Recognise text (OCR)"}
+              <ScanText />{" "}
+              {ocrJob ? `Recognising text… ${ocrJob.total ? Math.round((ocrJob.done / ocrJob.total) * 100) : 0}%` : "Recognise text (OCR)"}
             </Button>
           </div>
         )}
-        {sorted && sorted.length === 0 && !loading && <p className="px-3 py-6 text-center text-[13px] text-subtle">No matches for “{dq}”.</p>}
+        {sorted && sorted.length === 0 && !loading && (
+          <p className="px-3 py-6 text-center text-[13px] text-subtle">No matches for “{dq}”.</p>
+        )}
         {sorted?.map((h, i) => (
-          <button key={i} onClick={() => {
-            if (engine?.find && doc.format === "pdf") {
-              engine.find(dq, h.locator);
-              onPickSearchResult?.();
-            } else engine?.goTo(h.locator);
-          }} className="block w-full rounded-md px-2.5 py-2 text-start hover:bg-bg-subtle">
-            <div className="mb-0.5 text-[11px] font-medium text-subtle"><bdi dir="auto">{h.label ?? (doc.format === "pdf" ? `Page ${h.locator}` : "Match")}</bdi></div>
+          <button
+            key={i}
+            onClick={() => {
+              if (engine?.find && doc.format === "pdf") {
+                engine.find(dq, h.locator);
+                onPickSearchResult?.();
+              } else engine?.goTo(h.locator);
+            }}
+            className="block w-full rounded-md px-2.5 py-2 text-start hover:bg-bg-subtle"
+          >
+            <div className="mb-0.5 text-[11px] font-medium text-subtle">
+              <bdi dir="auto">{h.label ?? (doc.format === "pdf" ? `Page ${h.locator}` : "Match")}</bdi>
+            </div>
             <div className="line-clamp-3 text-[13px] text-muted">
-              <bdi dir="auto">{snippetParts(h.snippet).map((p, j) => (p.hit ? <mark key={j} className="rounded-sm bg-accent-soft px-0.5 text-fg">{p.text}</mark> : <span key={j}>{p.text}</span>))}</bdi>
+              <bdi dir="auto">
+                {snippetParts(h.snippet).map((p, j) =>
+                  p.hit ? (
+                    <mark key={j} className="rounded-sm bg-accent-soft px-0.5 text-fg">
+                      {p.text}
+                    </mark>
+                  ) : (
+                    <span key={j}>{p.text}</span>
+                  ),
+                )}
+              </bdi>
             </div>
           </button>
         ))}
@@ -394,7 +481,15 @@ function SearchTab({ onPickSearchResult }: { onPickSearchResult?: () => void }) 
 
 export type LeftTab = "contents" | "pages" | "bookmarks" | "search";
 
-export function LeftPanel({ tab, setTab, onPickSearchResult }: { tab: LeftTab; setTab: (t: LeftTab) => void; onPickSearchResult?: () => void }) {
+export function LeftPanel({
+  tab,
+  setTab,
+  onPickSearchResult,
+}: {
+  tab: LeftTab;
+  setTab: (t: LeftTab) => void;
+  onPickSearchResult?: () => void;
+}) {
   const doc = useReader((s) => s.doc)!;
   const toc = useReader((s) => s.toc);
   const bookmarks = useReader((s) => s.bookmarks);
@@ -417,13 +512,34 @@ export function LeftPanel({ tab, setTab, onPickSearchResult }: { tab: LeftTab; s
             <TocTree items={toc} depth={0} current={location?.label} />
           </div>
         ) : (
-          <p className="px-4 py-8 text-center text-[13px] text-subtle">This document has no table of contents.</p>
+          <div className="p-4 text-center text-sm text-muted">
+            <p>This document has no table of contents.</p>
+            {doc.format === "pdf" && (
+              <Button className="mt-3" onClick={() => setTab("pages")}>
+                View page thumbnails
+              </Button>
+            )}
+          </div>
         ))}
-      {current === "pages" && doc.format === "pdf" && <div className="min-h-0 flex-1"><PdfThumbnails current={location?.page ?? 1} onPick={(p) => engine?.goTo(String(p))} /></div>}
-      {current === "pages" && doc.format === "cbz" && <div className="min-h-0 flex-1"><ComicThumbnails doc={doc} current={location?.page ?? 1} onPick={(p) => engine?.goTo(String(p))} /></div>}
+      {current === "pages" && doc.format === "pdf" && (
+        <div className="min-h-0 flex-1">
+          <PdfThumbnails current={location?.page ?? 1} onPick={(p) => engine?.goTo(String(p))} />
+        </div>
+      )}
+      {current === "pages" && doc.format === "cbz" && (
+        <div className="min-h-0 flex-1">
+          <ComicThumbnails doc={doc} current={location?.page ?? 1} onPick={(p) => engine?.goTo(String(p))} />
+        </div>
+      )}
       {current === "pages" && doc.format === "pptx" && (
         <div className="min-h-0 flex-1">
-          <Suspense fallback={<div className="flex justify-center p-4"><Spinner /></div>}>
+          <Suspense
+            fallback={
+              <div className="flex justify-center p-4">
+                <Spinner />
+              </div>
+            }
+          >
             <PptxThumbnails />
           </Suspense>
         </div>
@@ -444,32 +560,67 @@ function HighlightsTab() {
   const [filter, setFilter] = useState<HighlightColor | "all">("all");
   const shown = filter === "all" ? highlights : highlights.filter((h) => h.color === filter);
   if (doc.format === "cbz" || doc.format === "pptx") {
-    return <EmptyState icon={StickyNote} title={doc.format === "pptx" ? "Slide highlights unavailable" : "No text to highlight"} description={doc.format === "pptx" ? "You can bookmark slides and add notes." : "Comics are image-only. Use bookmarks and notes instead."} className="py-10" />;
+    return (
+      <EmptyState
+        icon={StickyNote}
+        title={doc.format === "pptx" ? "Slide highlights unavailable" : "No text to highlight"}
+        description={
+          doc.format === "pptx" ? "You can bookmark slides and add notes." : "Comics are image-only. Use bookmarks and notes instead."
+        }
+        className="py-10"
+      />
+    );
   }
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {/* Many custom colours wrap onto more rows; the gaps leave room for the ring and focus outline. */}
       <div className="flex flex-wrap items-center gap-1.5 px-3 py-2.5">
-        <button onClick={() => setFilter("all")} className={cn("h-6 shrink-0 rounded-full px-2.5 text-[12px] font-medium", filter === "all" ? "bg-fg text-bg" : "text-muted hover:bg-bg-subtle")}>All</button>
+        <button
+          onClick={() => setFilter("all")}
+          className={cn(
+            "h-6 shrink-0 rounded-full px-2.5 text-[12px] font-medium",
+            filter === "all" ? "bg-fg text-bg" : "text-muted hover:bg-bg-subtle",
+          )}
+        >
+          All
+        </button>
         {[...HIGHLIGHT_COLORS, ...new Set(highlights.map((h) => h.color).filter(isCustomColor))].map((c) => (
-          <button key={c} onClick={() => setFilter(c)} aria-label={`Show ${c}`} className={cn("size-5 shrink-0 rounded-full border-2 border-sidebar", filter === c && "ring-2 ring-fg/40")} style={{ background: swatchOf(c) }} />
+          <button
+            key={c}
+            onClick={() => setFilter(c)}
+            aria-label={`Show ${c}`}
+            className={cn("size-5 shrink-0 rounded-full border-2 border-sidebar", filter === c && "ring-2 ring-fg/40")}
+            style={{ background: swatchOf(c) }}
+          />
         ))}
       </div>
       {shown.length === 0 ? (
-        <p className="px-5 py-8 text-center text-[13px] text-subtle">{highlights.length ? "No highlights in this colour." : "Select text in the document to highlight it."}</p>
+        <p className="px-5 py-8 text-center text-[13px] text-subtle">
+          {highlights.length ? "No highlights in this colour." : "Select text in the document to highlight it."}
+        </p>
       ) : (
         <ul className="min-h-0 flex-1 space-y-1 overflow-y-auto px-2 pb-3">
           {shown.map((h) => (
             <li key={h.id} className="group flex items-start gap-1 rounded-md hover:bg-bg-subtle focus-within:bg-bg-subtle">
-              <button
-                onClick={() => jumpToHighlight(h)}
-                className="flex min-w-0 flex-1 gap-2.5 rounded-md px-2.5 py-2 text-start"
-              >
+              <button onClick={() => jumpToHighlight(h)} className="flex min-w-0 flex-1 gap-2.5 rounded-md px-2.5 py-2 text-start">
                 <span className="mt-0.5 w-[3px] shrink-0 self-stretch rounded-full" style={{ background: swatchOf(h.color) }} />
                 <span className="min-w-0 flex-1">
-                  <span className="line-clamp-4 font-reading text-[13px] leading-relaxed text-fg"><bdi dir="auto">{h.text}</bdi></span>
-                  {h.comment && <span className="mt-1.5 block rounded-md bg-surface px-2 py-1.5 text-[12px] text-muted ring-1 ring-border"><bdi dir="auto">{h.comment}</bdi></span>}
-                  <span className="mt-1 block text-[11px] text-subtle">{[h.label, relativeTime(h.createdAt)].filter(Boolean).join(" · ")}</span>
+                  <span className="line-clamp-4 font-reading text-[13px] leading-relaxed text-fg">
+                    <bdi dir="auto">{h.text}</bdi>
+                  </span>
+                  {h.comment && (
+                    <span className="mt-1.5 block rounded-md bg-surface px-2 py-1.5 text-[12px] text-muted ring-1 ring-border">
+                      <bdi dir="auto">{h.comment}</bdi>
+                    </span>
+                  )}
+                  <span className="mt-1 block text-[11px] text-subtle">
+                    {h.label && (
+                      <>
+                        <bdi dir="ltr">{h.label}</bdi> ·{" "}
+                      </>
+                    )}
+                    <bdi dir="ltr">{relativeTime(h.createdAt)}</bdi>
+                  </span>
                 </span>
               </button>
               <PanelDeleteButton
@@ -491,28 +642,44 @@ function NotesTab({ openNoteId, setOpenNoteId }: { openNoteId: string | null; se
   const visibleNotes = useVisibleReaderItems(notes);
   useEffect(() => {
     let alive = true;
-    api.listNotes(doc.id).then((loaded) => {
-      if (alive) setNotes(loaded);
-    }).catch((error) => {
-      if (!alive) return;
-      console.warn("Could not load document notes", error);
-      setNotes([]);
-    });
-    return () => { alive = false; };
+    api
+      .listNotes(doc.id)
+      .then((loaded) => {
+        if (alive) setNotes(loaded);
+      })
+      .catch((error) => {
+        if (!alive) return;
+        console.warn("Could not load document notes", error);
+        setNotes([]);
+      });
+    return () => {
+      alive = false;
+    };
   }, [doc.id, openNoteId]);
   const open = visibleNotes?.find((n) => n.id === openNoteId);
 
   const create = async () => {
-    const n = await api.createNote({ documentId: doc.id, title: "", body: "" });
-    setNotes((current) => [n, ...(current ?? [])]);
-    setOpenNoteId(n.id);
+    try {
+      const n = await api.createNote({ documentId: doc.id, title: "", body: "" });
+      setNotes((current) => [n, ...(current ?? [])]);
+      setOpenNoteId(n.id);
+    } catch (error) {
+      toast.error("Could not create note", { description: errorMessage(error) });
+    }
   };
 
   if (open) {
     return (
       <div className="flex min-h-0 flex-1 flex-col">
         <div className="flex items-center gap-2 px-3 py-2">
-          <Button variant="ghost" size="sm" onClick={() => setOpenNoteId(null)}><span><span className="inline-block rtl:-scale-x-100" aria-hidden="true">←</span> All notes</span></Button>
+          <Button variant="ghost" size="sm" onClick={() => setOpenNoteId(null)}>
+            <span>
+              <span className="inline-block rtl:-scale-x-100" aria-hidden="true">
+                ←
+              </span>{" "}
+              All notes
+            </span>
+          </Button>
           <PanelDeleteButton
             className="ms-auto"
             label="Delete note"
@@ -523,10 +690,18 @@ function NotesTab({ openNoteId, setOpenNoteId }: { openNoteId: string | null; se
           />
         </div>
         {open.highlightText && (
-          <blockquote className="mx-3 mb-2 border-s-2 border-accent ps-3 font-reading text-[13px] italic text-muted line-clamp-4"><bdi dir="auto">{open.highlightText}</bdi></blockquote>
+          <blockquote className="mx-3 mb-2 border-s-2 border-accent ps-3 font-reading text-[13px] italic text-muted line-clamp-4">
+            <bdi dir="auto">{open.highlightText}</bdi>
+          </blockquote>
         )}
         <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-4">
-          <NoteEditor key={open.id} note={open} compact autoFocus onSaved={(n) => setNotes((ns) => ns?.map((x) => (x.id === n.id ? n : x)) ?? ns)} />
+          <NoteEditor
+            key={open.id}
+            note={open}
+            compact
+            autoFocus
+            onSaved={(n) => setNotes((ns) => ns?.map((x) => (x.id === n.id ? n : x)) ?? ns)}
+          />
         </div>
       </div>
     );
@@ -534,19 +709,29 @@ function NotesTab({ openNoteId, setOpenNoteId }: { openNoteId: string | null; se
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="p-3">
-        <Button className="w-full" onClick={create}><Plus /> New note</Button>
+        <Button className="w-full" onClick={create}>
+          <Plus /> New note
+        </Button>
       </div>
       {visibleNotes === null ? (
-        <div className="flex justify-center py-6"><Spinner className="text-subtle" /></div>
+        <div className="flex justify-center py-6">
+          <Spinner className="text-subtle" />
+        </div>
       ) : visibleNotes.length === 0 ? (
-        <p className="px-5 py-6 text-center text-[13px] text-subtle">Notes you write about this document live here and in your Notes workspace.</p>
+        <p className="px-5 py-6 text-center text-[13px] text-subtle">
+          Notes you write about this document live here and in your Notes workspace.
+        </p>
       ) : (
         <ul className="min-h-0 flex-1 space-y-1 overflow-y-auto px-2 pb-3">
           {visibleNotes.map((n) => (
             <li key={n.id}>
               <button onClick={() => setOpenNoteId(n.id)} className="w-full rounded-md px-2.5 py-2 text-start hover:bg-bg-subtle">
-                <div className="truncate text-[13px] font-medium"><bdi dir="auto">{n.title || "Untitled note"}</bdi></div>
-                <div className="line-clamp-2 text-[12px] text-muted"><bdi dir="auto">{n.body.replace(/[#>*_`\-[\]]/g, "").slice(0, 160) || "Empty"}</bdi></div>
+                <div className="truncate text-[13px] font-medium">
+                  <bdi dir="auto">{n.title || "Untitled note"}</bdi>
+                </div>
+                <div className="line-clamp-2 text-[12px] text-muted">
+                  <bdi dir="auto">{n.body.replace(/[#>*_`\-[\]]/g, "").slice(0, 160) || "Empty"}</bdi>
+                </div>
                 <div className="mt-0.5 text-[11px] text-subtle">{relativeTime(n.updatedAt)}</div>
               </button>
             </li>
@@ -577,7 +762,9 @@ function InfoTab() {
   ];
   return (
     <div className="min-h-0 flex-1 overflow-y-auto p-4">
-      <h3 className="font-serif text-[18px] font-medium leading-snug"><bdi dir="auto">{live.title}</bdi></h3>
+      <h3 className="font-serif text-[18px] font-medium leading-snug">
+        <bdi dir="auto">{live.title}</bdi>
+      </h3>
       <div className="mt-3">
         <div className="mb-1 flex justify-between text-[12px] text-subtle">
           <span>Progress</span>
@@ -585,7 +772,11 @@ function InfoTab() {
         </div>
         <Progress value={location?.progress ?? live.progress} />
       </div>
-      {live.description && <p className="mt-4 text-[13px] leading-relaxed text-muted"><bdi dir="auto">{live.description}</bdi></p>}
+      {live.description && (
+        <p className="mt-4 text-[13px] leading-relaxed text-muted">
+          <bdi dir="auto">{live.description}</bdi>
+        </p>
+      )}
       <dl className="mt-4 divide-y divide-border text-[13px]">
         {rows.map(([k, v]) => (
           <div key={k} className="flex justify-between gap-4 py-1.5">
@@ -603,25 +794,52 @@ function InfoTab() {
         </div>
       )}
       {live.collectionIds.length > 0 && (
-        <p className="mt-3 text-[12px] text-muted">In {live.collectionIds.map((id) => collections.find((c) => c.id === id)?.name).filter(Boolean).join(", ")}</p>
+        <p className="mt-3 text-[12px] text-muted">
+          In{" "}
+          {live.collectionIds
+            .map((id) => collections.find((c) => c.id === id)?.name)
+            .filter(Boolean)
+            .join(", ")}
+        </p>
       )}
-      <p className="selectable mt-4 break-all text-[11px] text-subtle"><bdi dir="ltr">{live.path}</bdi></p>
-      <Button className="mt-4 w-full" onClick={() => openEdit(live.id)}><Pencil /> Edit details</Button>
+      <p className="selectable mt-4 break-all text-[11px] text-subtle">
+        <bdi dir="ltr">{live.path}</bdi>
+      </p>
+      <Button className="mt-4 w-full" onClick={() => openEdit(live.id)}>
+        <Pencil /> Edit details
+      </Button>
     </div>
   );
 }
 
 export type RightTab = "highlights" | "notes" | "info";
 
-export function RightPanel({ tab, setTab, openNoteId, setOpenNoteId }: { tab: RightTab; setTab: (t: RightTab) => void; openNoteId: string | null; setOpenNoteId: (id: string | null) => void }) {
+export function RightPanel({
+  tab,
+  setTab,
+  openNoteId,
+  setOpenNoteId,
+}: {
+  tab: RightTab;
+  setTab: (t: RightTab) => void;
+  openNoteId: string | null;
+  setOpenNoteId: (id: string | null) => void;
+}) {
   const count = useReader((s) => s.highlights.length);
   return (
     <>
-      <PanelTabs value={tab} onChange={setTab} tabs={[{ value: "highlights", label: "Highlights", count }, { value: "notes", label: "Notes" }, { value: "info", label: "Info" }]} />
+      <PanelTabs
+        value={tab}
+        onChange={setTab}
+        tabs={[
+          { value: "highlights", label: "Highlights", count },
+          { value: "notes", label: "Notes" },
+          { value: "info", label: "Info" },
+        ]}
+      />
       {tab === "highlights" && <HighlightsTab />}
       {tab === "notes" && <NotesTab openNoteId={openNoteId} setOpenNoteId={setOpenNoteId} />}
       {tab === "info" && <InfoTab />}
     </>
   );
 }
-

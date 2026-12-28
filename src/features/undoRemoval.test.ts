@@ -7,10 +7,12 @@ interface ToastOptions {
   onAutoClose: () => void;
 }
 
-const toast = vi.hoisted(() => Object.assign(vi.fn<(message: string, options: ToastOptions) => string>(), {
-  dismiss: vi.fn(),
-  error: vi.fn(),
-}));
+const toast = vi.hoisted(() =>
+  Object.assign(vi.fn<(message: string, options: ToastOptions) => string>(), {
+    dismiss: vi.fn(),
+    error: vi.fn(),
+  }),
+);
 vi.mock("sonner", () => ({ toast }));
 vi.mock("@/services/api", () => ({ errorMessage: (e: Error) => e.message }));
 
@@ -58,7 +60,12 @@ describe("undo removal", () => {
 
   it("flushes pending deletions immediately and waits for them to finish", async () => {
     let finish!: () => void;
-    const commit = vi.fn(() => new Promise<void>((resolve) => { finish = resolve; }));
+    const commit = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        }),
+    );
     const first = queue(commit);
     const second = queue();
     const flushed = flushUndoRemovals();
@@ -84,7 +91,11 @@ describe("undo removal", () => {
 
   it("restores the items when the database write fails", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
-    const { restore, options } = queue(vi.fn(async () => { throw new Error("Database busy"); }));
+    const { restore, options } = queue(
+      vi.fn(async () => {
+        throw new Error("Database busy");
+      }),
+    );
     options.onAutoClose();
     await waitForUndoRemovals();
 

@@ -26,7 +26,7 @@ function sortOcrRows(lines: readonly OcrLine[]) {
   }
   return rows.map((row) => {
     const rtl = row.filter((line) => isRtlText(line.text)).length * 2 >= row.length;
-    return row.sort((a, b) => rtl ? b.x - a.x : a.x - b.x);
+    return row.sort((a, b) => (rtl ? b.x - a.x : a.x - b.x));
   });
 }
 
@@ -34,17 +34,13 @@ export function sortOcrLines(lines: readonly OcrLine[]) {
   return sortOcrRows(lines).flat();
 }
 
-export function ocrLineStyle(
-  line: Pick<OcrLine, "x" | "y" | "w" | "h">,
-  viewport: OcrViewport,
-  measuredWidth: number,
-) {
+export function ocrLineStyle(line: Pick<OcrLine, "x" | "y" | "w" | "h">, viewport: OcrViewport, measuredWidth: number) {
   const height = line.h * viewport.height;
   return {
     left: `${line.x * 100}%`,
     top: `${line.y * 100}%`,
     fontHeight: `${height / viewport.userUnit}px`,
-    scaleX: measuredWidth > 0 ? line.w * viewport.width * MEASUREMENT_FONT_SIZE / (height * measuredWidth) : 1,
+    scaleX: measuredWidth > 0 ? (line.w * viewport.width * MEASUREMENT_FONT_SIZE) / (height * measuredWidth) : 1,
   };
 }
 

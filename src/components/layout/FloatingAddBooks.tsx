@@ -59,14 +59,20 @@ export function FloatingAddBooks() {
         aria-label="Add books"
         data-tour="add"
         onClick={() => void pickAndImportFiles()}
-        className="absolute bottom-[16px] end-[16px] z-20 flex h-[56px] items-center rounded-full bg-accent px-[16px] text-sm font-semibold text-accent-fg shadow-lg ring-1 ring-black/5 motion-safe:transition-transform motion-safe:duration-200 motion-safe:active:scale-95 active:brightness-95"
+        className="absolute bottom-[calc(var(--dock-space)+16px)] end-[16px] z-20 flex h-[56px] items-center rounded-full bg-accent px-[16px] text-sm font-medium text-accent-fg shadow-lg motion-safe:transition-transform motion-safe:active:scale-95 active:brightness-95"
       >
         <Plus aria-hidden="true" className="size-[24px] shrink-0" />
-        <span aria-hidden="true" className={cn(
-          "overflow-hidden whitespace-nowrap motion-safe:transition-[max-width,opacity] motion-safe:duration-200 motion-safe:ease-(--motion-ease)",
-          compact ? "max-w-0 opacity-0" : "max-w-[8em] opacity-100",
-        )}>
-          <span className="ps-2 pe-1">Add books</span>
+        <span
+          aria-hidden="true"
+          className={cn(
+            // The narrowest phones have no room for the words beside the page's own controls.
+            "grid whitespace-nowrap max-[359px]:hidden motion-safe:transition-[grid-template-columns,opacity]",
+            compact ? "grid-cols-[0fr] opacity-0" : "grid-cols-[1fr] opacity-100",
+          )}
+        >
+          <span className="min-w-0 overflow-hidden">
+            <span className="ps-2 pe-1">Add books</span>
+          </span>
         </span>
       </button>
     </div>

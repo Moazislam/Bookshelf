@@ -1,3 +1,10 @@
+export const OVERSCAN_PRIORITY = 20;
+
+// A visible page without pixels comes before any sharp or detail pass.
+export function bitmapPriority(priority: number, refining: boolean) {
+  return refining && priority < OVERSCAN_PRIORITY ? 12 + priority / 4 : priority;
+}
+
 export interface PdfRenderTicket {
   cancel: () => void;
   setPriority: (priority: number) => void;
@@ -25,7 +32,10 @@ export class PdfRenderQueue {
         this.pending.delete(task);
         task.controller.abort();
       },
-      setPriority: (value) => { task.priority = value; },
+      setPriority: (value) => {
+        task.priority = value;
+        if (this.pending.has(task)) this.schedule();
+      },
     };
   }
 
@@ -48,6 +58,8 @@ export class PdfRenderQueue {
           if (!next || task.priority < next.priority) next = task;
         }
         if (!next) break;
+        // Keep one slot available for a newly visible page during fast scrolls.
+        if (next.priority >= OVERSCAN_PRIORITY && [...this.active].some((task) => task.priority >= OVERSCAN_PRIORITY)) break;
         this.pending.delete(next);
         this.active.add(next);
         void this.run(next);

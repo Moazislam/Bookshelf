@@ -6,7 +6,7 @@ import { useReader, locateQuote, paintMark, quoteFrom } from "../store";
 import { useTouchSelection } from "../useTouchSelection";
 import { EngineError, EngineLoading, readingTextStyle, useReadingPalette, useTypography } from "./common";
 import type { Document } from "@/types";
-import { markFindMatches, offsetOf, pointFromOffset, wrapRange } from "./domText";
+import { charRect, markFindMatches, offsetOf, wrapRange } from "./domText";
 import { readFlowAloud, useReadAloudHighlight } from "./readAloudSource";
 import { readingLanguage } from "./readingLanguage";
 
@@ -27,6 +27,8 @@ export function TextEngine({ doc, initial }: { doc: Document; initial: string | 
   const contentRef = useRef<HTMLDivElement>(null);
   const restored = useRef(false);
   const lastOffset = useRef(0);
+  // How far below the top of the viewport the character at lastOffset is drawn, once measured.
+  const lastOffsetTop = useRef<number | null>(null);
   const readAloudHighlight = useReadAloudHighlight();
 
   useEffect(() => {
@@ -34,7 +36,7 @@ export function TextEngine({ doc, initial }: { doc: Document; initial: string | 
     api
       .readTextDocument(doc.id)
       .then((t) => alive && setSource(t))
-      .catch((e) => alive && setError(typeof e === "string" ? e : e?.message ?? "Could not read file"));
+      .catch((e) => alive && setError(typeof e === "string" ? e : (e?.message ?? "Could not read file")));
     return () => {
       alive = false;
     };
@@ -91,32 +93,44 @@ export function TextEngine({ doc, initial }: { doc: Document; initial: string | 
   }, [html, highlights, findQuery, active?.id, source]);
 
   const scrollToOffset = useCallback((offset: number, smooth = false) => {
-    const root = contentRef.current, sc = scrollRef.current;
+    const root = contentRef.current,
+      sc = scrollRef.current;
     if (!root || !sc) return;
-    const p = pointFromOffset(root, offset);
-    if (!p) return;
-    const r = document.createRange();
-    r.setStart(p.node, p.offset);
-    r.setEnd(p.node, Math.min(p.node.data.length, p.offset + 1));
-    const rect = r.getBoundingClientRect();
+    const rect = charRect(root, offset);
+    if (!rect) return;
     const top = sc.scrollTop + rect.top - sc.getBoundingClientRect().top - 40;
     sc.scrollTo({ top: Math.max(0, top), behavior: smooth ? "smooth" : "auto" });
   }, []);
 
   const report = useCallback(() => {
-    const sc = scrollRef.current, root = contentRef.current;
+    const sc = scrollRef.current,
+      root = contentRef.current;
     if (!sc || !root) return;
     const b = sc.getBoundingClientRect();
     const cr = root.getBoundingClientRect();
-    const caret = (document as unknown as { caretRangeFromPoint?: (x: number, y: number) => Range | null }).caretRangeFromPoint?.(cr.left + 4, Math.max(b.top + 8, cr.top + 2));
+    const caret = (document as unknown as { caretRangeFromPoint?: (x: number, y: number) => Range | null }).caretRangeFromPoint?.(
+      cr.left + 4,
+      Math.max(b.top + 8, cr.top + 2),
+    );
     let offset = lastOffset.current;
     if (caret && root.contains(caret.startContainer)) offset = offsetOf(root, caret.startContainer, caret.startOffset);
     lastOffset.current = offset;
+    const at = charRect(root, offset);
+    lastOffsetTop.current = at ? at.top - b.top : null;
     const max = sc.scrollHeight - sc.clientHeight;
     const progress = max > 0 ? sc.scrollTop / max : 1;
     const screen = Math.floor(sc.scrollTop / Math.max(1, sc.clientHeight));
     const total = Math.max(1, Math.ceil(sc.scrollHeight / Math.max(1, sc.clientHeight)));
-    set({ location: { locator: `c${offset}`, progress, label: `${Math.round(progress * 100)}%`, page: screen + 1, total, readKey: String(screen) } });
+    set({
+      location: {
+        locator: `c${offset}`,
+        progress,
+        label: `${Math.round(progress * 100)}%`,
+        page: screen + 1,
+        total,
+        readKey: String(screen),
+      },
+    });
   }, [set]);
 
   useEffect(() => {
@@ -130,6 +144,21 @@ export function TextEngine({ doc, initial }: { doc: Document; initial: string | 
     sc.addEventListener("scroll", on, { passive: true });
     return () => sc.removeEventListener("scroll", on);
   }, [report, source]);
+
+  // A new font size, line height, line length or window width reflows the text under the same
+  // scrollTop. Scroll the first visible character back to where it was before the reflow.
+  useEffect(() => {
+    const sc = scrollRef.current,
+      root = contentRef.current;
+    if (!sc || !root) return;
+    const resize = new ResizeObserver(() => {
+      const top = lastOffsetTop.current;
+      const rect = top === null ? null : charRect(root, lastOffset.current);
+      if (rect && top !== null) sc.scrollTop += rect.top - sc.getBoundingClientRect().top - top;
+    });
+    resize.observe(root);
+    return () => resize.disconnect();
+  }, [source]);
 
   // Locators: "c123" = offset into rendered text; plain numbers = offset into the source file (search hits).
   const resolve = useCallback(
@@ -183,36 +212,46 @@ export function TextEngine({ doc, initial }: { doc: Document; initial: string | 
         bookmarkTarget: () => {
           const loc = useReader.getState().location;
           const root = contentRef.current;
-          const snippet = (root?.textContent ?? "").slice(lastOffset.current, lastOffset.current + 48).trim().replace(/\s+/g, " ");
-          return { locator: `c${lastOffset.current}`, label: snippet ? `“${snippet}…”` : loc?.label ?? "Bookmark", sortKey: lastOffset.current };
+          const snippet = (root?.textContent ?? "")
+            .slice(lastOffset.current, lastOffset.current + 48)
+            .trim()
+            .replace(/\s+/g, " ");
+          return {
+            locator: `c${lastOffset.current}`,
+            label: snippet ? `“${snippet}…”` : (loc?.label ?? "Bookmark"),
+            sortKey: lastOffset.current,
+          };
         },
       },
     });
   }, [source, set, scrollToOffset, resolve, doc.language, readAloudHighlight]);
 
-  const captureSelection = useCallback((sel: Selection, root: HTMLElement) => {
-    const range = sel.getRangeAt(0);
-    if (!root.contains(range.commonAncestorContainer)) return;
-    const raw = range.toString();
-    if (!raw.trim()) return;
-    const start = offsetOf(root, range.startContainer, range.startOffset);
-    const end = start + raw.length;
-    const full = root.textContent ?? "";
-    const b = range.getBoundingClientRect();
-    const heading = [...root.querySelectorAll("h1,h2,h3")].filter((h) => offsetOf(root, h, 0) <= start).pop()?.textContent ?? null;
-    set({
-      activeHighlight: null,
-      selection: {
-        text: raw.trim(),
-        range: range.cloneRange(),
-        anchor: { kind: "text", start, end, quote: quoteFrom(full, start, end) },
-        locator: `c${start}`,
-        label: heading,
-        sortKey: start,
-        rect: { x: b.left, y: b.top, w: b.width, h: b.height },
-      },
-    });
-  }, [set]);
+  const captureSelection = useCallback(
+    (sel: Selection, root: HTMLElement) => {
+      const range = sel.getRangeAt(0);
+      if (!root.contains(range.commonAncestorContainer)) return;
+      const raw = range.toString();
+      if (!raw.trim()) return;
+      const start = offsetOf(root, range.startContainer, range.startOffset);
+      const end = start + raw.length;
+      const full = root.textContent ?? "";
+      const b = range.getBoundingClientRect();
+      const heading = [...root.querySelectorAll("h1,h2,h3")].filter((h) => offsetOf(root, h, 0) <= start).pop()?.textContent ?? null;
+      set({
+        activeHighlight: null,
+        selection: {
+          text: raw.trim(),
+          range: range.cloneRange(),
+          anchor: { kind: "text", start, end, quote: quoteFrom(full, start, end) },
+          locator: `c${start}`,
+          label: heading,
+          sortKey: start,
+          rect: { x: b.left, y: b.top, w: b.width, h: b.height },
+        },
+      });
+    },
+    [set],
+  );
 
   useTouchSelection(true, () => contentRef.current, captureSelection);
 
@@ -237,7 +276,13 @@ export function TextEngine({ doc, initial }: { doc: Document; initial: string | 
   if (source === null) return <EngineLoading />;
 
   return (
-    <div ref={scrollRef} dir="ltr" className="h-full overflow-y-auto motion-safe:transition-colors" style={{ background: pal.bg, color: pal.fg }} onMouseUp={onMouseUp}>
+    <div
+      ref={scrollRef}
+      dir="ltr"
+      className="h-full overflow-y-auto motion-safe:transition-colors"
+      style={{ background: pal.bg, color: pal.fg }}
+      onMouseUp={onMouseUp}
+    >
       <div className="px-4 py-14 md:px-8">
         <div
           ref={contentRef}

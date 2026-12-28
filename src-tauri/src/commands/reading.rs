@@ -2,28 +2,30 @@ use super::documents::require_document_hash;
 use crate::error::{AppResult, now_ms};
 use crate::models::ReadingPosition;
 use crate::state::AppState;
-use rusqlite::{OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use tauri::State;
 
 #[tauri::command]
 pub fn get_reading_position(state: State<AppState>, document_id: String) -> AppResult<Option<ReadingPosition>> {
     let conn = state.db.conn();
     Ok(conn
-        .query_row(
-            "SELECT document_id, locator, progress, updated_at FROM reading_positions WHERE document_id = ?1",
-            [document_id],
-            |r| Ok(ReadingPosition { document_id: r.get(0)?, locator: r.get(1)?, progress: r.get(2)?, updated_at: r.get(3)? }),
-        )
+        .query_row("SELECT document_id, locator, progress, updated_at FROM reading_positions WHERE document_id = ?1", [document_id], |r| {
+            Ok(ReadingPosition { document_id: r.get(0)?, locator: r.get(1)?, progress: r.get(2)?, updated_at: r.get(3)? })
+        })
         .optional()?)
 }
 
 /// Persist the current location. Also keeps `documents.progress` and the
 /// reading status in sync (unread → reading, reading → completed at the end).
+/// Returns whether this save is the one that finished the book.
 #[tauri::command]
-pub fn save_reading_position(state: State<AppState>, document_id: String, locator: String, progress: f64) -> AppResult<()> {
+pub fn save_reading_position(state: State<AppState>, document_id: String, locator: String, progress: f64) -> AppResult<bool> {
+    save_reading_position_inner(&mut state.db.conn(), &document_id, &locator, progress)
+}
+
+pub fn save_reading_position_inner(conn: &mut Connection, document_id: &str, locator: &str, progress: f64) -> AppResult<bool> {
     let progress = progress.clamp(0.0, 1.0);
     let now = now_ms();
-    let mut conn = state.db.conn();
     let tx = conn.transaction()?;
     tx.execute(
         "INSERT INTO reading_positions (document_id, locator, progress, updated_at) VALUES (?1, ?2, ?3, ?4)
@@ -31,11 +33,10 @@ pub fn save_reading_position(state: State<AppState>, document_id: String, locato
         params![document_id, locator, progress, now],
     )?;
     tx.execute("UPDATE documents SET progress = ?1 WHERE id = ?2", params![progress, document_id])?;
-    if progress >= 0.995 {
-        tx.execute("UPDATE documents SET status = 'completed' WHERE id = ?1 AND status = 'reading'", [&document_id])?;
-    }
+    let finished = progress >= 0.995
+        && tx.execute("UPDATE documents SET status = 'completed' WHERE id = ?1 AND status = 'reading'", [document_id])? > 0;
     tx.commit()?;
-    Ok(())
+    Ok(finished)
 }
 
 #[tauri::command]

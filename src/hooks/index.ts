@@ -32,7 +32,11 @@ export function formatShortcut(binding: string) {
 }
 
 /** Bind a configurable shortcut by its action name. */
-export function useShortcut(action: keyof typeof DEFAULT_SHORTCUTS | string, handler: (e: KeyboardEvent) => void, opts: { allowInInputs?: boolean | "never"; enabled?: boolean } = {}) {
+export function useShortcut(
+  action: keyof typeof DEFAULT_SHORTCUTS | string,
+  handler: (e: KeyboardEvent) => void,
+  opts: { allowInInputs?: boolean | "never"; enabled?: boolean } = {},
+) {
   const binding = useSettings((s) => s.values.shortcuts[action] ?? DEFAULT_SHORTCUTS[action]);
   const ref = useRef(handler);
   ref.current = handler;
@@ -63,14 +67,18 @@ export function useDebouncedValue<T>(value: T, ms: number): T {
 
 /** Async loader with loading / error state and a manual reload. */
 export function useAsync<T>(fn: () => Promise<T>, deps: unknown[]) {
-  const [state, setState] = useState<{ data: T | null; loading: boolean; error: string | null }>({ data: null, loading: true, error: null });
+  const [state, setState] = useState<{ data: T | null; loading: boolean; error: string | null }>({
+    data: null,
+    loading: true,
+    error: null,
+  });
   const [tick, setTick] = useState(0);
   useEffect(() => {
     let alive = true;
     setState((s) => ({ ...s, loading: true, error: null }));
     fn()
       .then((data) => alive && setState({ data, loading: false, error: null }))
-      .catch((e) => alive && setState({ data: null, loading: false, error: typeof e === "string" ? e : e?.message ?? "Failed to load" }));
+      .catch((e) => alive && setState({ data: null, loading: false, error: typeof e === "string" ? e : (e?.message ?? "Failed to load") }));
     return () => {
       alive = false;
     };
@@ -79,9 +87,10 @@ export function useAsync<T>(fn: () => Promise<T>, deps: unknown[]) {
   return {
     ...state,
     reload: () => setTick((t) => t + 1),
-    setData: (data: T | ((current: T | null) => T)) => setState((s) => ({
-      ...s,
-      data: typeof data === "function" ? (data as (current: T | null) => T)(s.data) : data,
-    })),
+    setData: (data: T | ((current: T | null) => T)) =>
+      setState((s) => ({
+        ...s,
+        data: typeof data === "function" ? (data as (current: T | null) => T)(s.data) : data,
+      })),
   };
 }

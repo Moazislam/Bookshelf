@@ -14,10 +14,14 @@ export function normalizePdfRotation(degrees: number) {
 
 export function rotatePdfPoint({ x, y }: PdfPoint, degrees: number): PdfPoint {
   switch (normalizePdfRotation(degrees)) {
-    case 90: return { x: 1 - y, y: x };
-    case 180: return { x: 1 - x, y: 1 - y };
-    case 270: return { x: y, y: 1 - x };
-    default: return { x, y };
+    case 90:
+      return { x: 1 - y, y: x };
+    case 180:
+      return { x: 1 - x, y: 1 - y };
+    case 270:
+      return { x: y, y: 1 - x };
+    default:
+      return { x, y };
   }
 }
 

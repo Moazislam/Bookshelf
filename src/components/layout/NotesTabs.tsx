@@ -10,8 +10,22 @@ export function NotesTabs() {
       value={params.get("view") === "highlights" ? "highlights" : "notes"}
       onChange={(v) => setParams(v === "highlights" ? { view: v } : {})}
       options={[
-        { value: "notes", label: <><StickyNote /> Notes</> },
-        { value: "highlights", label: <><Highlighter /> Highlights</> },
+        {
+          value: "notes",
+          label: (
+            <>
+              <StickyNote /> Notes
+            </>
+          ),
+        },
+        {
+          value: "highlights",
+          label: (
+            <>
+              <Highlighter /> Highlights
+            </>
+          ),
+        },
       ]}
     />
   );

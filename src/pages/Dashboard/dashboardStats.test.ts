@@ -17,18 +17,29 @@ describe("dashboardGreeting", () => {
 });
 
 describe("summarizeWeeks", () => {
-  const day = (date: string, pages: number, completed: number, highlights: number) =>
-    ({ date, pages, completed, highlights, seconds: pages * 10, sessions: 1 });
+  const day = (date: string, pages: number, completed: number, highlights: number) => ({
+    date,
+    pages,
+    completed,
+    highlights,
+    seconds: pages * 10,
+    sessions: 1,
+  });
 
   it("compares the local week to date with the previous calendar week across a year boundary", () => {
-    expect(summarizeWeeks([
-      day("2025-12-21", 100, 9, 90),
-      day("2025-12-22", 8, 2, 2),
-      day("2025-12-28", 1, 0, 1),
-      day("2025-12-29", 1, 1, 1),
-      day("2026-01-01", 4, 1, 3),
-      day("2026-01-03", 100, 3, 9),
-    ], new Date(2026, 0, 2))).toEqual({
+    expect(
+      summarizeWeeks(
+        [
+          day("2025-12-21", 100, 9, 90),
+          day("2025-12-22", 8, 2, 2),
+          day("2025-12-28", 1, 0, 1),
+          day("2025-12-29", 1, 1, 1),
+          day("2026-01-01", 4, 1, 3),
+          day("2026-01-03", 100, 3, 9),
+        ],
+        new Date(2026, 0, 2),
+      ),
+    ).toEqual({
       thisWeek: { pages: 5, completed: 2, highlights: 4, seconds: 50 },
       change: { pages: -4, completed: 0, highlights: 1 },
     });

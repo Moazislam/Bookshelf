@@ -3,8 +3,27 @@
 //! XML parser would reject whole chapters.
 
 const BLOCK_TAGS: &[&str] = &[
-    "p", "div", "br", "li", "h1", "h2", "h3", "h4", "h5", "h6", "tr", "blockquote", "section",
-    "article", "pre", "hr", "dt", "dd", "figcaption", "td", "th",
+    "p",
+    "div",
+    "br",
+    "li",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
+    "tr",
+    "blockquote",
+    "section",
+    "article",
+    "pre",
+    "hr",
+    "dt",
+    "dd",
+    "figcaption",
+    "td",
+    "th",
 ];
 const SKIP_TAGS: &[&str] = &["script", "style", "head", "svg", "noscript"];
 
@@ -52,14 +71,14 @@ pub fn to_text(html: &str) -> String {
         if skip_depth.is_some() {
             continue;
         }
-        if c == '&' {
-            if let Some(semi) = html[i..].find(';').filter(|s| *s <= 10) {
-                let entity = &html[i + 1..i + semi];
-                if let Some(decoded) = decode_entity(entity) {
-                    out.push(decoded);
-                    advance_to(&mut chars, i + semi + 1);
-                    continue;
-                }
+        if c == '&'
+            && let Some(semi) = html[i..].find(';').filter(|s| *s <= 10)
+        {
+            let entity = &html[i + 1..i + semi];
+            if let Some(decoded) = decode_entity(entity) {
+                out.push(decoded);
+                advance_to(&mut chars, i + semi + 1);
+                continue;
             }
         }
         out.push(c);
@@ -91,20 +110,14 @@ fn decode_entity(e: &str) -> Option<char> {
         "lsquo" => Some('‘'),
         "rdquo" => Some('”'),
         "ldquo" => Some('“'),
-        _ if e.starts_with("#x") || e.starts_with("#X") => {
-            u32::from_str_radix(&e[2..], 16).ok().and_then(char::from_u32)
-        }
+        _ if e.starts_with("#x") || e.starts_with("#X") => u32::from_str_radix(&e[2..], 16).ok().and_then(char::from_u32),
         _ if e.starts_with('#') => e[1..].parse::<u32>().ok().and_then(char::from_u32),
         _ => None,
     }
 }
 
 fn normalize_ws(s: &str) -> String {
-    s.lines()
-        .map(|l| l.split_whitespace().collect::<Vec<_>>().join(" "))
-        .filter(|l| !l.is_empty())
-        .collect::<Vec<_>>()
-        .join("\n")
+    s.lines().map(|l| l.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|l| !l.is_empty()).collect::<Vec<_>>().join("\n")
 }
 
 /// First heading text in an HTML document, used as a chapter label.

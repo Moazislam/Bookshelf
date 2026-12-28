@@ -16,13 +16,12 @@ describe("chapterPageTicks", () => {
   });
 
   it("keeps valid nested targets and skips duplicates and unresolved destinations", () => {
-    expect(chapterPageTicks([
-      chapter("4", [chapter(null, [chapter("2")]), chapter("4")]),
-      chapter("0"),
-      chapter("6"),
-      chapter("2.5"),
-      chapter("chapter.xhtml"),
-    ], 5).map(({ page }) => page)).toEqual([2, 4]);
+    expect(
+      chapterPageTicks(
+        [chapter("4", [chapter(null, [chapter("2")]), chapter("4")]), chapter("0"), chapter("6"), chapter("2.5"), chapter("chapter.xhtml")],
+        5,
+      ).map(({ page }) => page),
+    ).toEqual([2, 4]);
   });
 
   it("handles a one-page document", () => {

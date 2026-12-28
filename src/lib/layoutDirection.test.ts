@@ -30,10 +30,12 @@ describe("Layout direction", () => {
         const root = { lang: "en", dir: "" };
         runInNewContext(script, {
           document: { documentElement: root },
-          localStorage: { getItem: () => {
-            if (saved === undefined) throw new Error("Storage is unavailable");
-            return saved;
-          } },
+          localStorage: {
+            getItem: () => {
+              if (saved === undefined) throw new Error("Storage is unavailable");
+              return saved;
+            },
+          },
           navigator: { languages: language === undefined ? [] : [language, "ar"] },
         });
         expect(root).toEqual({ lang: "en", dir: resolveLayoutDirection(normalizeLayoutDirection(saved), language) });

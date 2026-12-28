@@ -64,11 +64,8 @@ pub fn get_doc(conn: &Connection, id: &str) -> AppResult<Document> {
 }
 
 pub(crate) fn require_document_hash(conn: &Connection, id: &str, content_hash: &str) -> AppResult<()> {
-    let current: bool = conn.query_row(
-        "SELECT EXISTS (SELECT 1 FROM documents WHERE id = ?1 AND hash = ?2)",
-        params![id, content_hash],
-        |r| r.get(0),
-    )?;
+    let current: bool =
+        conn.query_row("SELECT EXISTS (SELECT 1 FROM documents WHERE id = ?1 AND hash = ?2)", params![id, content_hash], |r| r.get(0))?;
     if !current {
         return Err(AppError::Invalid("The document file changed during processing".into()));
     }
@@ -161,7 +158,8 @@ pub struct ImportOptions {
 fn reserve_library_destination(conn: &Connection, dir: &Path, name: &str) -> AppResult<paths::ReservedDestination> {
     std::fs::create_dir_all(dir)?;
     let directory = file_identity(dir)?;
-    let stored = conn.prepare("SELECT path FROM documents")?
+    let stored = conn
+        .prepare("SELECT path FROM documents")?
         .query_map([], |r| r.get::<_, String>(0).map(PathBuf::from))?
         .collect::<Result<Vec<_>, _>>()?;
     // Missing documents still own their paths. Resolve the parent so a missing
@@ -169,17 +167,18 @@ fn reserve_library_destination(conn: &Connection, dir: &Path, name: &str) -> App
     let is_taken = |candidate: &Path| {
         stored.iter().any(|path| {
             #[cfg(windows)]
-            let same_name = path.file_name().zip(candidate.file_name()).is_some_and(|(stored, candidate)| {
-                stored.to_string_lossy().to_lowercase() == candidate.to_string_lossy().to_lowercase()
-            });
+            let same_name = path
+                .file_name()
+                .zip(candidate.file_name())
+                .is_some_and(|(stored, candidate)| stored.to_string_lossy().to_lowercase() == candidate.to_string_lossy().to_lowercase());
             #[cfg(not(windows))]
             let same_name = path.file_name() == candidate.file_name();
 
-            same_name && path.parent().is_some_and(|parent| {
-                parent == dir || directory.as_ref().is_some_and(|directory| {
-                    file_identity(parent).ok().flatten().as_ref() == Some(directory)
+            same_name
+                && path.parent().is_some_and(|parent| {
+                    parent == dir
+                        || directory.as_ref().is_some_and(|directory| file_identity(parent).ok().flatten().as_ref() == Some(directory))
                 })
-            })
         })
     };
     Ok(paths::reserve_destination(dir, name, is_taken)?)
@@ -197,20 +196,13 @@ pub fn import_one(conn: &mut Connection, covers_dir: &Path, raw: &Path, opts: &I
     let (path, format) = paths::validate_document_path(&raw.to_string_lossy())?;
     let digest = hash::file_hash(&path)?;
 
-    let existing: Option<(String, String)> = conn
-        .query_row("SELECT id, path FROM documents WHERE hash = ?1", [&digest], |r| Ok((r.get(0)?, r.get(1)?)))
-        .optional()?;
-    if let Some((id, old_path)) = existing {
-        if !Path::new(&old_path).is_file() {
-            // Same content, original file is gone: treat the new location as a relink.
-            conn.execute(
-                "UPDATE documents SET path = ?1, missing = 0, updated_at = ?2 WHERE id = ?3",
-                params![path.to_string_lossy(), now_ms(), id],
-            )?;
-            return Ok(ImportOutcome::Relinked(id));
-        }
-        return Ok(ImportOutcome::Duplicate(id));
-    }
+    let existing: Option<(String, String)> =
+        conn.query_row("SELECT id, path FROM documents WHERE hash = ?1", [&digest], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
+    let relink = match existing {
+        Some((id, old_path)) if Path::new(&old_path).is_file() => return Ok(ImportOutcome::Duplicate(id)),
+        Some((id, _)) => Some(id),
+        None => None,
+    };
 
     // Optional "managed library" mode: copy the file into the library folder first.
     let copy = match &opts.copy_to {
@@ -222,6 +214,19 @@ pub fn import_one(conn: &mut Connection, covers_dir: &Path, raw: &Path, opts: &I
         _ => None,
     };
     let path = copy.as_ref().map_or(path.as_path(), paths::ReservedDestination::path);
+
+    // A missing book retains its ID and annotations, but the chosen copy
+    // policy must still apply before the new path is registered.
+    if let Some(id) = relink {
+        conn.execute(
+            "UPDATE documents SET path = ?1, missing = 0, updated_at = ?2 WHERE id = ?3",
+            params![path.to_string_lossy(), now_ms(), id],
+        )?;
+        if let Some(copy) = copy {
+            copy.keep();
+        }
+        return Ok(ImportOutcome::Relinked(id));
+    }
 
     let meta = std::fs::metadata(path)?;
     let extracted = dp::extract(path, format)?;
@@ -329,6 +334,7 @@ pub fn import_paths(
     state: State<AppState>,
     paths: Vec<String>,
     collection_id: Option<String>,
+    copy_on_import: Option<bool>,
 ) -> AppResult<ImportJob> {
     // Picked files can be plain paths (desktop) or content:// URIs (Android).
     enum Source {
@@ -345,6 +351,7 @@ pub fn import_paths(
     let covers_dir = state.covers_dir.clone();
     let library_dir = state.library_dir();
     let temp_dir = state.temp_dir();
+    let log_dir = state.data_dir.clone();
     let job = job_id.clone();
 
     let opts = if cfg!(mobile) {
@@ -352,9 +359,9 @@ pub fn import_paths(
         ImportOptions { copy_to: Some(library_dir.clone()) }
     } else {
         let conn = db.conn();
-        let copy = read_setting(&conn, "library.copyOnImport").and_then(|v| v.as_bool()).unwrap_or(false);
+        let copy = copy_on_import.unwrap_or_else(|| read_setting(&conn, "library.copyOnImport").and_then(|v| v.as_bool()).unwrap_or(false));
         let folder = read_setting(&conn, "library.folder").and_then(|v| v.as_str().map(PathBuf::from));
-        ImportOptions { copy_to: if copy { folder } else { None } }
+        ImportOptions { copy_to: if copy { folder.or(Some(library_dir.clone())) } else { None } }
     };
 
     std::thread::spawn(move || {
@@ -397,10 +404,11 @@ pub fn import_paths(
                     report.imported.push(id);
                 }
                 Ok(ImportOutcome::Relinked(id)) => report.relinked.push(id),
-                Ok(ImportOutcome::Duplicate(id)) => {
-                    report.duplicates.push(issue("Already in your library".into(), Some(id)))
+                Ok(ImportOutcome::Duplicate(id)) => report.duplicates.push(issue("Already in your library".into(), Some(id))),
+                Err(e) => {
+                    let _ = crate::diagnostics::append(&log_dir, &format!("import {file_name}: {e}"));
+                    report.errors.push(issue(e.to_string(), None));
                 }
-                Err(e) => report.errors.push(issue(e.to_string(), None)),
             }
         }
         if let Some(cid) = collection_id {
@@ -452,6 +460,27 @@ mod managed_import_tests {
     }
 
     #[test]
+    fn managed_reimport_keeps_a_private_copy_after_the_source_is_moved() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("book.txt");
+        let library = dir.path().join("library");
+        let options = ImportOptions { copy_to: Some(library.clone()) };
+        let db = Db::open_in_memory().unwrap();
+        let mut conn = db.conn();
+        std::fs::write(&source, "first book").unwrap();
+        let ImportOutcome::Imported { id, .. } = import_one(&mut conn, dir.path(), &source, &options).unwrap() else { panic!() };
+        std::fs::rename(library.join("book.txt"), dir.path().join("previous.txt")).unwrap();
+        conn.execute("UPDATE documents SET missing=1 WHERE id=?1", [&id]).unwrap();
+        assert!(matches!(import_one(&mut conn, dir.path(), &source, &options).unwrap(), ImportOutcome::Relinked(key) if key == id));
+        std::fs::rename(&source, dir.path().join("moved.txt")).unwrap();
+        let saved = get_doc(&conn, &id).unwrap();
+        assert!(!saved.missing);
+        assert!(Path::new(&saved.path).starts_with(&library));
+        assert_eq!(std::fs::read_to_string(saved.path).unwrap(), "first book");
+        assert_eq!(std::fs::read_dir(&library).unwrap().count(), 1);
+    }
+
+    #[test]
     fn managed_import_removes_copies_after_extraction_and_transaction_errors() {
         let dir = tempfile::tempdir().unwrap();
         let library = dir.path().join("library");
@@ -467,9 +496,8 @@ mod managed_import_tests {
 
         let book = dir.path().join("book.txt");
         std::fs::write(&book, "a valid book").unwrap();
-        conn.execute_batch(
-            "CREATE TRIGGER fail_import BEFORE INSERT ON documents BEGIN SELECT RAISE(ABORT, 'test failure'); END;",
-        ).unwrap();
+        conn.execute_batch("CREATE TRIGGER fail_import BEFORE INSERT ON documents BEGIN SELECT RAISE(ABORT, 'test failure'); END;")
+            .unwrap();
         #[cfg(windows)]
         let original_permissions = {
             let original = std::fs::metadata(&book).unwrap().permissions();
@@ -515,7 +543,13 @@ pub struct PdfMeta {
 
 /// Called by the frontend after pdf.js has parsed an imported or relinked PDF.
 #[tauri::command]
-pub fn finalize_pdf_import(state: State<AppState>, id: String, content_hash: String, meta: PdfMeta, cover_jpeg: Option<Vec<u8>>) -> AppResult<Document> {
+pub fn finalize_pdf_import(
+    state: State<AppState>,
+    id: String,
+    content_hash: String,
+    meta: PdfMeta,
+    cover_jpeg: Option<Vec<u8>>,
+) -> AppResult<Document> {
     let conn = state.db.conn();
     finalize_pdf_import_inner(&conn, &state.covers_dir, &id, &content_hash, meta, cover_jpeg.as_deref())
 }
@@ -529,15 +563,21 @@ pub(crate) fn finalize_pdf_import_inner(
     cover_jpeg: Option<&[u8]>,
 ) -> AppResult<Document> {
     require_document_hash(conn, id, content_hash)?;
-    let (title, file_name, cover_path): (String, String, Option<String>) = conn.query_row(
-        "SELECT title, file_name, cover_path FROM documents WHERE id = ?1",
-        [id],
-        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-    )?;
+    let (title, file_name, cover_path): (String, String, Option<String>) =
+        conn.query_row("SELECT title, file_name, cover_path FROM documents WHERE id = ?1", [id], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+        })?;
     // Only replace the title if the user has not edited it (it still equals the filename-derived title).
     let auto_title = paths::file_stem_title(Path::new(&file_name));
     let new_title = match dp::clean_meta(meta.title) {
-        Some(t) if title == auto_title && t.len() > 2 && !t.to_ascii_lowercase().starts_with("untitled") && !t.to_ascii_lowercase().ends_with(".doc") => t,
+        Some(t)
+            if title == auto_title
+                && t.len() > 2
+                && !t.to_ascii_lowercase().starts_with("untitled")
+                && !t.to_ascii_lowercase().ends_with(".doc") =>
+        {
+            t
+        }
         _ => title,
     };
     // Generated and manually selected covers share a file name. Keep any existing cover.
@@ -550,7 +590,16 @@ pub(crate) fn finalize_pdf_import_inner(
         "UPDATE documents SET title = ?1, author = coalesce(author, ?2), description = coalesce(description, ?3),
             published = coalesce(published, ?4), page_count = ?5, cover_path = coalesce(?6, cover_path),
             metadata_ready = 1, updated_at = ?7 WHERE id = ?8",
-        params![new_title, dp::clean_meta(meta.author), dp::clean_meta(meta.description), dp::clean_meta(meta.published), meta.page_count, cover_file, now_ms(), id],
+        params![
+            new_title,
+            dp::clean_meta(meta.author),
+            dp::clean_meta(meta.description),
+            dp::clean_meta(meta.published),
+            meta.page_count,
+            cover_file,
+            now_ms(),
+            id
+        ],
     )?;
     get_doc(conn, id)
 }
@@ -587,7 +636,15 @@ pub struct OcrBatch {
 
 /// Store extracted text for full-text search. OCR batches also track resume progress.
 #[tauri::command]
-pub fn index_document_text(state: State<AppState>, id: String, content_hash: String, chunks: Vec<TextChunk>, reset: bool, done: bool, ocr: Option<OcrBatch>) -> AppResult<()> {
+pub fn index_document_text(
+    state: State<AppState>,
+    id: String,
+    content_hash: String,
+    chunks: Vec<TextChunk>,
+    reset: bool,
+    done: bool,
+    ocr: Option<OcrBatch>,
+) -> AppResult<()> {
     index_document_text_inner(&mut state.db.conn(), &id, &content_hash, &chunks, reset, done, ocr)
 }
 
@@ -597,7 +654,15 @@ fn clear_document_text(conn: &Connection, id: &str) -> AppResult<()> {
     Ok(())
 }
 
-pub(crate) fn index_document_text_inner(conn: &mut Connection, id: &str, content_hash: &str, chunks: &[TextChunk], reset: bool, done: bool, ocr: Option<OcrBatch>) -> AppResult<()> {
+pub(crate) fn index_document_text_inner(
+    conn: &mut Connection,
+    id: &str,
+    content_hash: &str,
+    chunks: &[TextChunk],
+    reset: bool,
+    done: bool,
+    ocr: Option<OcrBatch>,
+) -> AppResult<()> {
     let tx = conn.transaction()?;
     require_document_hash(&tx, id, content_hash)?;
     if reset {
@@ -684,7 +749,9 @@ fn store_ocr_lines(conn: &Connection, id: &str, chunks: &[TextChunk]) -> AppResu
         if page == 0 {
             continue;
         }
-        let lines: Vec<_> = chunk.lines.as_deref()
+        let lines: Vec<_> = chunk
+            .lines
+            .as_deref()
             .filter(|_| !chunk.text.trim().is_empty())
             .unwrap_or_default()
             .iter()
@@ -707,16 +774,11 @@ pub fn get_ocr_lines(state: State<AppState>, id: String, page: Option<u32>) -> A
 
 pub fn get_ocr_lines_inner(conn: &Connection, id: &str, page: Option<u32>) -> AppResult<Vec<OcrLine>> {
     let lines: Option<String> = match page {
-        Some(page) => conn.query_row(
-            "SELECT lines FROM ocr_lines WHERE document_id = ?1 AND page = ?2",
-            params![id, page], |r| r.get(0),
-        ),
+        Some(page) => conn.query_row("SELECT lines FROM ocr_lines WHERE document_id = ?1 AND page = ?2", params![id, page], |r| r.get(0)),
         // The OCR dialog checks whether any previously recognised page has boxes.
-        None => conn.query_row(
-            "SELECT lines FROM ocr_lines WHERE document_id = ?1 ORDER BY page LIMIT 1",
-            [id], |r| r.get(0),
-        ),
-    }.optional()?;
+        None => conn.query_row("SELECT lines FROM ocr_lines WHERE document_id = ?1 ORDER BY page LIMIT 1", [id], |r| r.get(0)),
+    }
+    .optional()?;
     Ok(lines.map(|json| serde_json::from_str(&json)).transpose()?.unwrap_or_default())
 }
 
@@ -732,8 +794,7 @@ pub fn get_indexed_pdf_text_inner(conn: &Connection, id: &str) -> AppResult<Vec<
          AND NOT EXISTS (SELECT 1 FROM ocr_lines o
              WHERE o.document_id = ?1 AND o.page = CAST(t.locator AS INTEGER))",
     )?;
-    let pages = stmt.query_map([id], |row| Ok((row.get(0)?, row.get(1)?)))?
-        .collect::<Result<_, _>>()?;
+    let pages = stmt.query_map([id], |row| Ok((row.get(0)?, row.get(1)?)))?.collect::<Result<_, _>>()?;
     Ok(pages)
 }
 
@@ -745,15 +806,15 @@ const STATUSES: &[&str] = &["unread", "reading", "completed", "on_hold", "abando
 
 #[tauri::command]
 pub fn update_documents(state: State<AppState>, ids: Vec<String>, patch: DocumentPatch) -> AppResult<Vec<Document>> {
-    if let Some(s) = &patch.status {
-        if !STATUSES.contains(&s.as_str()) {
-            return Err(AppError::Invalid(format!("Unknown status {s}")));
-        }
+    if let Some(s) = &patch.status
+        && !STATUSES.contains(&s.as_str())
+    {
+        return Err(AppError::Invalid(format!("Unknown status {s}")));
     }
-    if let Some(t) = &patch.title {
-        if t.trim().is_empty() {
-            return Err(AppError::Invalid("Title cannot be empty".into()));
-        }
+    if let Some(t) = &patch.title
+        && t.trim().is_empty()
+    {
+        return Err(AppError::Invalid("Title cannot be empty".into()));
     }
     let mut conn = state.db.conn();
     let tx = conn.transaction()?;
@@ -805,9 +866,8 @@ pub fn remove_documents(state: State<AppState>, ids: Vec<String>, delete_files: 
     let tx = conn.transaction()?;
     let mut targets = Vec::new();
     for id in &ids {
-        let row: Option<(String, Option<String>)> = tx
-            .query_row("SELECT path, cover_path FROM documents WHERE id = ?1", [id], |r| Ok((r.get(0)?, r.get(1)?)))
-            .optional()?;
+        let row: Option<(String, Option<String>)> =
+            tx.query_row("SELECT path, cover_path FROM documents WHERE id = ?1", [id], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
         if let Some((path, cover)) = row {
             tx.execute("DELETE FROM documents WHERE id = ?1", [id])?;
             targets.push((id, path, cover));
@@ -900,9 +960,7 @@ pub fn relink_document(app: AppHandle, state: State<AppState>, id: String, path:
         let mut conn = state.db.conn();
         let dest = publish_library_input(&conn, &state.library_dir(), staged)?;
         let result = relink(&mut conn, &dest.path().to_string_lossy());
-        if matches!(result, Ok(RelinkResult { document: Some(_), .. }))
-            || path_in_library(&conn, dest.path()).unwrap_or(true)
-        {
+        if matches!(result, Ok(RelinkResult { document: Some(_), .. })) || path_in_library(&conn, dest.path()).unwrap_or(true) {
             dest.keep();
         }
         return result;
@@ -1014,4 +1072,54 @@ pub fn read_text_document(state: State<AppState>, id: String) -> AppResult<Strin
 #[tauri::command]
 pub fn get_app_data_dir(app: AppHandle) -> AppResult<String> {
     Ok(app.path().app_data_dir().map_err(|e| AppError::Other(e.to_string()))?.to_string_lossy().into_owned())
+}
+
+#[tauri::command]
+pub fn open_sample(state: State<AppState>) -> AppResult<String> {
+    add_sample(&state)
+}
+
+fn add_sample(state: &AppState) -> AppResult<String> {
+    let workspace = tempfile::tempdir_in(&state.data_dir)?;
+    let path = workspace.path().join("The Night Library.txt");
+    let quote = "At dusk the library grew a second door.";
+    std::fs::write(
+        &path,
+        format!(
+            "{quote}\n\nMira was shelving the last atlas when she heard a brass bell. Beyond the new door a little ferry waited, its lantern mirrored in the black water. The ferryman held out his hand for her library card.\n\n‘How long may I borrow the boat?’ she asked.\n\n‘Until the end of this chapter.’\n\nTry it yourself\n\nSelect a sentence and choose a colour. Open Highlights to find it beside the first line. Return to Home and use Add books to bring in a book of your own."
+        ),
+    )?;
+    let mut conn = state.db.conn();
+    let destination = reserve_library_destination(&conn, &state.library_dir(), "The Night Library.txt")?;
+    std::fs::copy(&path, destination.path())?;
+    let outcome = import_one(&mut conn, &state.covers_dir, destination.path(), &ImportOptions { copy_to: None })?;
+    if !matches!(outcome, ImportOutcome::Duplicate(_)) {
+        destination.keep();
+    }
+    let id = match outcome {
+        ImportOutcome::Imported { id, .. } => id,
+        ImportOutcome::Duplicate(id) | ImportOutcome::Relinked(id) => return Ok(id),
+    };
+    let anchor = serde_json::json!({"kind":"text","start":0,"end":quote.len(),"quote":{"exact":quote,"prefix":"","suffix":""}});
+    conn.execute(
+        "INSERT INTO highlights(id,document_id,locator,anchor,text,color,sort_key,created_at,updated_at)
+        VALUES(?1,?2,'c0',?3,?4,'yellow',0,?5,?5)",
+        rusqlite::params![crate::error::new_id(), id, anchor.to_string(), quote, crate::error::now_ms()],
+    )?;
+    Ok(id)
+}
+
+#[test]
+fn sample_is_local_and_idempotent() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = AppState {
+        data_dir: dir.path().into(),
+        covers_dir: dir.path().join("covers"),
+        db: std::sync::Arc::new(crate::database::Db::open(&dir.path().join("live.db")).unwrap()),
+    };
+    let id = add_sample(&state).unwrap();
+    assert_eq!(add_sample(&state).unwrap(), id);
+    let doc = get_doc(&state.db.conn(), &id).unwrap();
+    assert_eq!(doc.highlight_count, 1);
+    assert!(std::path::Path::new(&doc.path).is_file());
 }

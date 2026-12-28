@@ -22,7 +22,12 @@ export function PptxThumbnails() {
     if (deck?.id === docId) list.scrollToIndex(current - 1, { align: "auto" });
   }, [current, deck, docId, list]);
 
-  if (!deck || deck.id !== docId) return <div className="grid h-full place-items-center"><Spinner /></div>;
+  if (!deck || deck.id !== docId)
+    return (
+      <div className="grid h-full place-items-center">
+        <Spinner />
+      </div>
+    );
   return (
     <div ref={ref} className="h-full overflow-y-auto px-3 py-2">
       <div className="relative" style={{ height: list.getTotalSize() }}>
@@ -38,7 +43,12 @@ export function PptxThumbnails() {
               className="absolute inset-x-0 flex flex-col items-center gap-1 py-2"
               style={{ top: item.start, height: item.size }}
             >
-              <div className={cn("h-[90px] w-[160px] max-w-full overflow-hidden rounded-sm bg-bg-subtle shadow-sm ring-1 ring-border", current === page && "ring-2 ring-accent")}>
+              <div
+                className={cn(
+                  "h-[90px] w-[160px] max-w-full overflow-hidden rounded-sm bg-bg-subtle shadow-sm ring-1 ring-border",
+                  current === page && "ring-2 ring-accent",
+                )}
+              >
                 <PptxSlide key={`${deck.id}:${page}`} deck={deck} page={page} thumbnail />
               </div>
               <span className={cn("text-[11px] tabular-nums", current === page ? "font-semibold text-accent" : "text-subtle")}>{page}</span>

@@ -22,7 +22,12 @@ export function pickSpeechVoice(voices: readonly SpeechVoice[], language: string
   if (preferred && (matching.length === 0 || matching.includes(preferred))) return preferred;
   const tag = normalizeLanguageTag(language);
   const exact = matching.filter((voice) => normalizeLanguageTag(voice.lang) === tag);
-  return exact.find((voice) => voice.default) ?? exact[0]
-    ?? matching.find((voice) => voice.default) ?? matching[0]
-    ?? voices.find((voice) => voice.default) ?? voices[0];
+  return (
+    exact.find((voice) => voice.default) ??
+    exact[0] ??
+    matching.find((voice) => voice.default) ??
+    matching[0] ??
+    voices.find((voice) => voice.default) ??
+    voices[0]
+  );
 }

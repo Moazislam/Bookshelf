@@ -6,7 +6,8 @@ import type { PendingSelection } from "../store";
 const HIGHLIGHT = "bookshelf-read-aloud";
 const HIGHLIGHT_COLOR = "#41bdd781";
 const IGNORED = "script, style, template, noscript, svg, rt, rp, [hidden], [aria-hidden='true']";
-const BLOCK = "address, article, aside, blockquote, dd, div, dl, dt, figcaption, figure, footer, h1, h2, h3, h4, h5, h6, header, hr, li, main, nav, ol, p, pre, section, table, td, th, ul";
+const BLOCK =
+  "address, article, aside, blockquote, dd, div, dl, dt, figcaption, figure, footer, h1, h2, h3, h4, h5, h6, header, hr, li, main, nav, ol, p, pre, section, table, td, th, ul";
 const preparedDocuments = new WeakSet<Document>();
 
 interface TextRun {
@@ -110,8 +111,7 @@ function viewportRect(viewport: HTMLElement) {
 }
 
 function intersects(rect: DOMRect, viewport: DOMRect) {
-  return rect.bottom > viewport.top && rect.top < viewport.bottom &&
-    rect.right > viewport.left && rect.left < viewport.right;
+  return rect.bottom > viewport.top && rect.top < viewport.bottom && rect.right > viewport.left && rect.left < viewport.right;
 }
 
 export function readAloudRangeIsVisible(range: Range, viewport: HTMLElement) {
@@ -202,8 +202,7 @@ export function revealReadAloudRange(range: Range, viewport: HTMLElement) {
   // Below the view: centre the whole sentence, or start at its first line when it is taller than the view.
   // Cut off at the top: scroll up just enough. Centring there can jump a short document to its start.
   const room = Math.max(0, (box.height - (bottom - text.top)) / 2);
-  const top = fitsVertically ? 0
-    : text.top - box.top - (text.top < box.top ? Math.min(REVEAL_MARGIN, room) : room);
+  const top = fitsVertically ? 0 : text.top - box.top - (text.top < box.top ? Math.min(REVEAL_MARGIN, room) : room);
   viewport.scrollBy({
     top,
     left: text.left < box.left || text.right > box.right ? text.left - box.left - (box.width - text.width) / 2 : 0,
@@ -211,18 +210,30 @@ export function revealReadAloudRange(range: Range, viewport: HTMLElement) {
   });
 }
 
-const domPages = new WeakMap<ReadAloudPage, {
-  viewport: HTMLElement;
-  roots: () => readonly Element[];
-  ranges: (start: number, end: number, roots: readonly Element[], refresh: boolean) => Range[];
-  reveal: (range: Range) => void;
-}>();
+const domPages = new WeakMap<
+  ReadAloudPage,
+  {
+    viewport: HTMLElement;
+    roots: () => readonly Element[];
+    ranges: (start: number, end: number, roots: readonly Element[], refresh: boolean) => Range[];
+    reveal: (range: Range) => void;
+  }
+>();
 
 function sameRoots(first: readonly Element[], second: readonly Element[]) {
   return first.length === second.length && first.every((root, i) => root === second[i]);
 }
 
-export function createDomReadAloudPage({ roots, viewport, language, pdf, selection, startAt, startVisible, reveal }: DomSource): ReadAloudPage | null {
+export function createDomReadAloudPage({
+  roots,
+  viewport,
+  language,
+  pdf,
+  selection,
+  startAt,
+  startVisible,
+  reveal,
+}: DomSource): ReadAloudPage | null {
   const connectedRoots = () => roots().filter((root) => root.isConnected);
   let index = indexText(connectedRoots(), pdf);
   if (selection && !index.roots.some((root) => selection.intersectsNode(root))) return null;
@@ -235,8 +246,7 @@ export function createDomReadAloudPage({ roots, viewport, language, pdf, selecti
   const page: ReadAloudPage = {
     text,
     language,
-    start: startAt ? offsetAt(index.runs, startAt) :
-      startVisible ? firstVisibleOffset(index.runs, viewport) : undefined,
+    start: startAt ? offsetAt(index.runs, startAt) : startVisible ? firstVisibleOffset(index.runs, viewport) : undefined,
   };
   domPages.set(page, {
     viewport,
@@ -250,9 +260,7 @@ export function createDomReadAloudPage({ roots, viewport, language, pdf, selecti
       const ranges = rangesForOffsets(index.runs, selectionStart + start, selectionStart + end);
       if (ranges) return ranges;
       index = indexText(currentRoots, pdf);
-      return index.text === indexedText
-        ? rangesForOffsets(index.runs, selectionStart + start, selectionStart + end) ?? []
-        : [];
+      return index.text === indexedText ? (rangesForOffsets(index.runs, selectionStart + start, selectionStart + end) ?? []) : [];
     },
     reveal: reveal ?? ((range) => revealReadAloudRange(range, viewport)),
   });
@@ -274,7 +282,8 @@ export function readFlowAloud(root: () => Element | null | undefined, viewport: 
     return element ? [element] : [];
   };
   return {
-    getCurrentPage: async (signal: AbortSignal) => signal.aborted ? null : createDomReadAloudPage({ roots, viewport, language, startVisible: true }),
+    getCurrentPage: async (signal: AbortSignal) =>
+      signal.aborted ? null : createDomReadAloudPage({ roots, viewport, language, startVisible: true }),
     getSelection: (selection: PendingSelection) => readAloudSelection(selection, { roots, viewport, language }),
   };
 }
@@ -331,7 +340,9 @@ export function useReadAloudHighlight() {
   const controller = useMemo(() => {
     let clear = () => {};
     return {
-      clearHighlight: () => { clear(); },
+      clearHighlight: () => {
+        clear();
+      },
       highlight: (page: ReadAloudPage, start: number, end: number) => {
         clear();
         const source = domPages.get(page);
@@ -363,7 +374,9 @@ export function useReadAloudHighlight() {
           }
           removePaint = nativePaint(ranges, first.startContainer.ownerDocument!) ?? fallbackPaint(ranges, viewport);
         };
-        const schedule = () => { if (!frame) frame = view.requestAnimationFrame(update); };
+        const schedule = () => {
+          if (!frame) frame = view.requestAnimationFrame(update);
+        };
         const observer = new MutationObserver((changes) => {
           refresh ||= changes.some(({ target, type }) => type !== "attributes" && roots.some((root) => root.contains(target)));
           schedule();

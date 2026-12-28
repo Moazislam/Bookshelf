@@ -25,9 +25,10 @@ export const LIBRARY_STEPS: TourStep[] = [
     id: "add",
     targets: ["add"],
     title: "Add your books",
-    body: (c) => c.mobile
-      ? "Tap Add books to pick files from your phone. You can also choose Open with → BookShelf from any file manager."
-      : "Use Import options, or just drag files and folders anywhere into the window.",
+    body: (c) =>
+      c.mobile
+        ? "Tap Add books to pick files from your phone. You can also choose Open with → BookShelf from any file manager."
+        : "Use Add books, or just drag files and folders anywhere into the window.",
   },
   {
     id: "library",
@@ -65,9 +66,8 @@ export const READER_STEPS: TourStep[] = [
     id: "contents",
     targets: ["reader-contents", "reader-controls"],
     title: "Contents and navigation",
-    body: (c) => c.mobile
-      ? "Open this menu for the contents, bookmarks and search."
-      : "Jump around with the table of contents, bookmarks and search.",
+    body: (c) =>
+      c.mobile ? "Open this menu for the contents, bookmarks and search." : "Jump around with the table of contents, bookmarks and search.",
   },
   {
     id: "display",
@@ -85,7 +85,7 @@ export const READER_STEPS: TourStep[] = [
     id: "zoom",
     targets: ["reader-zoom", "reader-surface"],
     title: "Zoom",
-    body: (c) => c.mobile ? "Pinch to zoom in on a page." : `Pinch or ${c.mod}+scroll to zoom, and ${c.mod}+0 to fit the page width.`,
+    body: (c) => (c.mobile ? "Pinch to zoom in on a page." : `Pinch or ${c.mod}+scroll to zoom, and ${c.mod}+0 to fit the page width.`),
     when: (c) => c.format === "pdf",
   },
 ];
@@ -101,7 +101,12 @@ export function filterSteps(steps: TourStep[], ctx: TourContext, isPresent: (tar
   return steps.filter((s) => (s.when?.(ctx) ?? true) && (!s.targets || isPresent(s.targets)));
 }
 
-export interface Rect { x: number; y: number; w: number; h: number }
+export interface Rect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
 export type Side = "bottom" | "top" | "right" | "left" | "center";
 
 /**
@@ -120,9 +125,19 @@ export function placeCard(
   const cx = target.x + target.w / 2;
   const cy = target.y + target.h / 2;
   const options: { side: Side; x: number; y: number; fits: boolean }[] = [
-    { side: "bottom", x: clampX(cx - card.w / 2), y: target.y + target.h + gap, fits: target.y + target.h + gap + card.h + margin <= view.h },
+    {
+      side: "bottom",
+      x: clampX(cx - card.w / 2),
+      y: target.y + target.h + gap,
+      fits: target.y + target.h + gap + card.h + margin <= view.h,
+    },
     { side: "top", x: clampX(cx - card.w / 2), y: target.y - gap - card.h, fits: target.y - gap - card.h >= margin },
-    { side: "right", x: target.x + target.w + gap, y: clampY(cy - card.h / 2), fits: target.x + target.w + gap + card.w + margin <= view.w },
+    {
+      side: "right",
+      x: target.x + target.w + gap,
+      y: clampY(cy - card.h / 2),
+      fits: target.x + target.w + gap + card.w + margin <= view.w,
+    },
     { side: "left", x: target.x - gap - card.w, y: clampY(cy - card.h / 2), fits: target.x - gap - card.w >= margin },
   ];
   const fit = options.find((o) => o.fits);

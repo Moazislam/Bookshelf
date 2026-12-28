@@ -3,8 +3,8 @@
  * text (for full-text search) using pdf.js. Runs sequentially and yields to the
  * UI between pages so imports never block reading or browsing.
  */
-import { api, errorMessage } from "@/services/api";
-import { offerOcr, needsOcr } from "@/services/ocr";
+import { api, errorMessage, logEvent } from "@/services/api";
+import { startOcr, installedOcrLanguages, needsOcr } from "@/services/ocr";
 import type { PDFDocumentProxy } from "@/services/pdf";
 import { useLibrary } from "@/stores/library";
 import { useSettings } from "@/stores/settings";
@@ -16,7 +16,8 @@ const queued = new Set<string>();
 let running = false;
 const TASK_ID = "pdf-processing";
 
-const idle = () => new Promise<void>((r) => ("requestIdleCallback" in window ? requestIdleCallback(() => r(), { timeout: 200 }) : setTimeout(r, 16)));
+const idle = () =>
+  new Promise<void>((r) => ("requestIdleCallback" in window ? requestIdleCallback(() => r(), { timeout: 200 }) : setTimeout(r, 16)));
 
 function isCurrentFile(doc: Document) {
   const current = useLibrary.getState().byId[doc.id];
@@ -36,7 +37,9 @@ export function enqueuePdfProcessing(ids: string[]) {
 /** Called on startup to resume work interrupted by a previous shutdown. */
 export function resumePendingPdfWork(docs: Document[]) {
   const extract = useSettings.getState().values["library.extractText"];
-  enqueuePdfProcessing(docs.filter((d) => d.format === "pdf" && !d.missing && (!d.metadataReady || (extract && !d.textIndexed))).map((d) => d.id));
+  enqueuePdfProcessing(
+    docs.filter((d) => d.format === "pdf" && !d.missing && (!d.metadataReady || (extract && !d.textIndexed))).map((d) => d.id),
+  );
 }
 
 async function run() {
@@ -52,6 +55,7 @@ async function run() {
       const total = done + queue.length + 1;
       const doc = useLibrary.getState().byId[id] ?? (await api.getDocument(id).catch(() => null));
       if (!doc) continue;
+      ui.removeTask(`pdf-error-${id}`);
       ui.upsertTask({ id: TASK_ID, label: "Processing PDFs", detail: doc.title, progress: done / total, status: "running" });
       try {
         await processOne(doc, (p) =>
@@ -59,8 +63,15 @@ async function run() {
         );
       } catch (e) {
         if (isCurrentFile(doc)) {
-          console.warn("PDF processing failed", doc.fileName, e);
-          ui.upsertTask({ id: `pdf-error-${id}`, label: `Could not process ${doc.fileName}`, detail: errorMessage(e), progress: null, status: "error" });
+          logEvent(`PDF indexing ${doc.fileName} (${doc.fileSize} bytes) ${errorMessage(e)}`);
+          ui.upsertTask({
+            id: `pdf-error-${id}`,
+            label: `Could not process ${doc.fileName}`,
+            detail: errorMessage(e),
+            retry: () => enqueuePdfProcessing([id]),
+            progress: null,
+            status: "error",
+          });
         }
       }
       done++;
@@ -68,14 +79,26 @@ async function run() {
   } finally {
     running = false;
     ui.upsertTask({ id: TASK_ID, label: "PDFs processed", progress: 1, status: "done" });
-    setTimeout(() => useUI.getState().removeTask(TASK_ID), 2500);
+    const completed = useUI.getState().tasks[TASK_ID];
+    setTimeout(() => {
+      if (useUI.getState().tasks[TASK_ID] === completed) useUI.getState().removeTask(TASK_ID);
+    }, 2500);
   }
 }
 
-async function processOne(doc: Document, onProgress: (p: number) => void) {
+async function processOne(doc: Document, onProgress: (n: number) => void) {
+  // A failed range can leave pdf.js waiting for bytes even after a page opens.
+  let rejectRange!: (error: unknown) => void;
+  const failure = new Promise<never>((_, reject) => {
+    rejectRange = reject;
+  });
+  return Promise.race([indexPdf(rejectRange, doc, onProgress), failure]);
+}
+
+async function indexPdf(onFailure: (error: unknown) => void, doc: Document, onProgress: (p: number) => void) {
   if (doc.metadataReady && (doc.textIndexed || !useSettings.getState().values["library.extractText"])) return;
   const { openPdf, pageText, parsePdfDate } = await import("@/services/pdf");
-  const pdf = await openPdf(doc);
+  const pdf = await openPdf(doc, onFailure);
   try {
     if (!doc.metadataReady) {
       const meta = await pdf.getMetadata().catch(() => null);
@@ -117,7 +140,11 @@ async function processOne(doc: Document, onProgress: (p: number) => void) {
     const fresh = await api.getDocument(doc.id);
     if (fresh.contentHash !== doc.contentHash || !isCurrentFile(doc)) return;
     useLibrary.getState().upsertDocuments([fresh]);
-    if (needsOcr(fresh)) offerOcr(fresh);
+    if (needsOcr(fresh)) {
+      // Nothing to do when OCR can't run here or its model packs aren't installed.
+      const langs = await installedOcrLanguages();
+      if (langs.length) await startOcr(fresh, langs);
+    }
   } finally {
     await pdf.loadingTask.destroy();
   }

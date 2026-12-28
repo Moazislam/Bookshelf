@@ -7,7 +7,8 @@ export interface ReadAloudSentence {
 
 const PARAGRAPH_BREAK = /(?:\r\n|\r(?!\n)|\n)[^\S\r\n]*(?:\r\n|\r|\n)|\u2029/g;
 const SENTENCE_END = /[.!?…؟۔。！？]+[\p{Pe}\p{Pf}"']*(?=\s|$)|[.!?…]*[؟۔。！？][.!?…؟۔。！？]*[\p{Pe}\p{Pf}"']*/gu;
-const ABBREVIATION = /(?:^|\s)(?:Mr|Mrs|Ms|Dr|Prof|St|Sr|Jr|Mme|Mlle|Nr|Abb|bzw|usw|etc|e\.g|i\.e|z\.\s*B|d\.\s*h|u\.\s*a|p\.\s*ex|[zdup]|\p{Lu})\.$/u;
+const ABBREVIATION =
+  /(?:^|\s)(?:Mr|Mrs|Ms|Dr|Prof|St|Sr|Jr|Mme|Mlle|Nr|Abb|bzw|usw|etc|e\.g|i\.e|z\.\s*B|d\.\s*h|u\.\s*a|p\.\s*ex|[zdup]|\p{Lu})\.$/u;
 export const hasSpeechText = (text: string) => /[\p{L}\p{N}]/u.test(text);
 
 function sentenceSegmenter(language?: string): Intl.Segmenter | undefined {

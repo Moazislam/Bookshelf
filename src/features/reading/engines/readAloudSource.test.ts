@@ -24,7 +24,9 @@ function mountHighlight() {
 }
 
 class MockHighlight extends Set<Range> {
-  constructor(...ranges: Range[]) { super(ranges); }
+  constructor(...ranges: Range[]) {
+    super(ranges);
+  }
 }
 
 it("keeps offsets across block and inline markup and leaves the browser selection intact", () => {
@@ -46,7 +48,7 @@ it("keeps offsets across block and inline markup and leaves the browser selectio
   const controller = mountHighlight();
   controller.highlight(page, page.text.indexOf("Before"), page.text.indexOf(" Next."));
   const ranges = highlights.get("bookshelf-read-aloud");
-  expect([...ranges ?? []].map((range) => range.toString())).toEqual(["Before ", "bold", " after."]);
+  expect([...(ranges ?? [])].map((range) => range.toString())).toEqual(["Before ", "bold", " after."]);
   expect(document.getSelection()?.toString()).toBe("o");
   controller.unmount();
   expect(highlights.size).toBe(0);
@@ -85,7 +87,7 @@ it("rebuilds the selected sentence highlight when Find replaces reader text node
     viewport.innerHTML = "<p>  Before <mark>spoken</mark> words. Next.</p>";
     expect(selection.collapsed).toBe(true);
     await vi.waitFor(() => {
-      expect([...highlights.get("bookshelf-read-aloud") ?? []].map(String)).toEqual(["spoken", " words."]);
+      expect([...(highlights.get("bookshelf-read-aloud") ?? [])].map(String)).toEqual(["spoken", " words."]);
     });
   } finally {
     controller.unmount();
@@ -105,10 +107,10 @@ it("paints and refreshes the highlight inside the EPUB iframe", async () => {
   const controller = mountHighlight();
   try {
     controller.highlight(page, 0, page.text.length);
-    expect([...highlights.get("bookshelf-read-aloud") ?? []].map(String)).toEqual(["Read this sentence."]);
+    expect([...(highlights.get("bookshelf-read-aloud") ?? [])].map(String)).toEqual(["Read this sentence."]);
     doc.body.innerHTML = "<p><em>Read</em> this sentence.</p>";
     await vi.waitFor(() => {
-      expect([...highlights.get("bookshelf-read-aloud") ?? []].map(String)).toEqual(["Read", " this sentence."]);
+      expect([...(highlights.get("bookshelf-read-aloud") ?? [])].map(String)).toEqual(["Read", " this sentence."]);
     });
   } finally {
     controller.unmount();
@@ -129,7 +131,8 @@ it("keeps the fallback highlight aligned when an EPUB iframe scrolls", async () 
   vi.spyOn(frame, "getBoundingClientRect").mockReturnValue(new DOMRect(20, 30, 80, 70));
   let textTop = 8;
   Object.defineProperty(view.Range.prototype, "getClientRects", {
-    value: () => [new DOMRect(4, textTop, 50, 10)], configurable: true,
+    value: () => [new DOMRect(4, textTop, 50, 10)],
+    configurable: true,
   });
 
   const page = createDomReadAloudPage({ roots: () => [doc.body], viewport, reveal: vi.fn() })!;
@@ -155,7 +158,9 @@ it("waits for EPUB navigation even when the target section is already mounted", 
   viewport.append(page);
   document.body.append(viewport);
   let finish!: () => void;
-  const displayed = new Promise<void>((resolve) => { finish = resolve; });
+  const displayed = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
   const controller = new AbortController();
   const waiting = waitForReadAloudElement(viewport, () => page, controller.signal, displayed);
   const settled = vi.fn();

@@ -2,9 +2,21 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { segmentSentences } from "./sentences";
 
 const passages = [
-  { language: "en", text: "Mr. Reed has 3.5 books. Would you like one? Yes!", sentences: ["Mr. Reed has 3.5 books.", "Would you like one?", "Yes!"] },
-  { language: "de", text: "Dr. Keller liest z. B. dieses Buch. Und was liest du?", sentences: ["Dr. Keller liest z. B. dieses Buch.", "Und was liest du?"] },
-  { language: "fr", text: "M. Dupont lit le livre. «Où est-il ?» Ensuite, il part.", sentences: ["M. Dupont lit le livre.", "«Où est-il ?»", "Ensuite, il part."] },
+  {
+    language: "en",
+    text: "Mr. Reed has 3.5 books. Would you like one? Yes!",
+    sentences: ["Mr. Reed has 3.5 books.", "Would you like one?", "Yes!"],
+  },
+  {
+    language: "de",
+    text: "Dr. Keller liest z. B. dieses Buch. Und was liest du?",
+    sentences: ["Dr. Keller liest z. B. dieses Buch.", "Und was liest du?"],
+  },
+  {
+    language: "fr",
+    text: "M. Dupont lit le livre. «Où est-il ?» Ensuite, il part.",
+    sentences: ["M. Dupont lit le livre.", "«Où est-il ?»", "Ensuite, il part."],
+  },
   { language: "ar", text: "هذا هو الكتاب. هل تقرأ الآن؟ نعم، أقرأ!", sentences: ["هذا هو الكتاب.", "هل تقرأ الآن؟", "نعم، أقرأ!"] },
 ];
 

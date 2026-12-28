@@ -28,13 +28,27 @@ it("keeps playback keys inside the bar and opens the speed picker with Space", a
   const readerKeyDown = vi.fn();
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
-  const press = (target: EventTarget, key: string) => target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+  const press = (target: EventTarget, key: string) =>
+    target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("matchMedia", () => Object.assign(new EventTarget(), { matches: false }));
-  vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
   window.addEventListener("keydown", readerKeyDown);
   try {
-    act(() => root.render(<TooltipProvider><ReadAloudBar player={player} phone={false} returnFocus={returnFocus} /></TooltipProvider>));
+    act(() =>
+      root.render(
+        <TooltipProvider>
+          <ReadAloudBar player={player} phone={false} returnFocus={returnFocus} />
+        </TooltipProvider>,
+      ),
+    );
     const bar = host.querySelector<HTMLElement>('[role="group"]')!;
     const speed = host.querySelector<HTMLButtonElement>('[aria-label^="Speed,"]')!;
     const voices = host.querySelector<HTMLButtonElement>('[aria-label^="Voice,"]')!;
@@ -45,10 +59,16 @@ it("keeps playback keys inside the bar and opens the speed picker with Space", a
     expect(press(bar, " ")).toBe(false);
     expect(player.toggle).toHaveBeenCalledTimes(1);
     expect(press(speed, "ArrowRight")).toBe(true);
-    await act(async () => { expect(press(speed, " ")).toBe(false); });
+    await act(async () => {
+      expect(press(speed, " ")).toBe(false);
+    });
     expect(speed.getAttribute("aria-expanded")).toBe("true");
-    const faster = Array.from(document.querySelectorAll<HTMLElement>('[role="menuitemcheckbox"]')).find((el) => el.textContent === "1.25×")!;
-    await act(async () => { press(faster, "Enter"); });
+    const faster = Array.from(document.querySelectorAll<HTMLElement>('[role="menuitemcheckbox"]')).find(
+      (el) => el.textContent === "1.25×",
+    )!;
+    await act(async () => {
+      press(faster, "Enter");
+    });
     expect(player.setRate).toHaveBeenCalledWith(1.25);
     expect(player.toggle).toHaveBeenCalledTimes(1);
     expect(player.close).not.toHaveBeenCalled();
