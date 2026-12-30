@@ -1,24 +1,61 @@
 # BookShelf
 
+**One place to read and keep the books and documents you already own.**
+
 [![Installer downloads](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FMoazislam%2FBookshelf%2Fbadges%2Ftotal.json)](https://github.com/Moazislam/Bookshelf/releases)
 [![Android downloads](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FMoazislam%2FBookshelf%2Fbadges%2Fandroid.json)](https://github.com/Moazislam/Bookshelf/releases)
 [![Windows downloads](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FMoazislam%2FBookshelf%2Fbadges%2Fwindows.json)](https://github.com/Moazislam/Bookshelf/releases)
 [![macOS downloads](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FMoazislam%2FBookshelf%2Fbadges%2Fmacos.json)](https://github.com/Moazislam/Bookshelf/releases)
 [![Linux downloads](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FMoazislam%2FBookshelf%2Fbadges%2Flinux.json)](https://github.com/Moazislam/Bookshelf/releases)
 
-A local-first desktop and Android library for your PDFs, EPUBs, comics (CBZ), Word documents, PowerPoint presentations, text and Markdown files. You can import, organise, read, highlight, bookmark and take notes, with no account and no cloud.
+BookShelf is a free, open-source library and reader for Windows, macOS and Android. Add your PDFs, EPUBs, comics, Word documents, presentations and text files, then read them all in one app that remembers your place in each. Your highlights, notes and reading time stay together, and you can search everything at once.
 
-**[Download the latest release](https://github.com/Moazislam/Bookshelf/releases/latest)** for Windows, macOS or Android. Linux builds are paused from 0.4.0: the OCR engine needs a newer Linux than the build machine. You can still build BookShelf for Linux from source. The 0.4.0 Mac download is the Intel build, which runs on Apple Silicon Macs through Rosetta.
+It works without an account or a cloud service. Your library stays on your device, and your original files are never modified. BookShelf goes online only to check for updates, which you can turn off, and to download updates, language packs or text-recognition models when you need them.
+
+**[Download the latest release](https://github.com/Moazislam/Bookshelf/releases/latest)**
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/shelf-dark.png">
+  <img src="docs/screenshots/shelf.png" alt="The Bookshelf view: books shown as coloured spines on two wooden shelves">
+</picture>
+
+## Why BookShelf
+
+- **Every format in one place:** PDF, EPUB, CBZ, DOCX, PPTX, Markdown and plain text.
+- **A library that feels like one:** browse covers, a list, or spines on a wooden shelf. Organise with collections, tags and favorites.
+- **Made for reading:** eight colour themes, a warm eye-comfort filter, adjustable type and read aloud.
+- **Keep what matters:** highlight in any colour, write linked notes and export both.
+- **Find anything:** search titles, notes, highlights and the full text of your books. On supported devices, scanned pages become searchable too.
+- **See your reading:** line up what to read next, and look back at a year of reading day by day.
 
 ## Screenshots
 
-![Dashboard](docs/screenshots/dashboard.png)
+| Home | Reader |
+| --- | --- |
+| ![Home, with the current book, progress and the reading queue](docs/screenshots/dashboard.png) | ![A chapter in the reader with yellow and green highlights and a table of contents](docs/screenshots/reader.png) |
+| **Library** | **Statistics** |
+| ![The library as a grid of book covers](docs/screenshots/library.png) | ![A year of reading time, with one square per day](docs/screenshots/statistics.png) |
 
-![Library](docs/screenshots/library.png)
+### On Android
 
-![Reading a highlighted sample with the contents panel](docs/screenshots/reader.png)
+<p>
+  <img src="docs/screenshots/phone-home.png" width="32%" alt="Home on a phone, with the current book and the floating navigation dock">
+  <img src="docs/screenshots/phone-shelf.png" width="32%" alt="The Bookshelf view on a phone">
+  <img src="docs/screenshots/phone-reader.png" width="32%" alt="Reading a highlighted chapter on a phone">
+</p>
 
-![Reading statistics](docs/screenshots/statistics.png)
+The screenshots show BookShelf 0.9.0 with a sample library.
+
+## Download
+
+| Platform | Get | Good to know |
+| --- | --- | --- |
+| **Windows** | `x64-setup.exe` | 64-bit Windows |
+| **macOS** | `x64.dmg` | Intel build. Runs on Apple Silicon Macs through Rosetta. Text recognition for scans isn't available in this build. |
+| **Android** | `android.apk` | Android 7 or later on a 64-bit ARM phone or tablet |
+| **Linux** | Build from source | Ready-made builds are paused since 0.4.0 |
+
+All files are on the [latest release](https://github.com/Moazislam/Bookshelf/releases/latest) page. The first launch may show a security warning, because the desktop installers aren't code-signed. See [how to open them](#unsigned-builds).
 
 ## Features
 
