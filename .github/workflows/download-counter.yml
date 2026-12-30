@@ -1,0 +1,58 @@
+name: Download counter
+
+# Counts installer downloads per platform for the badges in README.md. The ready-made shields.io
+# badge also counts updater files, signatures and dictionary packs, so it reads far too high.
+# The numbers come from GitHub's own release statistics. The app sends nothing.
+#
+# The results replace the single commit on the "badges" branch, so main gets no daily commits.
+# GitHub pauses scheduled workflows after 60 days without activity in the repository.
+on:
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: download-counter
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  count:
+    name: Count installer downloads
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write # Pushes the badges branch.
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Count
+        run: |
+          set -euo pipefail
+          mkdir badges
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq '.[] | select(.draft | not) | .assets[] | "\(.name) \(.download_count)"' > assets.txt
+          test -s assets.txt
+          badge() { # file, label, asset name pattern
+            count=$(awk -v pattern="$3" 'tolower($1) ~ pattern { n += $2 } END { print n + 0 }' assets.txt)
+            printf '{"schemaVersion":1,"label":"%s","message":"%s","color":"b5562f"}\n' "$2" "$count" > "badges/$1.json"
+          }
+          badge total "downloads" '[.](apk|dmg|deb|rpm|appimage)$|-setup[.]exe$'
+          badge android "Android" '[.]apk$'
+          badge windows "Windows" '-setup[.]exe$'
+          badge macos "macOS" '[.]dmg$'
+          badge linux "Linux" '[.](deb|rpm|appimage)$'
+          tail -n +1 badges/*.json
+
+      - name: Publish
+        working-directory: badges
+        run: |
+          set -euo pipefail
+          git init -q -b badges
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add .
+          git commit -q -m "Update download counts"
+          git push --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" badges

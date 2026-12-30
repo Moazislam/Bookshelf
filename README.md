@@ -1,5 +1,11 @@
 # BookShelf
 
+[![Installer downloads](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FMoazislam%2FBookshelf%2Fbadges%2Ftotal.json)](https://github.com/Moazislam/Bookshelf/releases)
+[![Android downloads](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FMoazislam%2FBookshelf%2Fbadges%2Fandroid.json)](https://github.com/Moazislam/Bookshelf/releases)
+[![Windows downloads](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FMoazislam%2FBookshelf%2Fbadges%2Fwindows.json)](https://github.com/Moazislam/Bookshelf/releases)
+[![macOS downloads](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FMoazislam%2FBookshelf%2Fbadges%2Fmacos.json)](https://github.com/Moazislam/Bookshelf/releases)
+[![Linux downloads](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FMoazislam%2FBookshelf%2Fbadges%2Flinux.json)](https://github.com/Moazislam/Bookshelf/releases)
+
 A local-first desktop and Android library for your PDFs, EPUBs, comics (CBZ), Word documents, PowerPoint presentations, text and Markdown files. You can import, organise, read, highlight, bookmark and take notes, with no account and no cloud.
 
 **[Download the latest release](https://github.com/Moazislam/Bookshelf/releases/latest)** for Windows, macOS or Android. Linux builds are paused from 0.4.0: the OCR engine needs a newer Linux than the build machine. You can still build BookShelf for Linux from source. The 0.4.0 Mac download is the Intel build, which runs on Apple Silicon Macs through Rosetta.
