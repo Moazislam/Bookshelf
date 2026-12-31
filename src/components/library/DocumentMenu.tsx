@@ -5,6 +5,7 @@ import {
   BookOpen,
   ChevronDown,
   CircleDot,
+  CloudDownload,
   Ellipsis,
   ExternalLink,
   FolderPlus,
@@ -15,6 +16,7 @@ import {
   Star,
   Tag,
   Trash,
+  X,
 } from "lucide-react";
 import {
   ChoiceMark,
@@ -40,6 +42,7 @@ import {
 } from "@/components/ui";
 import { Sheet, usePhoneLayout } from "@/components/ui/Sheet";
 import { useLibrary } from "@/stores/library";
+import { useRemoteBookState } from "@/features/sync/RemoteBookBadge";
 import { requestLibraryRemoval, useDocDialogs } from "./DocumentDialogs";
 import { changeCover, relinkDocument, revealDocument, setStatus, toggleCollection, toggleFavorite } from "@/features/documents/actions";
 import { api, errorMessage, isMobile } from "@/services/api";
@@ -195,35 +198,63 @@ export function DocumentMenu({
   );
 }
 
+function menuComponents(kind: "context" | "dropdown" | "sheet") {
+  return kind === "context"
+    ? {
+        Item: ContextMenuItem,
+        Check: ContextMenuCheckboxItem,
+        Sep: ContextMenuSeparator,
+        Sub: ContextMenuSub,
+        SubTrigger: ContextMenuSubTrigger,
+        SubContent: ContextMenuSubContent,
+      }
+    : kind === "dropdown"
+      ? {
+          Item: DropdownMenuItem,
+          Check: DropdownMenuCheckboxItem,
+          Sep: DropdownMenuSeparator,
+          Sub: DropdownMenuSub,
+          SubTrigger: DropdownMenuSubTrigger,
+          SubContent: DropdownMenuSubContent,
+        }
+      : {
+          Item: SheetItem,
+          Check: SheetItem,
+          Sep: SheetSeparator,
+          Sub: SheetSub,
+          SubTrigger: SheetSubTrigger,
+          SubContent: SheetSubContent,
+        };
+}
+
+function RemoteMenuAction({ documentId, kind }: { documentId: string; kind: "context" | "dropdown" | "sheet" }) {
+  const C = menuComponents(kind);
+  const remote = useRemoteBookState(documentId);
+  if (remote.active) {
+    const detail =
+      remote.download?.state === "checking"
+        ? " (Checking…)"
+        : remote.waitingMessage
+          ? " (Waiting…)"
+          : remote.percent !== null
+            ? ` (${remote.percent}%)`
+            : "";
+    return (
+      <C.Item onSelect={remote.cancel}>
+        <X /> Cancel download{detail}
+      </C.Item>
+    );
+  }
+  return (
+    <C.Item onSelect={remote.start} disabled={!remote.syncEnabled}>
+      <CloudDownload /> Download
+    </C.Item>
+  );
+}
+
 function DocumentMenuItems({ doc, kind }: { doc: Document; kind: "context" | "dropdown" | "sheet" }) {
   const ocr = useOcrAvailability();
-  const C =
-    kind === "context"
-      ? {
-          Item: ContextMenuItem,
-          Check: ContextMenuCheckboxItem,
-          Sep: ContextMenuSeparator,
-          Sub: ContextMenuSub,
-          SubTrigger: ContextMenuSubTrigger,
-          SubContent: ContextMenuSubContent,
-        }
-      : kind === "dropdown"
-        ? {
-            Item: DropdownMenuItem,
-            Check: DropdownMenuCheckboxItem,
-            Sep: DropdownMenuSeparator,
-            Sub: DropdownMenuSub,
-            SubTrigger: DropdownMenuSubTrigger,
-            SubContent: DropdownMenuSubContent,
-          }
-        : {
-            Item: SheetItem,
-            Check: SheetItem,
-            Sep: SheetSeparator,
-            Sub: SheetSub,
-            SubTrigger: SheetSubTrigger,
-            SubContent: SheetSubContent,
-          };
+  const C = menuComponents(kind);
   const navigate = useNavigate();
   const collections = useLibrary((s) => s.collections);
   const tags = useLibrary((s) => s.tags);
@@ -231,9 +262,13 @@ function DocumentMenuItems({ doc, kind }: { doc: Document; kind: "context" | "dr
 
   return (
     <>
-      <C.Item onSelect={() => navigate(`/read/${doc.id}`)} disabled={doc.missing}>
-        <BookOpen /> {doc.progress > 0 ? "Continue reading" : "Open"}
-      </C.Item>
+      {doc.remoteOnly ? (
+        <RemoteMenuAction documentId={doc.id} kind={kind} />
+      ) : (
+        <C.Item onSelect={() => navigate(`/read/${doc.id}`)} disabled={doc.missing}>
+          <BookOpen /> {doc.progress > 0 ? "Continue reading" : "Open"}
+        </C.Item>
+      )}
       <C.Item onSelect={() => toggleFavorite(doc)}>
         <Star className={doc.favorite ? "fill-current text-warning!" : ""} /> {doc.favorite ? "Remove from favorites" : "Add to favorites"}
       </C.Item>
@@ -307,7 +342,7 @@ function DocumentMenuItems({ doc, kind }: { doc: Document; kind: "context" | "dr
       <C.Item onSelect={() => changeCover(doc)}>
         <ImagePlus /> Change cover…
       </C.Item>
-      {doc.missing ? (
+      {doc.remoteOnly || doc.missing ? (
         <C.Item onSelect={() => relinkDocument(doc)}>
           <Link /> Locate file…
         </C.Item>
@@ -320,7 +355,7 @@ function DocumentMenuItems({ doc, kind }: { doc: Document; kind: "context" | "dr
       <C.Item danger onSelect={() => requestLibraryRemoval([doc.id])}>
         <Trash /> {isMobile() ? "Remove from library…" : "Remove from library"}
       </C.Item>
-      {!isMobile() && !doc.missing && (
+      {!isMobile() && !doc.remoteOnly && !doc.missing && (
         <C.Item danger onSelect={() => openRemove([doc.id])}>
           <Trash /> Remove and delete file…
         </C.Item>

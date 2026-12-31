@@ -59,7 +59,7 @@ export function PdfMarginControls({ bookId }: { bookId: string }) {
       // A library relink can replace the file without changing the document ID.
       const current = await api.getDocument(bookId);
       if (scan.current !== request) return;
-      if (current.missing || current.contentHash !== doc.contentHash) {
+      if (current.remoteOnly || current.missing || current.contentHash !== doc.contentHash) {
         setMessage("The PDF changed. Reopen it before detecting margins.");
         return;
       }

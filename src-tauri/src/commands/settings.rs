@@ -4,6 +4,7 @@ use crate::error::{AppError, AppResult, now_ms};
 use crate::filesystem::external;
 use crate::filesystem::paths::{is_document_cover, validate_export_path};
 use crate::state::AppState;
+use crate::sync::service::Controller;
 use rusqlite::params;
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
@@ -98,7 +99,7 @@ pub fn create_backup(app: AppHandle, state: State<AppState>, path: String) -> Ap
     Ok(size)
 }
 
-fn write_backup(state: &AppState, dest: &Path) -> AppResult<u64> {
+pub(crate) fn write_backup(state: &AppState, dest: &Path) -> AppResult<u64> {
     let workspace = tempfile::tempdir_in(&state.data_dir)?;
     let snapshot = workspace.path().join("library.db");
     {
@@ -142,7 +143,7 @@ fn write_backup(state: &AppState, dest: &Path) -> AppResult<u64> {
 
 /// Restore a backup in place. The current database is first saved next to it
 /// as `library.before-restore.db`, so a restore can always be undone manually.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn restore_backup(
     app: AppHandle,
     state: State<AppState>,
@@ -151,14 +152,15 @@ pub fn restore_backup(
     expected_database: Option<String>,
 ) -> AppResult<RestoreSummary> {
     let preview = preview.unwrap_or(false);
+    let sync = super::sync::controller(&app);
     if external::is_uri(&path) {
         let local = external::stage_input(&app, &path, &state.temp_dir(), false)?;
-        let result = inspect_or_restore(&state, &local, preview, expected_database.as_deref());
+        let result = inspect_or_restore_with_sync(&sync, &state, &local, preview, expected_database.as_deref());
         let _ = std::fs::remove_file(&local);
         return result;
     }
     let src = validate_export_path(&path, &["zip"])?;
-    inspect_or_restore(&state, &src, preview, expected_database.as_deref())
+    inspect_or_restore_with_sync(&sync, &state, &src, preview, expected_database.as_deref())
 }
 
 #[derive(Serialize)]
@@ -174,11 +176,30 @@ pub struct RestoreSummary {
 }
 
 #[cfg(test)]
-fn restore_from(state: &AppState, src: &Path) -> AppResult<RestoreSummary> {
+pub(crate) fn restore_from(state: &AppState, src: &Path) -> AppResult<RestoreSummary> {
     inspect_or_restore(state, src, false, None)
 }
 
+#[cfg(test)]
 fn inspect_or_restore(state: &AppState, src: &Path, preview: bool, expected_database: Option<&str>) -> AppResult<RestoreSummary> {
+    let sync = Controller::load(state.data_dir.clone(), None);
+    inspect_or_restore_with_sync(&sync, state, src, preview, expected_database)
+}
+
+pub(crate) fn safety_copy(conn: &rusqlite::Connection, dir: &Path, name: &str) -> AppResult<()> {
+    let safety = tempfile::NamedTempFile::new_in(dir)?.into_temp_path();
+    conn.execute("VACUUM INTO ?1", [safety.to_string_lossy()])?;
+    safety.persist(dir.join(name)).map_err(|e| e.error)?;
+    Ok(())
+}
+
+pub(crate) fn inspect_or_restore_with_sync(
+    sync: &std::sync::Arc<Controller>,
+    state: &AppState,
+    src: &Path,
+    preview: bool,
+    expected_database: Option<&str>,
+) -> AppResult<RestoreSummary> {
     let mut zip = zip::ZipArchive::new(std::io::BufReader::new(std::fs::File::open(src)?))?;
     let workspace = tempfile::tempdir_in(&state.data_dir)?;
     let staged = workspace.path().join("library.db");
@@ -262,21 +283,32 @@ fn inspect_or_restore(state: &AppState, src: &Path, preview: bool, expected_data
         }
     }
     summary.failed_covers.extend(cover_names);
-    let mut conn = state.db.conn();
-    // The live library can change between preview and confirmation.
-    summary.needs_relink = detach_reused_paths(&conn, &mut rusqlite::Connection::open(&staged)?, &state.library_dir())?;
-    let safety = tempfile::NamedTempFile::new_in(&state.data_dir)?.into_temp_path();
-    conn.execute("VACUUM INTO ?1", [safety.to_string_lossy()])?;
-    safety.persist(state.data_dir.join(BEFORE_RESTORE)).map_err(|e| e.error)?;
-    conn.restore(rusqlite::MAIN_DB, &staged, None::<fn(rusqlite::backup::Progress)>)?;
-    // Foreign key enforcement belongs to the live connection, not the restored file.
-    // After the commit, report any incomplete thumbnail writes as a partial success.
-    for (tmp, dest) in images {
-        if tmp.persist(&dest).is_err() {
-            summary.failed_covers.push(dest.file_name().unwrap_or_default().to_string_lossy().into_owned());
+    sync.restore(|| {
+        let mut conn = state.db.conn();
+        // The live library can change between preview and confirmation.
+        {
+            let mut staged_db = rusqlite::Connection::open(&staged)?;
+            summary.needs_relink = detach_reused_paths(&conn, &mut staged_db, &state.library_dir())?;
+            // Stage the live identity so the restore commits data and sync state atomically.
+            let (device_id, clock): (String, i64) =
+                conn.query_row("SELECT device_id, clock FROM sync_state", [], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            staged_db.execute("DELETE FROM sync_cursors", [])?;
+            staged_db.execute(
+                "UPDATE sync_state SET device_id = ?1, epoch = ?2, clock = max(clock, ?3), mode = 'user'",
+                params![device_id, crate::error::new_id(), clock],
+            )?;
         }
-    }
-    Ok(summary)
+        safety_copy(&conn, &state.data_dir, BEFORE_RESTORE)?;
+        conn.restore(rusqlite::MAIN_DB, &staged, None::<fn(rusqlite::backup::Progress)>)?;
+        // Foreign key enforcement belongs to the live connection, not the restored file.
+        // After the commit, report any incomplete thumbnail writes as a partial success.
+        for (tmp, dest) in images {
+            if tmp.persist(&dest).is_err() {
+                summary.failed_covers.push(dest.file_name().unwrap_or_default().to_string_lossy().into_owned());
+            }
+        }
+        Ok(summary)
+    })
 }
 
 // Backups contain paths, not the original documents. A newer book may have
@@ -291,7 +323,7 @@ fn detach_reused_paths(live: &rusqlite::Connection, staged: &mut rusqlite::Conne
         path
     };
     let mut owners = HashMap::<String, HashSet<String>>::new();
-    let mut files = live.prepare("SELECT path, hash FROM documents")?;
+    let mut files = live.prepare("SELECT path, hash FROM documents WHERE remote_only = 0")?;
     let mut rows = files.query([])?;
     while let Some(row) = rows.next()? {
         owners.entry(key(row.get(0)?)).or_default().insert(row.get(1)?);
@@ -299,7 +331,7 @@ fn detach_reused_paths(live: &rusqlite::Connection, staged: &mut rusqlite::Conne
     let tx = staged.transaction()?;
     let mut conflicts = Vec::new();
     {
-        let mut files = tx.prepare("SELECT id, path, hash FROM documents")?;
+        let mut files = tx.prepare("SELECT id, path, hash FROM documents WHERE remote_only = 0")?;
         let mut rows = files.query([])?;
         while let Some(row) = rows.next()? {
             let path = key(row.get(1)?);
@@ -342,6 +374,26 @@ mod tests {
     use crate::database::Db;
     use std::fs;
     use std::sync::Arc;
+
+    #[test]
+    fn remote_books_do_not_need_relinking_or_claim_local_paths_on_restore() {
+        let live = Db::open_in_memory().unwrap();
+        let staged = Db::open_in_memory().unwrap();
+        for (db, prefix) in [(&live, "live"), (&staged, "staged")] {
+            db.conn()
+                .execute(
+                    "INSERT INTO documents(id,path,hash,format,file_name,title,added_at,updated_at,remote_only) VALUES
+                     ('a','one',?1||'a','txt','a','A',1,1,?1='live'),
+                     ('b','two',?1||'b','txt','b','B',1,1,?1='staged'),
+                     ('c','three',?1||'c','txt','c','C',1,1,0)",
+                    [prefix],
+                )
+                .unwrap();
+        }
+        let mut staged = staged.conn();
+        assert_eq!(detach_reused_paths(&live.conn(), &mut staged, Path::new("library")).unwrap(), 1);
+        assert_eq!(staged.query_row("SELECT id FROM documents WHERE missing", [], |r| r.get::<_, String>(0)).unwrap(), "c");
+    }
 
     #[test]
     fn restore_does_not_attach_an_old_book_to_a_reused_managed_path() {
@@ -647,7 +699,9 @@ fn previous_library(state: &AppState) -> AppResult<Option<rusqlite::Connection>>
 }
 
 fn remove_orphan_covers(state: &AppState) -> AppResult<usize> {
-    let conn = state.db.conn();
+    let mut db = state.db.conn();
+    // The sync adapter publishes files under a separate SQLite connection.
+    let conn = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     let previous = previous_library(state)?;
     let mut known = HashSet::new();
     for db in std::iter::once(&*conn).chain(previous.as_ref()) {
@@ -689,12 +743,24 @@ pub(crate) fn remove_orphan_library_files(state: &AppState) -> AppResult<usize> 
 }
 
 fn sweep_library_files(state: &AppState, dir: &Path, known: &HashSet<PathBuf>) -> AppResult<usize> {
-    let conn = state.db.conn();
+    let mut db = state.db.conn();
+    let conn = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     let previous = previous_library(state)?;
+    // Check kept copies under the same lock as the final ownership check.
+    let mut kept = HashSet::new();
+    for db in std::iter::once(&*conn).chain(previous.as_ref()) {
+        if db.table_exists(None, "sync_kept_files")? {
+            let mut stmt = db.prepare("SELECT path FROM sync_kept_files")?;
+            for path in stmt.query_map([], |r| r.get::<_, String>(0))? {
+                let path = PathBuf::from(path?);
+                kept.insert(std::fs::canonicalize(&path).unwrap_or(path));
+            }
+        }
+    }
     let mut removed = 0;
     for entry in std::fs::read_dir(dir)?.flatten() {
         let p = entry.path();
-        if p.is_file() && !known.contains(&p) {
+        if p.is_file() && !known.contains(&p) && !kept.contains(&p) {
             // The snapshot is a fast path. Recheck both libraries under
             // the same guard as import, relink and restore before unlinking.
             let in_use = std::iter::once(&*conn).chain(previous.as_ref()).any(|db| path_in_library(db, &p).unwrap_or(true));

@@ -164,12 +164,14 @@ test.describe("paginated LTR EPUB", () => {
     const container = page.locator(".epub-container");
     const locator = () => page.evaluate((key) => JSON.parse(sessionStorage.getItem(key) ?? "null")?.locator, savedPositionKey);
     await expect.poll(() => column(container)).toBe(0);
-    await expect.poll(locator).toMatch(/^epubcfi\(/);
-    const positions = [await locator()];
+    await page.waitForTimeout(1100);
+    expect(await locator()).toBeUndefined();
+    const positions: (string | undefined)[] = [undefined];
     for (const next of [1, 2, 3]) {
       await page.keyboard.press("ArrowRight");
       await expect.poll(() => column(container)).toBe(next);
-      await expect.poll(locator).not.toBe(positions[next - 1]);
+      if (next === 1) await expect.poll(locator).toMatch(/^epubcfi\(/);
+      else await expect.poll(locator).not.toBe(positions[next - 1]);
       positions.push(await locator());
     }
 

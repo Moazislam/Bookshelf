@@ -28,6 +28,7 @@ const book: Document = {
   openedAt: null,
   updatedAt: 1,
   missing: false,
+  remoteOnly: false,
   metadataReady: true,
   textIndexed: false,
   textSource: null,

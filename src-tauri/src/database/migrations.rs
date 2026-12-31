@@ -13,10 +13,14 @@ const MIGRATIONS: &[Migration] = &[
     Migration { sql: include_str!("../../migrations/003_office_formats.sql"), rebuild: true },
     Migration { sql: include_str!("../../migrations/004_ocr_lines.sql"), rebuild: false },
     Migration { sql: include_str!("../../migrations/005_document_completions.sql"), rebuild: false },
+    Migration { sql: include_str!("../../migrations/006_sync.sql"), rebuild: false },
 ];
 
 pub fn run(conn: &mut Connection) -> AppResult<()> {
     let current: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+    if current == latest_version() {
+        return crate::sync::check_triggers(conn);
+    }
     for (i, migration) in MIGRATIONS.iter().enumerate() {
         let version = (i + 1) as i64;
         if version <= current {
@@ -45,6 +49,9 @@ fn apply(conn: &mut Connection, migration: &Migration, version: i64) -> AppResul
         if let Some((table, parent)) = violation {
             return Err(AppError::Invalid(format!("Migration {version} left a broken reference from {table} to {parent}")));
         }
+    }
+    if version == latest_version() {
+        crate::sync::install_triggers(&tx)?;
     }
     tx.pragma_update(None, "user_version", version)?;
     tx.commit()?;

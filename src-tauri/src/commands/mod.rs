@@ -7,3 +7,4 @@ pub mod reading;
 pub mod search;
 pub mod settings;
 pub mod stats;
+pub mod sync;

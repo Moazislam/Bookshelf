@@ -9,6 +9,8 @@ const readTo = (page: Page, part: number) =>
     const scroller = [...surface.querySelectorAll("*")].find(
       (el) => el.scrollHeight > el.clientHeight + 50 && getComputedStyle(el).overflowY === "auto",
     )!;
+    // A reader always scrolls with some input. Without it, the move counts as the book still opening.
+    scroller.dispatchEvent(new WheelEvent("wheel", { bubbles: true }));
     scroller.scrollTop = (scroller.scrollHeight - scroller.clientHeight) * part;
   }, part);
 

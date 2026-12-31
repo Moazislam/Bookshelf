@@ -39,8 +39,20 @@ import { api, errorMessage, isMobile, isTauri } from "@/services/api";
 import { listenAndroidVolumeKeys, setAndroidImmersive, setAndroidKeepScreenOn, setAndroidVolumeKeys } from "@/services/androidSystem";
 import { useLibrary } from "@/stores/library";
 import { useSettings } from "@/stores/settings";
+import { useSync } from "@/stores/sync";
+import { sync } from "@/services/sync";
+import { PositionSyncBar } from "@/features/sync/PositionSyncBar";
+import { RemoteReaderState } from "@/features/sync/RemoteReaderState";
+import { useReaderSync } from "@/features/sync/useReaderSync";
 import { useReader, type ReaderEngine, type ReaderLocation } from "@/features/reading/store";
-import { flushReadingPosition, scheduleReadingPosition, watchPositionOnExit } from "@/features/reading/position";
+import {
+  clearReadingPosition,
+  endPositionSettling,
+  flushReadingPosition,
+  scheduleReadingPosition,
+  setLoadedReadingPosition,
+  watchPositionOnExit,
+} from "@/features/reading/position";
 import { shouldHandleReaderNavigation } from "@/features/reading/cardFocus";
 import { useReadingSession } from "@/features/reading/session";
 import { useSwipePaging } from "@/features/reading/useSwipePaging";
@@ -656,7 +668,8 @@ function ReaderContent() {
   const [desktopDisplay, setDesktopDisplay] = useState(false);
   const [presenting, setPresenting] = useState(false);
   const [pdfZoom, setPdfZoom] = useState<PdfZoom>({ zoom: "fit-width", percent: 100 });
-  const bookTypography = useBookTypography(doc?.id === id && !doc?.missing ? id : undefined);
+  const docId = doc?.id;
+  const bookTypography = useBookTypography(docId === id && !doc?.remoteOnly && !doc?.missing ? id : undefined);
   const defaults = useGlobalTypography();
   const typography = useMemo(() => {
     const effective = mergeTypography(defaults, bookTypography.overrides);
@@ -675,7 +688,10 @@ function ReaderContent() {
   const showLeft = (open: boolean) => (phone ? setPhonePanel(open ? "left" : null) : setLeftOpen(open));
   const showRight = (open: boolean) => (phone ? setPhonePanel(open ? "right" : null) : setRightOpen(open));
 
-  const readerReady = Boolean(doc && doc.id === id && !doc.missing && !error && initial !== undefined && bookTypography.ready);
+  const readerReady = Boolean(
+    doc && doc.id === id && !doc.remoteOnly && !doc.missing && !error && initial !== undefined && bookTypography.ready,
+  );
+  const { syncedPosition, setSyncedPosition } = useReaderSync(docId, readerReady);
   const readAloud = useReadAloud(readerReady ? id : undefined);
   const { open: readAloudOpen, close: closeReadAloud } = readAloud;
   const readAloudSource = engine?.readAloud;
@@ -728,7 +744,10 @@ function ReaderContent() {
     if (!volumePagingEnabled) return;
     let disposed = false;
     let stop: (() => void) | undefined;
-    void listenAndroidVolumeKeys((direction) => useReader.getState().engine?.[direction]())
+    void listenAndroidVolumeKeys((direction) => {
+      endPositionSettling();
+      useReader.getState().engine?.[direction]();
+    })
       .then((unlisten) => {
         if (disposed) unlisten();
         else {
@@ -759,12 +778,21 @@ function ReaderContent() {
     }
   }, [leftOpen, rightOpen]);
 
+  // Open the book automatically once a remote-only download finishes.
+  const storeHasLocalFile = Boolean(fromStore && !fromStore.remoteOnly && !fromStore.missing);
+  useEffect(() => {
+    if (doc?.id === id && doc?.remoteOnly && storeHasLocalFile) {
+      retry();
+    }
+  }, [doc?.id, doc?.remoteOnly, id, retry, storeHasLocalFile]);
+
   // Load document, annotations and the starting location.
   useEffect(() => {
     if (!id || !loaded) return;
     let alive = true;
     setInitial(undefined);
     setError(null);
+    setSyncedPosition(null);
     setImmersive(false);
     setPhonePanel(null);
     setMenu(null);
@@ -773,7 +801,7 @@ function ReaderContent() {
     (async () => {
       const d = fromStore ?? (await api.getDocument(id));
       if (!alive) return;
-      if (d.missing) {
+      if (d.remoteOnly || d.missing) {
         setDoc(d);
         return;
       }
@@ -794,7 +822,16 @@ function ReaderContent() {
         setLeftTab("search");
         setPhonePanel("left");
       }
+      setLoadedReadingPosition(d.id, pos?.locator ?? null, { adoptFirst: !(routeLocator || hl) });
       setInitial(routeLocator ?? (hl ? hl.locator : null) ?? pos?.locator ?? null);
+      if (!routeLocator && !hl && pos && useSync.getState().status?.enabled) {
+        void sync
+          .positionDevice(d.id)
+          .then((device) => {
+            if (alive && device) toast(`Continued from ${device}`, { duration: 4000 });
+          })
+          .catch(() => {});
+      }
       if (hl)
         setTimeout(() => {
           if (alive) useReader.getState().engine?.goToHighlight(hl);
@@ -809,12 +846,12 @@ function ReaderContent() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, loaded, attempt]);
 
-  useReadingSession(doc && doc.id === id && !doc.missing ? doc.id : undefined);
+  useReadingSession(doc && doc.id === id && !doc.remoteOnly && !doc.missing ? doc.id : undefined);
 
   // Persist position (debounced) and keep progress in the library store fresh.
   useEffect(() => {
-    if (readerReady && doc && location) scheduleReadingPosition(doc.id, location.locator, location.progress);
-  }, [doc, location, readerReady]);
+    if (readerReady && docId && location) scheduleReadingPosition(docId, location.locator, location.progress);
+  }, [docId, location, readerReady]);
   useEffect(() => {
     const stop = id ? watchPositionOnExit(id) : undefined;
     return () => {
@@ -822,6 +859,9 @@ function ReaderContent() {
       const saved = id ? flushReadingPosition(id).catch(() => {}) : undefined;
       reset(null);
       void Promise.resolve(saved)
+        .finally(() => {
+          if (id) clearReadingPosition(id);
+        })
         .then(() => useLibrary.getState().refreshDocuments())
         .catch(() => {});
     };
@@ -1075,7 +1115,7 @@ function ReaderContent() {
         </div>
       </div>
     );
-  if (!doc || doc.id !== id || (!doc.missing && !readerReady))
+  if (!doc || doc.id !== id || (!doc.remoteOnly && !doc.missing && !readerReady))
     return (
       <div className="flex h-full flex-col bg-bg">
         <CaptionStrip />
@@ -1084,6 +1124,9 @@ function ReaderContent() {
         </div>
       </div>
     );
+  if (doc.remoteOnly) {
+    return <RemoteReaderState doc={doc} onBack={back} onRelinked={retry} />;
+  }
   if (doc.missing) {
     return (
       <div className="flex h-full flex-col bg-bg">
@@ -1419,7 +1462,19 @@ function ReaderContent() {
         </SidePanel>
       </div>
 
-      <div ref={footerRef} data-reader-footer="" className="shrink-0">
+      <div ref={footerRef} data-reader-footer="" className="relative shrink-0">
+        {syncedPosition && !presenting && (
+          <PositionSyncBar
+            notice={syncedPosition}
+            atScreenEdge={footerHidden && !readAloudOpen && !finished}
+            onGo={() => {
+              setLoadedReadingPosition(doc.id, syncedPosition.locator);
+              engine?.goTo(syncedPosition.locator);
+              setSyncedPosition(null);
+            }}
+            onClose={() => setSyncedPosition(null)}
+          />
+        )}
         {finished && !presenting && (
           <FinishedCard
             doc={doc}

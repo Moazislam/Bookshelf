@@ -13,12 +13,14 @@ mod models;
 #[cfg(all(feature = "native-ocr", any(desktop, target_os = "android"), not(all(target_os = "macos", target_arch = "x86_64"))))]
 mod ocr;
 mod state;
+mod sync;
 
 #[cfg(test)]
 mod tests;
 
 use commands::{
     annotations, collections, documents, languages as language_commands, ocr as ocr_commands, reading, search, settings, stats,
+    sync as sync_commands,
 };
 use database::Db;
 use state::AppState;
@@ -30,6 +32,13 @@ pub fn run() {
     let started = std::time::Instant::now();
     let builder = tauri::Builder::default()
         .manage(std::sync::Mutex::new(Some(started)))
+        .manage(sync_commands::SyncSlot::new())
+        .on_page_load(|webview, payload| {
+            if payload.event() == tauri::webview::PageLoadEvent::Finished {
+                let app = webview.app_handle().clone();
+                tauri::async_runtime::spawn_blocking(move || sync_commands::controller(&app).startup());
+            }
+        })
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init());
@@ -151,7 +160,33 @@ pub fn run() {
             settings::create_backup,
             settings::restore_backup,
             settings::run_maintenance,
+            sync_commands::sync_status,
+            sync_commands::sync_set_enabled,
+            sync_commands::sync_set_device_name,
+            sync_commands::sync_set_active,
+            sync_commands::sync_open_pairing,
+            sync_commands::sync_cancel_pairing,
+            sync_commands::sync_find_devices,
+            sync_commands::sync_pair_with,
+            sync_commands::sync_answer_pairing,
+            sync_commands::sync_now,
+            sync_commands::sync_preview,
+            sync_commands::sync_approve,
+            sync_commands::sync_keep_books,
+            sync_commands::sync_unpair,
+            sync_commands::sync_resolve_restore,
+            sync_commands::sync_request_permission,
+            sync_commands::sync_position_device,
+            sync_commands::sync_download_book,
+            sync_commands::sync_cancel_download,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running BookShelf");
+        .build(tauri::generate_context!())
+        .expect("error while building BookShelf")
+        .run(|app, event| {
+            if let tauri::RunEvent::Exit = event
+                && let Some(sync) = app.state::<sync_commands::SyncSlot>().get()
+            {
+                sync.shutdown();
+            }
+        });
 }

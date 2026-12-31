@@ -20,6 +20,7 @@ import { useLibrary } from "@/stores/library";
 import { useUI } from "@/stores/ui";
 import { useSetting } from "@/stores/settings";
 import { useUpdates } from "@/stores/updates";
+import { SyncStatusIndicator } from "@/features/sync/SyncStatusIndicator";
 import { openFeedback } from "@/features/feedback/store";
 import { cn, formatBytes } from "@/utils";
 import { isMobile } from "@/services/api";
@@ -260,53 +261,57 @@ export function Sidebar({ drawer = false }: { drawer?: boolean }) {
 
       <div className={cn("border-t border-border p-3", collapsed && "px-2.5")}>
         {!collapsed ? (
-          <div className="flex items-center gap-2.5">
-            <div className="grid size-8 shrink-0 place-items-center rounded-full bg-accent-soft font-serif text-[13px] font-medium text-accent">
-              {(profileName || "My").slice(0, 1).toUpperCase()}
-            </div>
-            <div className="min-w-0 flex-1">
-              <div className="truncate text-[13px] font-medium">
-                {profileName ? (
-                  <>
-                    <bdi dir="auto">{profileName}</bdi>'s Library
-                  </>
-                ) : (
-                  "My Library"
-                )}
+          <>
+            {!drawer && <SyncStatusIndicator />}
+            <div className="flex items-center gap-2.5">
+              <div className="grid size-8 shrink-0 place-items-center rounded-full bg-accent-soft font-serif text-[13px] font-medium text-accent">
+                {(profileName || "My").slice(0, 1).toUpperCase()}
               </div>
-              <div className="flex min-w-0 items-center gap-1 text-[11px] text-subtle">
-                <HardDrive className="size-3 shrink-0" />
-                <bdi dir="ltr" className="flex flex-wrap gap-x-2">
-                  <span className="whitespace-nowrap">{counts.total} docs</span>
-                  <span className="whitespace-nowrap">{formatBytes(counts.size)}</span>
-                </bdi>
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-[13px] font-medium">
+                  {profileName ? (
+                    <>
+                      <bdi dir="auto">{profileName}</bdi>'s Library
+                    </>
+                  ) : (
+                    "My Library"
+                  )}
+                </div>
+                <div className="flex min-w-0 items-center gap-1 text-[11px] text-subtle">
+                  <HardDrive className="size-3 shrink-0" />
+                  <bdi dir="ltr" className="flex flex-wrap gap-x-2">
+                    <span className="whitespace-nowrap">{counts.total} docs</span>
+                    <span className="whitespace-nowrap">{formatBytes(counts.size)}</span>
+                  </bdi>
+                </div>
               </div>
+              {!drawer && (
+                <>
+                  <Tooltip content="Send feedback" side="top">
+                    <Button variant="ghost" size="icon-sm" onClick={sendFeedback} aria-label="Send feedback">
+                      <MessageSquareHeart />
+                    </Button>
+                  </Tooltip>
+                  <Tooltip content={settingsLabel} side="top">
+                    <Button
+                      data-tour="settings"
+                      variant="ghost"
+                      size="icon-sm"
+                      className="relative"
+                      onClick={() => navigate("/settings")}
+                      aria-label={settingsLabel}
+                    >
+                      <Settings />
+                      {updateAvailable && <span aria-hidden="true" className="absolute end-1 top-1 size-1.5 rounded-full bg-accent" />}
+                    </Button>
+                  </Tooltip>
+                </>
+              )}
             </div>
-            {!drawer && (
-              <>
-                <Tooltip content="Send feedback" side="top">
-                  <Button variant="ghost" size="icon-sm" onClick={sendFeedback} aria-label="Send feedback">
-                    <MessageSquareHeart />
-                  </Button>
-                </Tooltip>
-                <Tooltip content={settingsLabel} side="top">
-                  <Button
-                    data-tour="settings"
-                    variant="ghost"
-                    size="icon-sm"
-                    className="relative"
-                    onClick={() => navigate("/settings")}
-                    aria-label={settingsLabel}
-                  >
-                    <Settings />
-                    {updateAvailable && <span aria-hidden="true" className="absolute end-1 top-1 size-1.5 rounded-full bg-accent" />}
-                  </Button>
-                </Tooltip>
-              </>
-            )}
-          </div>
+          </>
         ) : (
           <div className="flex flex-col gap-0.5">
+            {!drawer && <SyncStatusIndicator collapsed />}
             <Tooltip content="Send feedback" side="right">
               <button
                 type="button"

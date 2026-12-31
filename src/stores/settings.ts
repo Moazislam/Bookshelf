@@ -179,6 +179,7 @@ interface SettingsState {
   direction: LayoutDirection;
   loaded: boolean;
   load: () => Promise<void>;
+  reloadQueue: () => Promise<void>;
   set: <K extends keyof Settings>(key: K, value: Settings[K]) => void;
   refreshDirection: () => void;
 }
@@ -231,6 +232,16 @@ export const useSettings = create<SettingsState>((set, get) => ({
       set({ values, direction: applyAppearance(values), loaded: true });
     } catch {
       set({ direction: applyAppearance(get().values), loaded: true });
+    }
+  },
+  reloadQueue: async () => {
+    try {
+      const stored = await api.getSettings();
+      const raw = stored["library.queue"];
+      const queue = Array.isArray(raw) ? [...new Set(raw.filter((id): id is string => typeof id === "string"))] : [];
+      set((state) => ({ values: { ...state.values, "library.queue": queue } }));
+    } catch {
+      /* ignore */
     }
   },
   set: (key, value) => {

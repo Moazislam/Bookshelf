@@ -244,7 +244,11 @@ export function LibraryView({
   const collectionId = preset.collectionId;
   const selectedInCollection =
     collectionId && selected.size > 0 && documents.some((d) => selected.has(d.id) && d.collectionIds.includes(collectionId));
-  const selectedHasFiles = selected.size > 0 && documents.some((d) => selected.has(d.id) && !d.missing);
+  const selectedFileIds = ids.filter((id) => {
+    const doc = byId[id];
+    return Boolean(doc && !doc.remoteOnly);
+  });
+  const selectedHasFiles = selectedFileIds.length > 0;
 
   if (!loaded) {
     if (view === "list") {
@@ -606,7 +610,12 @@ export function LibraryView({
               <Trash /> {isMobile() ? "Remove from library…" : "Remove from library"}
             </Button>
             {!isMobile() && selectedHasFiles && (
-              <Button variant="ghost" size="sm" className="text-danger hover:text-danger max-md:min-h-11" onClick={() => openRemove(ids)}>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="text-danger hover:text-danger max-md:min-h-11"
+                onClick={() => openRemove(selectedFileIds)}
+              >
                 Remove and delete files…
               </Button>
             )}

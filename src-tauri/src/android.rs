@@ -287,3 +287,33 @@ pub fn save_export<R: Runtime>(app: &AppHandle<R>, uri: &str, local: &std::path:
         .map_err(|e| AppError::Other(format!("Could not save the selected file: {e}")))?;
     Ok(())
 }
+
+pub(crate) fn device_model(app: &AppHandle) -> Option<String> {
+    let android = app.try_state::<Android<tauri::Wry>>()?;
+    let reply = android.0.run_mobile_plugin::<Value>("deviceModel", ()).ok()?;
+    Some(reply.get("model")?.as_str()?.to_owned())
+}
+
+pub(crate) fn network_permission(app: &AppHandle, request: bool) -> &'static str {
+    let android = app.state::<Android<tauri::Wry>>();
+    let result = android.0.run_mobile_plugin::<Value>("localNetworkPermission", json!({ "on": request }));
+    match result.as_ref().ok().and_then(|r| r.get("status")).and_then(Value::as_str) {
+        Some("granted") => "granted",
+        Some("blocked") => "blocked",
+        _ => "denied",
+    }
+}
+
+pub(crate) struct Multicast(PluginHandle<tauri::Wry>);
+
+pub(crate) fn multicast(app: &AppHandle) -> Option<Multicast> {
+    let android = app.try_state::<Android<tauri::Wry>>()?;
+    android.0.run_mobile_plugin::<Value>("discoveryMulticast", json!({ "on": true })).ok()?;
+    Some(Multicast(android.0.clone()))
+}
+
+impl Drop for Multicast {
+    fn drop(&mut self) {
+        let _ = self.0.run_mobile_plugin::<Value>("discoveryMulticast", json!({ "on": false }));
+    }
+}

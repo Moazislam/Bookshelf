@@ -4,6 +4,7 @@ import { RotateCcwClock } from "lucide-react";
 import { api } from "@/services/api";
 import { useAsync, useBreadcrumbs } from "@/hooks";
 import { useLibrary } from "@/stores/library";
+import { useSync } from "@/stores/sync";
 import { DocumentCover } from "@/components/library/DocumentCover";
 import { EmptyState, Skeleton } from "@/components/ui";
 import { formatDuration, FORMAT_LABEL } from "@/utils";
@@ -12,7 +13,8 @@ import type { HistoryEntry } from "@/types";
 export function HistoryPage() {
   useBreadcrumbs([{ label: "Reading History" }]);
   const byId = useLibrary((s) => s.byId);
-  const { data, loading } = useAsync(() => api.readingHistory(500), []);
+  const syncRevision = useSync((s) => s.revision);
+  const { data, loading } = useAsync(() => api.readingHistory(500), [syncRevision]);
 
   const days = useMemo(() => {
     const m = new Map<string, HistoryEntry[]>();

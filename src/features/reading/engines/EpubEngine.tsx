@@ -3,6 +3,7 @@ import ePub, { EpubCFI, type Book, type Rendition, type Contents } from "epubjs"
 import { usePhoneLayout } from "@/components/ui/Sheet";
 import { api, fileUrl } from "@/services/api";
 import { useReader, swatchOf, type PendingSelection, type ReaderReadAloud, type TocItem } from "../store";
+import { endPositionSettling } from "../position";
 import { useSettings } from "@/stores/settings";
 import { EngineError, EngineLoading, readingTextStyle, useReadingPalette, useTypography } from "./common";
 import type { Document } from "@/types";
@@ -319,6 +320,10 @@ export function EpubEngine({ doc, initial }: { doc: Document; initial: string | 
         d.head.appendChild(style);
         const current = chapterStyle.current;
         styleChapter(contents, current.style, current.bg, current.fg, current.link, current.hyphenate);
+        // Input inside the iframe does not reach window; end opening position settling on real interaction.
+        for (const event of ["pointerdown", "touchstart", "wheel", "keydown"] as const) {
+          d.addEventListener(event, endPositionSettling, { capture: true, passive: true });
+        }
         // Forward keyboard shortcuts from inside the iframe to the app.
         d.addEventListener("keydown", (e: KeyboardEvent) => {
           window.dispatchEvent(

@@ -38,7 +38,9 @@ export function enqueuePdfProcessing(ids: string[]) {
 export function resumePendingPdfWork(docs: Document[]) {
   const extract = useSettings.getState().values["library.extractText"];
   enqueuePdfProcessing(
-    docs.filter((d) => d.format === "pdf" && !d.missing && (!d.metadataReady || (extract && !d.textIndexed))).map((d) => d.id),
+    docs
+      .filter((d) => d.format === "pdf" && !d.remoteOnly && !d.missing && (!d.metadataReady || (extract && !d.textIndexed)))
+      .map((d) => d.id),
   );
 }
 
@@ -54,7 +56,7 @@ async function run() {
       queued.delete(id);
       const total = done + queue.length + 1;
       const doc = useLibrary.getState().byId[id] ?? (await api.getDocument(id).catch(() => null));
-      if (!doc) continue;
+      if (!doc || doc.remoteOnly || doc.missing) continue;
       ui.removeTask(`pdf-error-${id}`);
       ui.upsertTask({ id: TASK_ID, label: "Processing PDFs", detail: doc.title, progress: done / total, status: "running" });
       try {

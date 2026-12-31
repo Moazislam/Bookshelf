@@ -98,7 +98,7 @@ export function OcrDialog() {
 function useLegacyOcrOffer() {
   const opened = useReader((s) => s.doc);
   const doc = useLibrary((s) => (opened ? s.byId[opened.id] : undefined)) ?? opened;
-  const pdfId = doc?.format === "pdf" && doc.textSource === "ocr" && !doc.missing ? doc.id : null;
+  const pdfId = doc?.format === "pdf" && doc.textSource === "ocr" && !doc.remoteOnly && !doc.missing ? doc.id : null;
   const running = useOcr((s) => !!(pdfId && s.jobs[pdfId]));
   const [legacyId, setLegacyId] = useState<string | null>(null);
 

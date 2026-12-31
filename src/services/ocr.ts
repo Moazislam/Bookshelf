@@ -23,7 +23,7 @@ import type { Document, TextChunk } from "@/types";
 
 /** True when a book was indexed but has no text at all, so OCR can help. */
 export const needsOcr = (doc: Document) =>
-  (doc.format === "pdf" || doc.format === "cbz") && doc.textIndexed && doc.textSource === "none" && !doc.missing;
+  (doc.format === "pdf" || doc.format === "cbz") && doc.textIndexed && doc.textSource === "none" && !doc.remoteOnly && !doc.missing;
 
 const PROGRESS_KEY = "ocr.progress";
 const BATCH = 5;
@@ -295,7 +295,7 @@ export async function resumeInterruptedOcr(docs: Document[]) {
   if (!status?.supported) return;
   // A re-run on a book that already had OCR text is resumed too; its saved progress marks it.
   const resumable = (doc: Document) =>
-    needsOcr(doc) || ((doc.format === "pdf" || doc.format === "cbz") && doc.textSource === "ocr" && !doc.missing);
+    needsOcr(doc) || ((doc.format === "pdf" || doc.format === "cbz") && doc.textSource === "ocr" && !doc.remoteOnly && !doc.missing);
   for (const doc of docs.filter(resumable)) {
     const saved = await savedOcrProgress(doc);
     if (!saved || !ocrPacksInstalled(saved.langs, status)) continue;

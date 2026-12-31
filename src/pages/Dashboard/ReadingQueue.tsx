@@ -1,9 +1,22 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
-import { ArrowUpToLine, BookOpen, ChevronDown, ChevronUp, GripVertical, ListOrdered, MoreHorizontal, Plus, Trash2, X } from "lucide-react";
+import {
+  ArrowUpToLine,
+  BookOpen,
+  ChevronDown,
+  ChevronUp,
+  CloudDownload,
+  GripVertical,
+  ListOrdered,
+  MoreHorizontal,
+  Plus,
+  Trash2,
+  X,
+} from "lucide-react";
 import { useSettings } from "@/stores/settings";
 import { useLibrary } from "@/stores/library";
+import { RemoteBookBadge, useRemoteBookState } from "@/features/sync/RemoteBookBadge";
 import { Button, IconButton, Input, Progress, ResponsivePopover } from "@/components/ui";
 import { Picker } from "@/components/ui/Picker";
 import { usePhoneLayout } from "@/components/ui/Sheet";
@@ -116,6 +129,59 @@ export function ReadingQueue() {
   );
 }
 
+function QueueRemoteStatus({ documentId }: { documentId: string }) {
+  const remote = useRemoteBookState(documentId);
+  return (
+    <>
+      {remote.active && remote.percent !== null && (
+        <div className="mt-1.5 max-w-40">
+          <Progress value={remote.percent / 100} />
+        </div>
+      )}
+      {remote.waitingMessage && (
+        <p role="status" aria-live="polite" className="mt-1 text-[12px] text-muted">
+          {remote.waitingMessage}
+        </p>
+      )}
+      {remote.error && (
+        <p role="alert" className="mt-1 text-[12px] text-muted">
+          {remote.error}
+        </p>
+      )}
+    </>
+  );
+}
+
+function QueueRemoteAction({ doc, next }: { doc: Document; next: boolean }) {
+  const remote = useRemoteBookState(doc.id);
+  if (remote.active) {
+    return (
+      <Button
+        variant="secondary"
+        size="sm"
+        className="shrink-0 rounded-full max-md:size-11 max-md:px-0"
+        aria-label={`Cancel download of ${doc.title}`}
+        onClick={remote.cancel}
+      >
+        <X /> <span className="max-md:hidden">Cancel</span>
+      </Button>
+    );
+  }
+  if (!next) return null;
+  return (
+    <Button
+      variant="primary"
+      size="sm"
+      className="shrink-0 rounded-full max-md:size-11 max-md:px-0"
+      disabled={!remote.syncEnabled}
+      aria-label={`Download ${doc.title}`}
+      onClick={remote.start}
+    >
+      <CloudDownload /> <span className="max-md:hidden">Download</span>
+    </Button>
+  );
+}
+
 function QueueRow({
   doc,
   index,
@@ -166,19 +232,25 @@ function QueueRow({
           openBook(path, SOURCE);
         }}
       >
-        <BookTransitionCover source={SOURCE} doc={doc} small className="aspect-[2/3] w-9 shrink-0 rounded-[4px] shadow-sm" />
+        <BookTransitionCover
+          source={SOURCE}
+          doc={doc}
+          small
+          className={cn("aspect-[2/3] w-9 shrink-0 rounded-[4px] shadow-sm", doc.remoteOnly && "opacity-85")}
+        />
         <div className="min-w-0 flex-1">
           {next && <div className="text-[11px] font-semibold uppercase tracking-[0.12em] text-accent">Next</div>}
           <h3 className="line-clamp-2 text-[13px] font-medium leading-snug">
             <bdi dir="auto">{doc.title}</bdi>
           </h3>
-          {(doc.author || started) && (
-            <div className="mt-0.5 flex min-w-0 items-center gap-2 text-[12px] text-muted">
+          {(doc.author || started || doc.remoteOnly) && (
+            <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-2 text-[12px] text-muted">
               {doc.author && (
                 <span className="min-w-0 truncate">
                   <bdi dir="auto">{doc.author}</bdi>
                 </span>
               )}
+              {doc.remoteOnly && <RemoteBookBadge documentId={doc.id} />}
               {started && (
                 <span className="flex shrink-0 items-center gap-1.5 tabular-nums">
                   <span className="w-12 max-md:hidden" aria-hidden="true">
@@ -189,18 +261,23 @@ function QueueRow({
               )}
             </div>
           )}
+          {doc.remoteOnly && <QueueRemoteStatus documentId={doc.id} />}
         </div>
       </Link>
-      {next && (
-        <Button
-          variant="primary"
-          size="sm"
-          className="shrink-0 rounded-full max-md:size-11 max-md:px-0"
-          aria-label={`${verb} reading ${doc.title}`}
-          onClick={() => openBook(path, SOURCE)}
-        >
-          <BookOpen /> <span className="max-md:hidden">{verb}</span>
-        </Button>
+      {doc.remoteOnly ? (
+        <QueueRemoteAction doc={doc} next={next} />
+      ) : (
+        next && (
+          <Button
+            variant="primary"
+            size="sm"
+            className="shrink-0 rounded-full max-md:size-11 max-md:px-0"
+            aria-label={`${verb} reading ${doc.title}`}
+            onClick={() => openBook(path, SOURCE)}
+          >
+            <BookOpen /> <span className="max-md:hidden">{verb}</span>
+          </Button>
+        )
       )}
       {phone ? (
         <Picker

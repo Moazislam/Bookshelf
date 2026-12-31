@@ -44,6 +44,7 @@ A local-first desktop and Android library for your PDFs, EPUBs, comics (CBZ), Wo
 - **Themes:** four light themes (Paper, Snow, Sepia, Sage) and four dark ones (Charcoal, Midnight, True black, Mocha), plus five accent colours. Light, Dark or System mode picks which theme is active, and book pages follow the theme when the reading theme is set to Auto.
 - **Eye comfort:** a warm blue-light filter with adjustable warmth and screen dimming that covers the whole window, including book pages. Turn it on from the eye icon or with Ctrl+Shift+E, or schedule it (e.g. 21:00–07:00).
 - **Data** — Settings > Data & backup saves the database and covers to a ZIP. Preserve original book files separately. Android system backups are disabled. On desktop you can choose a private folder for weekly backups while the app is open. Check the preview before replacing a library. Settings > Help can save a local diagnostic ZIP for review.
+- **Device sync** — Pair your devices in Settings > Devices to keep book details, reading progress, highlights, notes, tags, collections and reading sessions in step with no account and no server. Book files stay on the device where you added them and are copied only when you choose to download them. Both devices need to be on the same Wi-Fi with BookShelf open, and two phones cannot sync directly yet.
 - **Accessibility** — Adjust interface text size and layout direction in Appearance. PDF zoom and margin trimming affect pages only.
 
 See the [release checklist](docs/RELEASE_CHECKS.md) before preparing a build.

@@ -1,4 +1,4 @@
-export type SettingsSection = "appearance" | "reading" | "library" | "data" | "shortcuts" | "updates" | "help";
+export type SettingsSection = "appearance" | "reading" | "library" | "devices" | "data" | "shortcuts" | "updates" | "help";
 
 export type SearchSetting = {
   id: string;
@@ -161,6 +161,27 @@ export const SETTINGS_SEARCH = {
     "PDFs not fully processed",
     "index extract process now",
     "Metadata or search text is still missing.",
+  ),
+  syncEnabled: searchSetting(
+    "devices",
+    "sync-enabled",
+    "Sync with my other devices",
+    "devices sync wi-fi wifi local network pair phone computer transfer",
+    "Keep your books' details, progress, highlights, notes, tags and collections in step on the same Wi-Fi, with no account or server.",
+  ),
+  syncDeviceName: searchSetting(
+    "devices",
+    "sync-device-name",
+    "This device",
+    "device name rename sync",
+    "Shown to your other devices when syncing.",
+  ),
+  syncDevices: searchSetting(
+    "devices",
+    "sync-devices",
+    "Paired devices",
+    "sync add device pair remove wi-fi wifi",
+    "Both apps must be open and on the same Wi-Fi.",
   ),
   backup: searchSetting(
     "data",

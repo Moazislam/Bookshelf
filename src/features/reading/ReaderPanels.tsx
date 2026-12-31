@@ -15,6 +15,7 @@ import { NoteEditor } from "@/components/notes/NoteEditor";
 import { TagChip } from "@/components/library/TagPicker";
 import { useDocDialogs } from "@/components/library/DocumentDialogs";
 import { useLibrary } from "@/stores/library";
+import { useSync } from "@/stores/sync";
 import { useDebouncedValue } from "@/hooks";
 import { BackPriority, useBackHandler } from "@/hooks/useBackHandler";
 import { cn, formatBytes, formatDate, FORMAT_LABEL, relativeTime, snippetParts, STATUS_LABEL } from "@/utils";
@@ -638,6 +639,7 @@ function HighlightsTab() {
 
 function NotesTab({ openNoteId, setOpenNoteId }: { openNoteId: string | null; setOpenNoteId: (id: string | null) => void }) {
   const doc = useReader((s) => s.doc)!;
+  const syncRevision = useSync((s) => s.revision);
   const [notes, setNotes] = useState<Note[] | null>(null);
   const visibleNotes = useVisibleReaderItems(notes);
   useEffect(() => {
@@ -655,7 +657,7 @@ function NotesTab({ openNoteId, setOpenNoteId }: { openNoteId: string | null; se
     return () => {
       alive = false;
     };
-  }, [doc.id, openNoteId]);
+  }, [doc.id, openNoteId, syncRevision]);
   const open = visibleNotes?.find((n) => n.id === openNoteId);
 
   const create = async () => {

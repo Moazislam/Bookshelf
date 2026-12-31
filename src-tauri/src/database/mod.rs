@@ -35,7 +35,7 @@ impl Db {
     }
 }
 
-fn configure(conn: &Connection) -> AppResult<()> {
+pub(crate) fn configure(conn: &Connection) -> AppResult<()> {
     conn.execute_batch(
         "PRAGMA journal_mode = WAL;
          PRAGMA synchronous = NORMAL;
