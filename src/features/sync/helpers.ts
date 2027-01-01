@@ -1,4 +1,4 @@
-import type { BookDownload, SyncPeer, SyncStatus } from "@/services/sync";
+import type { BookDownload, CodePairing, SyncPeer, SyncStatus } from "@/services/sync";
 import { formatDate, relativeTime } from "@/utils";
 
 export function isPhonePlatform(platform: string) {
@@ -27,6 +27,36 @@ export function formatPairingCode(code: string) {
   const grouped = digits.length === 6 ? `${digits.slice(0, 3)} ${digits.slice(3)}` : code.trim();
   const spoken = digits.split("").join(", ");
   return { grouped, spoken };
+}
+
+/** What to say after a scanned code did not connect. Network causes are guesses, so word them as such. */
+export function codeProblemText({ problem, computer }: Pick<CodePairing, "problem" | "computer">): string {
+  const name = computer || "your computer";
+  switch (problem) {
+    case "invalid":
+      return "That code could not be read as a BookShelf code. Scan the one shown on your computer.";
+    case "version":
+      return "Your computer uses a different version of BookShelf. Update BookShelf on both devices, then scan again.";
+    case "permission":
+      return "BookShelf isn't allowed to use your local network. Allow it in Android settings, under BookShelf > Permissions.";
+    case "expired":
+      return "That code is no longer active. Scan the one on your computer now.";
+    case "busy":
+      return "Another device is connecting. Wait a moment, then scan again.";
+    case "offline":
+      return "This phone isn't on Wi-Fi. Connect it to the same Wi-Fi as your computer, then scan again.";
+    case "differentNetwork":
+      return `Could not reach ${name}. The two devices look like they are on different networks. Connect both to the same Wi-Fi, then scan again.`;
+    case "unreachable":
+      return `Could not reach ${name}. Its firewall or your Wi-Fi may be blocking it. Look for a message on the computer, then scan again.`;
+    default:
+      return `Could not connect to ${name}. Scan the code again.`;
+  }
+}
+
+/** Nothing is paired yet, and no restore choice is waiting. */
+export function canStartSync(status: SyncStatus | null): boolean {
+  return status !== null && status.peers.length === 0 && !status.restorePending;
 }
 
 export function remoteDeviceLabel(peers: readonly SyncPeer[] | undefined): string {

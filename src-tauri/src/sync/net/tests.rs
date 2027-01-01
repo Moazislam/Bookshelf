@@ -22,11 +22,12 @@ use crate::error::{AppError, AppResult};
 use super::discovery::{DEFAULT_PORT, addresses_for, is_allowed_peer_ip, parse_typed_address, resolve_typed_address};
 use super::error::NetErrorCode;
 use super::frame::{
-    ErrorPayload, FLAG_FINAL, FLAG_MORE_FOLLOWS, Hello, Limits, MSG_ERROR, MSG_HELLO, MSG_PAIR_COMMIT, MSG_PAIR_CONFIRM, MSG_PAIR_NONCE_A,
-    MSG_PAIR_NONCE_B, MSG_SYNC_APPLY_RESULT, MSG_SYNC_DELTA, MSG_SYNC_START, MSG_UNSUPPORTED, PROTOCOL_VERSION, ReadBudget,
-    UnsupportedPayload, read_message_with_io, write_message_with_io,
+    ErrorPayload, FLAG_FINAL, FLAG_MORE_FOLLOWS, Hello, Intent, Limits, MSG_ERROR, MSG_HELLO, MSG_PAIR_COMMIT, MSG_PAIR_CONFIRM,
+    MSG_PAIR_NONCE_A, MSG_PAIR_NONCE_B, MSG_SYNC_APPLY_RESULT, MSG_SYNC_DELTA, MSG_SYNC_START, MSG_UNSUPPORTED, PROTOCOL_VERSION,
+    ReadBudget, UnsupportedPayload, read_message_with_io, write_message_with_io,
 };
 use super::identity::{Identity, encode_hex, sanitize_device_name, sha256_bytes, validate_device_id};
+use super::invite::{Invite, Secret};
 use super::pairing::{Decision, PairCommitMsg, PairNonceMsg, PairRequest, PairingGate, PairingUi, PeerInfo, compute_commit};
 use super::peers::{PeerRecord, PeerStore};
 use super::service::{ConnGuard, SyncService, SyncServiceConfig};
@@ -620,12 +621,12 @@ fn unpaired_client_sending_sync_during_pairing_window_reaches_nothing() {
     let rogue_id = Identity::generate_new().unwrap();
     let addr: SocketAddr = format!("127.0.0.1:{port}").parse().unwrap();
     let mut conn =
-        connect_pairing(addr, &rogue_id, test_limits(), &ConnGuard::for_test(), Instant::now() + Duration::from_secs(3)).unwrap();
+        connect_pairing(addr, &rogue_id, test_limits(), &ConnGuard::for_test(), Instant::now() + Duration::from_secs(3), None).unwrap();
 
     // Exchange Hello, then try to send a SyncStart message on the unpaired connection.
     let (_hello_b, _) = conn.read_hello(Instant::now() + Duration::from_secs(2)).unwrap();
     let hello_a = Hello::new("attacker-id".to_string(), "Attacker", "linux", None);
-    let _ = conn.write_hello(&hello_a, Instant::now() + Duration::from_secs(2)).unwrap();
+    let _ = conn.write_hello(Intent::Pair, &hello_a, Instant::now() + Duration::from_secs(2)).unwrap();
     let _ = conn.read_pairing_message(MSG_PAIR_COMMIT, Instant::now() + Duration::from_secs(2)).unwrap();
     let _ = conn.write_raw_message(MSG_SYNC_START, b"{\"cursor\":null}", Instant::now() + Duration::from_secs(2));
 
@@ -1640,25 +1641,28 @@ fn old_window_cannot_store_release_or_charge_a_new_window() {
     let dir = TempDir::new().unwrap();
     let peers = PeerStore::load_or_create(dir.path()).unwrap();
     let gate = PairingGate::default();
-    let open = || gate.open(RecordingUi::deferred(), Duration::from_secs(5), 1);
+    let open = || gate.open(RecordingUi::deferred(), Duration::from_secs(5), 1, Secret::random().unwrap());
     open();
     let old_generation = gate.window_generation();
     let old_op = ConnGuard::for_test();
-    let old = gate.begin(&old_op, PairRequest::Incoming(old_generation)).unwrap();
+    let old = gate.begin(&old_op, PairRequest::Incoming { generation: old_generation, by_code: false }).unwrap();
     gate.close();
     open();
     let current = gate.window_generation();
     assert_ne!(current, old_generation);
     let op = ConnGuard::for_test();
-    assert_eq!(gate.begin(&op, PairRequest::Incoming(old_generation)).err().unwrap().code, NetErrorCode::PairingClosed);
-    let active = gate.begin(&op, PairRequest::Incoming(current)).unwrap();
+    assert_eq!(
+        gate.begin(&op, PairRequest::Incoming { generation: old_generation, by_code: false }).err().unwrap().code,
+        NetErrorCode::PairingClosed
+    );
+    let active = gate.begin(&op, PairRequest::Incoming { generation: current, by_code: false }).unwrap();
     let record = loopback_record("peer", &Identity::generate_new().unwrap(), "127.0.0.1:1234".parse().unwrap());
     assert_eq!(old.store(&peers, record.clone()).unwrap_err().code, NetErrorCode::PairingClosed);
     drop(old);
     assert!(peers.list().is_empty());
     assert!(gate.is_open());
     let third = ConnGuard::for_test();
-    assert_eq!(gate.begin(&third, PairRequest::Incoming(current)).err().unwrap().code, NetErrorCode::Busy);
+    assert_eq!(gate.begin(&third, PairRequest::Incoming { generation: current, by_code: false }).err().unwrap().code, NetErrorCode::Busy);
     active.store(&peers, record.clone()).unwrap();
     assert!(!gate.is_open());
     assert_eq!(peers.list(), vec![record]);
@@ -2071,4 +2075,132 @@ fn revoked_peer_gets_neither_client_hello_nor_exported_delta() {
         conn.close_gracefully();
         t.join().unwrap();
     }
+}
+
+fn code_pair() -> (TempDir, TempDir, SyncService, SyncService) {
+    let (pc_dir, phone_dir) = (TempDir::new().unwrap(), TempDir::new().unwrap());
+    let pc = make_service(&pc_dir, "Home PC", test_limits(), MockSyncEngine::new(vec![]));
+    let phone = make_service(&phone_dir, "My Phone", test_limits(), MockSyncEngine::new(vec![]));
+    pc.start().unwrap();
+    (pc_dir, phone_dir, pc, phone)
+}
+
+#[test]
+fn scanned_code_pairs_once_without_showing_a_comparison_code() {
+    let (_a, _b, pc, phone) = code_pair();
+    let ui = RecordingUi::deferred();
+    let invite = Invite::parse(&pc.open_pairing(ui.clone()).unwrap().encode()).unwrap();
+    let record = phone.pair_with_code(&invite, ui.clone()).unwrap();
+    assert_eq!((record.device_id.as_str(), record.name.as_str()), (pc.device_id(), "Home PC"));
+    wait_until(|| !pc.is_pairing_open());
+    assert_eq!(pc.peers()[0].fingerprint, phone.identity().fingerprint());
+    assert!(ui.last_code().is_none());
+
+    // Nobody else can use the same code, not even while a new window is open.
+    let other_dir = TempDir::new().unwrap();
+    let other = make_service(&other_dir, "Stranger", test_limits(), MockSyncEngine::new(vec![]));
+    assert_eq!(other.pair_with_code(&invite, ui.clone()).unwrap_err().code, NetErrorCode::CodeExpired);
+    pc.open_pairing(ui.clone()).unwrap();
+    assert_eq!(other.pair_with_code(&invite, ui).unwrap_err().code, NetErrorCode::CodeExpired);
+    assert_eq!(pc.peers().len(), 1);
+    assert!(other.peers().is_empty());
+}
+
+#[test]
+fn wrong_secrets_never_pair_and_cannot_close_the_window() {
+    let (_a, _b, pc, phone) = code_pair();
+    let ui = RecordingUi::deferred();
+    let good = pc.open_pairing(ui.clone()).unwrap();
+    let wrong = Invite { secret: Secret::random().unwrap(), ..good.clone() };
+    for _ in 0..6 {
+        assert_eq!(phone.pair_with_code(&wrong, ui.clone()).unwrap_err().code, NetErrorCode::CodeExpired);
+        wait_until(|| !pc.pairing_busy());
+    }
+    assert!(pc.peers().is_empty() && phone.peers().is_empty());
+    phone.pair_with_code(&good, ui).unwrap();
+}
+
+#[test]
+fn silent_scanners_cannot_take_every_connection() {
+    let (_a, _b, pc, _phone) = code_pair();
+    let invite = pc.open_pairing(RecordingUi::deferred()).unwrap();
+    let dir = TempDir::new().unwrap();
+    let id = Identity::load_or_create(dir.path()).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let silent = || -> super::error::NetResult<_> {
+        let mut conn =
+            connect_pairing(invite.addresses[0], &id, test_limits(), &ConnGuard::for_test(), deadline, Some(&invite.fingerprint))?;
+        conn.read_hello(deadline)?;
+        conn.write_hello(Intent::Code, &Hello::new(Uuid::new_v4().to_string(), "Silent", "android", None), deadline)?;
+        Ok(conn)
+    };
+    let _held = (silent().unwrap(), silent().unwrap());
+    thread::sleep(Duration::from_millis(100));
+    assert!(silent().is_err(), "a third unproven connection from one address is refused");
+}
+
+#[test]
+fn a_code_dies_with_its_window() {
+    let (_a, _b, pc, phone) = code_pair();
+    let ui = RecordingUi::deferred();
+    let invite = pc.open_pairing(ui.clone()).unwrap();
+    pc.close_pairing();
+    assert_eq!(phone.pair_with_code(&invite, ui.clone()).unwrap_err().code, NetErrorCode::CodeExpired);
+    let renewed = pc.open_pairing(ui.clone()).unwrap();
+    assert_ne!(renewed.encode(), invite.encode());
+    phone.pair_with_code(&renewed, ui).unwrap();
+}
+
+#[test]
+fn a_different_computer_at_the_address_never_gets_the_secret() {
+    let (_a, _b, pc, phone) = code_pair();
+    let ui = RecordingUi::deferred();
+    let (impostor_dir, real_dir) = (TempDir::new().unwrap(), TempDir::new().unwrap());
+    let real = make_service(&real_dir, "Real PC", test_limits(), MockSyncEngine::new(vec![]));
+    let impostor = make_service(&impostor_dir, "Impostor", test_limits(), MockSyncEngine::new(vec![]));
+    impostor.start().unwrap();
+    impostor.open_pairing(ui.clone()).unwrap();
+    let addr = |s: &SyncService| address(s).parse().unwrap();
+
+    let mut invite = pc.open_pairing(ui.clone()).unwrap();
+    invite.fingerprint = real.identity().fingerprint_bytes();
+    assert_eq!(phone.pair_with_code(&invite, ui.clone()).unwrap_err().code, NetErrorCode::Unreachable);
+    assert!(pc.peers().is_empty() && phone.peers().is_empty());
+
+    // A stale address is skipped and the right computer behind it still pairs.
+    let mut invite = pc.open_pairing(ui.clone()).unwrap();
+    invite.addresses = vec![addr(&impostor), addr(&pc)];
+    assert_eq!(phone.pair_with_code(&invite, ui).unwrap().device_id, pc.device_id());
+    assert!(impostor.peers().is_empty());
+}
+
+#[test]
+fn a_silent_scanner_holds_no_slot_and_both_ways_work_in_one_window() {
+    let (_a, _b, pc, phone) = code_pair();
+    let ui = RecordingUi::fixed(Decision::Accept);
+    let invite = pc.open_pairing(ui.clone()).unwrap();
+
+    let idle_dir = TempDir::new().unwrap();
+    let idle_id = Identity::load_or_create(idle_dir.path()).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let mut idle =
+        connect_pairing(invite.addresses[0], &idle_id, test_limits(), &ConnGuard::for_test(), deadline, Some(&invite.fingerprint)).unwrap();
+    idle.read_hello(deadline).unwrap();
+    idle.write_hello(Intent::Code, &Hello::new(Uuid::new_v4().to_string(), "Idle", "android", None), deadline).unwrap();
+    thread::sleep(Duration::from_millis(200));
+    assert!(!pc.pairing_busy());
+    assert!(pc.is_pairing_open());
+
+    // The same window also takes a phone that found the computer by name.
+    phone.pair_with(&address(&pc), ui).unwrap();
+    wait_until(|| pc.peers().len() == 1);
+}
+
+#[test]
+fn scanning_your_own_code_is_refused() {
+    let (_a, _b, pc, _phone) = code_pair();
+    let ui = RecordingUi::deferred();
+    let invite = pc.open_pairing(ui.clone()).unwrap();
+    assert!(pc.pair_with_code(&invite, ui).is_err());
+    assert!(pc.peers().is_empty());
 }

@@ -4,14 +4,12 @@ import { toast } from "sonner";
 import { ask } from "@/components/ui/ConfirmDialog";
 import { Badge, Button, Input, Spinner, Switch } from "@/components/ui";
 import { Picker } from "@/components/ui/Picker";
-import { AddDeviceDialog } from "@/features/sync/AddDeviceDialog";
 import { RestoreChoiceCard } from "@/features/sync/RestoreChoiceCard";
 import { SyncIndicatorBadge } from "@/features/sync/SyncStatusIndicator";
-import { formatLastSynced, isPhonePlatform, syncIndicatorState } from "@/features/sync/helpers";
-import { isAndroidApp } from "@/services/androidSystem";
+import { canStartSync, formatLastSynced, isPhonePlatform, syncIndicatorState } from "@/features/sync/helpers";
 import { errorMessage, isTauri } from "@/services/api";
-import { sync, type SyncPeer } from "@/services/sync";
-import { initSync, setDevicesScreenOpen, useSync } from "@/stores/sync";
+import type { SyncPeer } from "@/services/sync";
+import { initSync, setDevicesScreenOpen, turnOnSync, useSync } from "@/stores/sync";
 import { Group, Row, SettingResult } from "./layout";
 import { SETTINGS_SEARCH as S } from "./search";
 
@@ -140,13 +138,13 @@ export function DevicesSection() {
   const setEnabled = useSync((s) => s.setEnabled);
   const setDeviceName = useSync((s) => s.setDeviceName);
   const syncNow = useSync((s) => s.syncNow);
+  const addDevice = useSync((s) => s.startAddingDevice);
 
   const [deviceName, setLocalDeviceName] = useState(status?.deviceName ?? "");
   const [toggling, setToggling] = useState(false);
   const [savingName, setSavingName] = useState(false);
   const [syncingAll, setSyncingAll] = useState(false);
   const [permissionMessage, setPermissionMessage] = useState<string | null>(null);
-  const [addOpen, setAddOpen] = useState(false);
 
   useEffect(() => {
     setDevicesScreenOpen(true);
@@ -165,20 +163,8 @@ export function DevicesSection() {
     setPermissionMessage(null);
     setToggling(true);
     try {
-      if (next && isAndroidApp()) {
-        const perm = await sync.requestPermission();
-        if (perm === "denied") {
-          setPermissionMessage(
-            "Local network permission was not allowed. Turn the switch on again to allow BookShelf to find your other devices.",
-          );
-          return;
-        }
-        if (perm === "blocked") {
-          setPermissionMessage("Local network permission is blocked. Allow it in Android settings, under BookShelf > Permissions.");
-          return;
-        }
-      }
-      await setEnabled(next);
+      if (next) setPermissionMessage(await turnOnSync());
+      else await setEnabled(false);
     } catch (e) {
       toast.error(next ? "Could not turn on sync" : "Could not turn off sync", { description: errorMessage(e) });
     } finally {
@@ -250,6 +236,15 @@ export function DevicesSection() {
               </div>
             )}
 
+            {!enabled && canStartSync(status) && (
+              <div className="flex flex-wrap items-center justify-between gap-3 py-4">
+                <p className="text-[13px] text-muted">Adding a device turns sync on.</p>
+                <Button size="sm" variant="primary" disabled={toggling} onClick={() => void addDevice()}>
+                  <Plus /> Add a device
+                </Button>
+              </div>
+            )}
+
             {enabled && status && (
               <>
                 <Row setting={S.syncDeviceName}>
@@ -285,7 +280,7 @@ export function DevicesSection() {
                       >
                         {syncingAll || anyPeerSyncing ? <Spinner className="size-3.5" /> : <RefreshCw />} Sync now
                       </Button>
-                      <Button size="sm" variant="primary" disabled={status.restorePending} onClick={() => setAddOpen(true)}>
+                      <Button size="sm" variant="primary" disabled={status.restorePending} onClick={() => void addDevice()}>
                         <Plus /> Add a device
                       </Button>
                     </div>
@@ -302,7 +297,7 @@ export function DevicesSection() {
                           key={peer.deviceId}
                           peer={peer}
                           restorePending={status.restorePending}
-                          onAddAgain={() => setAddOpen(true)}
+                          onAddAgain={() => void addDevice()}
                         />
                       ))}
                     </ul>
@@ -313,8 +308,6 @@ export function DevicesSection() {
           </>
         )}
       </Group>
-
-      <AddDeviceDialog open={addOpen} onOpenChange={setAddOpen} />
     </>
   );
 }

@@ -19,7 +19,7 @@ use super::frame::{
     ClientHello, ErrorPayload, Hello, Intent, Limits, MSG_ERROR, MSG_HELLO, MSG_SYNC_DELTA, MSG_UNSUPPORTED, ReadBudget,
     UnsupportedPayload, WireMessage, is_known_kind, read_message_with_io, write_message_with_io,
 };
-use super::identity::{Identity, sha256_bytes, sha256_fingerprint};
+use super::identity::{Identity, encode_hex, sha256_bytes, sha256_fingerprint};
 use super::pairing::PairingGate;
 use super::peers::{PeerRecord, PeerStore};
 use super::service::ConnGuard;
@@ -497,8 +497,8 @@ where
         self.transport.write_message(kind, body, deadline)
     }
 
-    pub(crate) fn write_hello(&mut self, hello: &Hello, deadline: Instant) -> NetResult<Vec<u8>> {
-        self.transport.write_json(MSG_HELLO, &ClientHello { intent: Intent::Pair, hello: hello.clone() }, deadline)
+    pub(crate) fn write_hello(&mut self, intent: Intent, hello: &Hello, deadline: Instant) -> NetResult<Vec<u8>> {
+        self.transport.write_json(MSG_HELLO, &ClientHello { intent, hello: hello.clone() }, deadline)
     }
 
     pub(crate) fn read_hello(&mut self, deadline: Instant) -> NetResult<(Hello, Vec<u8>)> {
@@ -654,6 +654,7 @@ where
 }
 
 pub(crate) struct PairingHellos {
+    pub intent: Intent,
     pub client: Hello,
     pub client_raw: Vec<u8>,
     pub server_raw: Vec<u8>,
@@ -696,11 +697,11 @@ pub(crate) fn accept_connection(
     };
     op.identify(Some(&hello.device_id), &fp);
     match intent {
-        Intent::Pair => {
+        Intent::Pair | Intent::Code => {
             transport.is_pairing = true;
             let conn =
                 PairingConnection { transport, local_fp: identity.fingerprint_bytes(), peer_fp: sha256_bytes(&der), peer_fp_hex: fp };
-            Ok(AcceptedConnection::Pair(conn, PairingHellos { client: hello, client_raw: msg.body, server_raw }))
+            Ok(AcceptedConnection::Pair(conn, PairingHellos { intent, client: hello, client_raw: msg.body, server_raw }))
         }
         Intent::Sync | Intent::File => {
             let Some(peer) = peers.find_by_fingerprint(&fp).filter(|p| p.device_id == hello.device_id) else {
@@ -708,6 +709,7 @@ pub(crate) fn accept_connection(
                 transport.close_gracefully();
                 return Err(NetError::new(NetErrorCode::NotPaired, "client identity is not paired"));
             };
+            op.proven();
             let conn = SyncConnection { transport, peer };
             if matches!(intent, Intent::File) { Ok(AcceptedConnection::File(conn)) } else { Ok(AcceptedConnection::Sync(conn, hello)) }
         }
@@ -720,7 +722,7 @@ fn parse_client_hello(msg: &WireMessage, limits: &Limits) -> NetResult<(Intent, 
     }
     let client: ClientHello =
         serde_json::from_slice(&msg.body).map_err(|_| NetError::new(NetErrorCode::Protocol, "malformed client hello"))?;
-    if matches!(client.intent, Intent::Pair) && msg.body.len() > limits.max_pairing_bytes {
+    if matches!(client.intent, Intent::Pair | Intent::Code) && msg.body.len() > limits.max_pairing_bytes {
         return Err(NetError::new(NetErrorCode::Protocol, "pairing hello too large"));
     }
     Ok((client.intent, client.hello.validate_and_clean()?))
@@ -732,8 +734,13 @@ pub(crate) fn connect_pairing(
     limits: Limits,
     op: &ConnGuard,
     deadline: Instant,
+    scanned: Option<&[u8; 32]>,
 ) -> NetResult<PairingConnection<ClientConnection>> {
-    let config = build_pairing_client_config(identity)?;
+    // A scanned code already proves which computer this is, so accept no other.
+    let config = match scanned {
+        Some(fingerprint) => build_pinned_client_config(identity, &encode_hex(fingerprint))?,
+        None => build_pairing_client_config(identity)?,
+    };
     let transport = connect_client(addr, config, limits, op, deadline, true)?;
     let der = transport.peer_leaf_cert_der()?;
     let peer_fp_hex = sha256_fingerprint(&der);

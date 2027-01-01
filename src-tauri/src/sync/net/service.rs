@@ -13,9 +13,12 @@ use super::discovery::{
     local_addresses, resolve_cancel,
 };
 use super::error::{NetError, NetErrorCode, NetResult};
-use super::frame::{Hello, Limits};
+use super::frame::{Hello, Intent, Limits};
 use super::identity::{Identity, sanitize_device_name, validate_device_id};
-use super::pairing::{PairRequest, PairingGate, PairingUi, run_client_pairing, run_server_pairing};
+use super::invite::{Invite, Secret};
+use super::pairing::{
+    PairRequest, PairingGate, PairingUi, read_secret, run_client_code, run_client_pairing, run_server_code, run_server_pairing,
+};
 use super::peers::{PeerRecord, PeerStore};
 use super::session::{SyncEngine, SyncReport, run_client_sync, run_server_sync};
 use super::tls::{AcceptedConnection, accept_connection, build_server_config, connect_pairing, connect_sync, fill_random};
@@ -216,10 +219,17 @@ impl ConnGuard {
     pub fn identify(&self, device: Option<&str>, fingerprint: &str) {
         let mut entries = self.tracker.conns.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(entry) = entries.get_mut(&self.id) {
-            entry.handshaking_from = None;
             entry.pending_pair = None;
             entry.device_id = device.map(str::to_owned);
             entry.fingerprint = Some(fingerprint.to_owned());
+        }
+    }
+
+    /// A paired device, or one that has answered everything asked of it so far.
+    /// Until then its address keeps the small limit on unproven connections.
+    pub fn proven(&self) {
+        if let Some(entry) = self.tracker.conns.lock().unwrap_or_else(|e| e.into_inner()).get_mut(&self.id) {
+            entry.handshaking_from = None;
         }
     }
 
@@ -446,15 +456,23 @@ impl SyncService {
     }
 
     /// Opens the server pairing window (3 minutes / 5 failed attempts by default)
-    /// and advertises the device name over mDNS while open.
-    pub fn open_pairing(&self, ui: Arc<dyn PairingUi>) -> NetResult<()> {
+    /// and advertises the device name over mDNS while open. Accepts either the
+    /// returned QR invite or a 6-digit comparison, whichever a phone starts.
+    pub fn open_pairing(&self, ui: Arc<dyn PairingUi>) -> NetResult<Invite> {
         let runtime = self.runtime.lock().unwrap_or_else(|e| e.into_inner());
         let Some(state) = runtime.as_ref() else {
             return Err(NetError::new(NetErrorCode::Unreachable, "sync service is not running"));
         };
-        self.pairing_gate.open(ui, self.config.limits.pairing_window, self.config.limits.pairing_max_failures);
+        let secret = Secret::random()?;
+        let addresses = if cfg!(test) || self.config.loopback_only {
+            vec![IpAddr::V4(Ipv4Addr::LOCALHOST)]
+        } else {
+            state.addresses.lock().unwrap_or_else(|e| e.into_inner()).usable.clone()
+        };
+        let invite = Invite::new(&self.config.device_name, &addresses, state.port, self.identity.fingerprint_bytes(), secret.clone());
+        self.pairing_gate.open(ui, self.config.limits.pairing_window, self.config.limits.pairing_max_failures, secret);
         state.accept_thread.thread().unpark();
-        Ok(())
+        Ok(invite)
     }
 
     /// Close the window and cancel the current incoming or outgoing attempt.
@@ -463,6 +481,15 @@ impl SyncService {
         if let Some(state) = self.runtime.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
             state.accept_thread.thread().unpark();
         }
+    }
+
+    pub fn pairing_window(&self) -> Duration {
+        self.config.limits.pairing_window
+    }
+
+    #[cfg(test)]
+    pub(crate) fn pairing_busy(&self) -> bool {
+        self.pairing_gate.is_busy()
     }
 
     pub fn is_pairing_open(&self) -> bool {
@@ -487,7 +514,7 @@ impl SyncService {
         for addr in addrs {
             op.check()?;
             let deadline = Instant::now() + self.config.limits.handshake_and_hello;
-            match connect_pairing(addr, &self.identity, self.config.limits.clone(), op, deadline) {
+            match connect_pairing(addr, &self.identity, self.config.limits.clone(), op, deadline, None) {
                 Ok(mut conn) => {
                     let result = run_client_pairing(&mut conn, &self.hello(self.port()), addr, &self.peers, attempt, deadline);
                     if result.is_err() {
@@ -503,6 +530,46 @@ impl SyncService {
             }
         }
         Err(last)
+    }
+
+    /// Pairs with the computer whose QR code this phone scanned. Scanning it is the confirmation.
+    pub fn pair_with_code(&self, invite: &Invite, ui: Arc<dyn PairingUi>) -> NetResult<PeerRecord> {
+        let first = invite.addresses.first().map(ToString::to_string).unwrap_or_default();
+        let op = self.outgoing(Registration::Pair(&first))?;
+        let attempt = self.pairing_gate.begin(&op, PairRequest::Outgoing(ui))?;
+        let result = self.code_attempt(invite, &op, &attempt);
+        let ui = attempt.ui.clone();
+        drop(attempt);
+        ui.ended(op.id, &result);
+        result
+    }
+
+    fn code_attempt(&self, invite: &Invite, op: &ConnGuard, attempt: &super::pairing::PairingAttempt<'_>) -> NetResult<PeerRecord> {
+        for &addr in &invite.addresses {
+            op.check()?;
+            let limits = self.config.limits.clone();
+            let deadline = Instant::now() + limits.handshake_and_hello;
+            // Another device may hold this address now. The pinned certificate
+            // turns it away before anything secret is sent, so try the next one.
+            let Ok(mut conn) = connect_pairing(addr, &self.identity, limits, op, deadline, Some(&invite.fingerprint)) else {
+                op.detach();
+                continue;
+            };
+            let result = run_client_code(&mut conn, &invite.secret, &self.hello(self.port()), addr, &self.peers, attempt, deadline)
+                .map_err(|e| {
+                    // The right computer answered but its window has closed.
+                    if e.code == NetErrorCode::PairingClosed && op.check().is_ok() {
+                        return NetError::new(NetErrorCode::CodeExpired, e.detail);
+                    }
+                    e
+                });
+            if result.is_err() {
+                conn.close_gracefully();
+            }
+            return result;
+        }
+        op.check()?;
+        Err(NetError::new(NetErrorCode::Unreachable, "no scanned address answered"))
     }
 
     /// A final backgrounding attempt uses only the last numeric address,
@@ -812,7 +879,15 @@ fn handle_incoming_connection(ctx: &ServerContext, stream: TcpStream, remote: So
             }
         }
         AcceptedConnection::Pair(mut conn, hellos) => {
-            let attempt = match ctx.pairing_gate.begin(&op, PairRequest::Incoming(generation)) {
+            let offered = match hellos.intent {
+                Intent::Code => match read_secret(&mut conn) {
+                    Ok(secret) => Some(secret),
+                    Err(_) => return conn.close_gracefully(),
+                },
+                _ => None,
+            };
+            op.proven();
+            let attempt = match ctx.pairing_gate.begin(&op, PairRequest::Incoming { generation, by_code: offered.is_some() }) {
                 Ok(a) => a,
                 Err(err) => {
                     conn.send_error_best_effort(err.code);
@@ -820,7 +895,10 @@ fn handle_incoming_connection(ctx: &ServerContext, stream: TcpStream, remote: So
                     return;
                 }
             };
-            let result = run_server_pairing(&mut conn, &ctx.hello, remote, &ctx.peers, &attempt, hellos);
+            let result = match offered {
+                Some(secret) => run_server_code(&mut conn, &ctx.hello, remote, &ctx.peers, &attempt, hellos.client, &secret),
+                None => run_server_pairing(&mut conn, &ctx.hello, remote, &ctx.peers, &attempt, hellos),
+            };
             let ui = attempt.ui.clone();
             drop(attempt);
             ui.ended(op.id, &result);

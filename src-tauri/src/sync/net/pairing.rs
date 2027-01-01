@@ -9,8 +9,9 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use super::error::{NetError, NetErrorCode, NetResult};
-use super::frame::{Hello, MSG_PAIR_COMMIT, MSG_PAIR_CONFIRM, MSG_PAIR_DONE, MSG_PAIR_NONCE_A, MSG_PAIR_NONCE_B};
+use super::frame::{Hello, Intent, MSG_PAIR_COMMIT, MSG_PAIR_CONFIRM, MSG_PAIR_DONE, MSG_PAIR_NONCE_A, MSG_PAIR_NONCE_B, MSG_PAIR_SECRET};
 use super::identity::{decode_hex_32, encode_hex};
+use super::invite::Secret;
 use super::peers::{PeerRecord, PeerStore, unix_now};
 use super::service::ConnGuard;
 use super::tls::{PairingConnection, PairingHellos, PeerPoll, ct_eq, fill_random};
@@ -47,6 +48,8 @@ struct Window {
     ui: Arc<dyn PairingUi>,
     expires: Instant,
     remaining: u32,
+    /// Shown in the QR code. Taken by the first phone that sends it back.
+    secret: Option<Secret>,
 }
 
 #[derive(Default)]
@@ -83,11 +86,11 @@ impl std::fmt::Debug for PairingGate {
 }
 
 impl PairingGate {
-    pub fn open(&self, ui: Arc<dyn PairingUi>, duration: Duration, max_failures: u32) {
+    pub fn open(&self, ui: Arc<dyn PairingUi>, duration: Duration, max_failures: u32, secret: Secret) {
         let mut state = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         state.close();
         state.generation = state.generation.wrapping_add(1);
-        state.window = Some(Window { ui, expires: Instant::now() + duration, remaining: max_failures.max(1) });
+        state.window = Some(Window { ui, expires: Instant::now() + duration, remaining: max_failures.max(1), secret: Some(secret) });
     }
 
     pub fn close(&self) {
@@ -100,6 +103,11 @@ impl PairingGate {
         state.window.as_ref().map(|_| state.generation)
     }
 
+    #[cfg(test)]
+    pub fn is_busy(&self) -> bool {
+        self.inner.lock().unwrap().active.is_some()
+    }
+
     pub fn is_open(&self) -> bool {
         self.window_generation().is_some()
     }
@@ -108,14 +116,16 @@ impl PairingGate {
         let mut state = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         state.refresh();
         op.check()?;
-        let (ui, incoming) = match request {
-            PairRequest::Incoming(generation) => {
+        let (ui, counted) = match request {
+            PairRequest::Incoming { generation, by_code } => {
                 let window = state
                     .window
                     .as_ref()
                     .filter(|_| generation == Some(state.generation))
                     .ok_or_else(|| NetError::new(NetErrorCode::PairingClosed, "pairing window closed"))?;
-                (window.ui.clone(), true)
+                // A 6-digit code needs the failure limit. Guessing 128 bits is hopeless, so
+                // counting those would only let a stranger close the window.
+                (window.ui.clone(), !by_code)
             }
             PairRequest::Outgoing(ui) => (ui, false),
         };
@@ -123,7 +133,7 @@ impl PairingGate {
             return Err(NetError::new(NetErrorCode::Busy, "pairing already in progress"));
         }
         state.active = Some((op.id, op.cancel_flag()));
-        Ok(PairingAttempt { gate: self, op, generation: state.generation, incoming, ui })
+        Ok(PairingAttempt { gate: self, op, generation: state.generation, counted, ui })
     }
 
     pub fn unpair(&self, peers: &PeerStore, device_id: &str, close: impl FnOnce(Option<&PeerRecord>)) -> NetResult<bool> {
@@ -136,7 +146,7 @@ impl PairingGate {
 }
 
 pub(crate) enum PairRequest {
-    Incoming(Option<u64>),
+    Incoming { generation: Option<u64>, by_code: bool },
     Outgoing(Arc<dyn PairingUi>),
 }
 
@@ -144,13 +154,28 @@ pub(crate) struct PairingAttempt<'a> {
     gate: &'a PairingGate,
     op: &'a ConnGuard,
     generation: u64,
-    incoming: bool,
+    /// A failure uses up one of the window's tries.
+    counted: bool,
     pub(super) ui: Arc<dyn PairingUi>,
 }
 
 impl PairingAttempt<'_> {
     fn current(&self, state: &GateState) -> bool {
         self.generation == state.generation && state.active.as_ref().is_some_and(|(id, _)| *id == self.op.id)
+    }
+
+    /// Spends the QR code's secret. It works once, and only while its window is open.
+    fn redeem(&self, offered: &Secret) -> NetResult<()> {
+        let mut state = self.gate.inner.lock().unwrap_or_else(|e| e.into_inner());
+        state.refresh();
+        let current = self.current(&state);
+        state
+            .window
+            .as_mut()
+            .filter(|_| current)
+            .and_then(|w| w.secret.take_if(|secret| secret.matches(offered)))
+            .map(|_| ())
+            .ok_or_else(|| NetError::new(NetErrorCode::CodeExpired, "pairing code not accepted"))
     }
 
     pub(crate) fn store(&self, peers: &PeerStore, record: PeerRecord) -> NetResult<PeerRecord> {
@@ -173,7 +198,7 @@ impl Drop for PairingAttempt<'_> {
         let mut state = self.gate.inner.lock().unwrap_or_else(|e| e.into_inner());
         if self.current(&state) {
             state.active = None;
-            if self.incoming
+            if self.counted
                 && let Some(window) = state.window.as_mut()
             {
                 window.remaining = window.remaining.saturating_sub(1);
@@ -200,6 +225,11 @@ pub(crate) struct PairConfirmMsg {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct PairDoneMsg {}
+
+#[derive(Serialize, Deserialize)]
+pub(crate) struct PairSecretMsg {
+    pub secret: String,
+}
 
 /// SHA-256 over an ASCII domain-separation label followed by each field with a big-endian u32 length prefix.
 fn hash_labeled(label: &[u8], fields: &[&[u8]]) -> [u8; 32] {
@@ -250,15 +280,8 @@ pub(crate) fn run_server_pairing(
     hellos: PairingHellos,
 ) -> NetResult<PeerRecord> {
     let pairing_deadline = Instant::now() + conn.limits().pairing_total;
-    let PairingHellos { client: hello_a, client_raw: hello_a_raw, server_raw: hello_b_raw } = hellos;
-    if ct_eq(conn.local_fp(), conn.peer_fp()) {
-        conn.send_error_best_effort(NetErrorCode::Protocol);
-        return Err(NetError::new(NetErrorCode::Protocol, "refused to pair with own certificate"));
-    }
-    if hello_a.device_id == local_hello.device_id {
-        conn.send_error_best_effort(NetErrorCode::Protocol);
-        return Err(NetError::new(NetErrorCode::Protocol, "refused to pair with own device_id"));
-    }
+    let PairingHellos { client: hello_a, client_raw: hello_a_raw, server_raw: hello_b_raw, .. } = hellos;
+    refuse_self(conn, &hello_a, local_hello)?;
 
     let fp_a = *conn.peer_fp();
     let fp_b = *conn.local_fp();
@@ -330,7 +353,7 @@ pub(crate) fn run_client_pairing(
     }
     attempt.op.identify(Some(&hello_b.device_id), conn.peer_fp_hex());
     attempt.op.check()?;
-    let hello_a_raw = conn.write_hello(local_hello, hello_deadline)?;
+    let hello_a_raw = conn.write_hello(Intent::Pair, local_hello, hello_deadline)?;
 
     let fp_a = *conn.local_fp();
     let fp_b = *conn.peer_fp();
@@ -487,4 +510,91 @@ where
     conn.close_gracefully();
 
     Ok(record)
+}
+
+fn refuse_self<C, S>(conn: &mut PairingConnection<C>, peer: &Hello, local: &Hello) -> NetResult<()>
+where
+    C: DerefMut + Deref<Target = ConnectionCommon<S>>,
+    S: SideData,
+{
+    let detail = if ct_eq(conn.local_fp(), conn.peer_fp()) {
+        "refused to pair with own certificate"
+    } else if peer.device_id == local.device_id {
+        "refused to pair with own device_id"
+    } else {
+        return Ok(());
+    };
+    conn.send_error_best_effort(NetErrorCode::Protocol);
+    Err(NetError::new(NetErrorCode::Protocol, detail))
+}
+
+fn record(hello: Hello, fingerprint: &str, last_address: Option<SocketAddr>) -> PeerRecord {
+    PeerRecord {
+        device_id: hello.device_id,
+        name: hello.name,
+        platform: hello.platform,
+        fingerprint: fingerprint.to_owned(),
+        paired_at: unix_now(),
+        last_address: last_address.map(|a| a.to_string()),
+        last_sync_at: None,
+    }
+}
+
+/// Reads the scanned secret before taking the pairing slot, so a silent
+/// connection can neither hold the slot nor use up an attempt.
+pub(crate) fn read_secret(conn: &mut PairingConnection<ServerConnection>) -> NetResult<Secret> {
+    let deadline = Instant::now() + conn.limits().handshake_and_hello;
+    let body = conn.read_pairing_message(MSG_PAIR_SECRET, deadline)?;
+    serde_json::from_slice::<PairSecretMsg>(&body)
+        .ok()
+        .and_then(|msg| Secret::decode(&msg.secret))
+        .ok_or_else(|| NetError::new(NetErrorCode::Protocol, "malformed pairing secret"))
+}
+
+/// Computer side of QR pairing. The secret proves the phone saw this screen.
+pub(crate) fn run_server_code(
+    conn: &mut PairingConnection<ServerConnection>,
+    local_hello: &Hello,
+    remote: SocketAddr,
+    peers: &PeerStore,
+    attempt: &PairingAttempt<'_>,
+    hello: Hello,
+    offered: &Secret,
+) -> NetResult<PeerRecord> {
+    refuse_self(conn, &hello, local_hello)?;
+    let last_address = hello.listen_port.filter(|&p| p != 0).map(|port| SocketAddr::new(remote.ip(), port));
+    let peer = record(hello, conn.peer_fp_hex(), last_address);
+    let stored = attempt.redeem(offered).and_then(|()| attempt.store(peers, peer)).inspect_err(|e| conn.send_error_best_effort(e.code))?;
+    let deadline = Instant::now() + conn.limits().handshake_and_hello;
+    if conn.write_pairing_json(MSG_PAIR_DONE, &PairDoneMsg {}, deadline).is_ok() {
+        let _ = conn.read_pairing_message(MSG_PAIR_DONE, deadline);
+    }
+    conn.close_gracefully();
+    Ok(stored)
+}
+
+/// Phone side of QR pairing. The connection is already pinned to the scanned
+/// fingerprint, so the secret can only reach the computer that showed it.
+pub(crate) fn run_client_code(
+    conn: &mut PairingConnection<ClientConnection>,
+    secret: &Secret,
+    local_hello: &Hello,
+    connected: SocketAddr,
+    peers: &PeerStore,
+    attempt: &PairingAttempt<'_>,
+    deadline: Instant,
+) -> NetResult<PeerRecord> {
+    let (hello, _) = conn.read_hello(deadline)?;
+    refuse_self(conn, &hello, local_hello)?;
+    attempt.op.identify(Some(&hello.device_id), conn.peer_fp_hex());
+    attempt.op.check()?;
+    conn.write_hello(Intent::Code, local_hello, deadline)?;
+    conn.write_pairing_json(MSG_PAIR_SECRET, &PairSecretMsg { secret: secret.encode() }, deadline)?;
+    // The computer saves this phone first, then says so.
+    conn.read_pairing_message(MSG_PAIR_DONE, deadline)?;
+    let last_address = hello.listen_port.filter(|&p| p != 0).map(|_| connected);
+    let stored = attempt.store(peers, record(hello, conn.peer_fp_hex(), last_address))?;
+    let _ = conn.write_pairing_json(MSG_PAIR_DONE, &PairDoneMsg {}, deadline);
+    conn.close_gracefully();
+    Ok(stored)
 }

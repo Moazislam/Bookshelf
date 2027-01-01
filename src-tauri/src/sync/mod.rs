@@ -1,3 +1,5 @@
+#[cfg(windows)]
+pub(crate) mod firewall;
 pub(crate) mod merge;
 pub(crate) mod net;
 mod schema;

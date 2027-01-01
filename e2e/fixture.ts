@@ -111,7 +111,7 @@ const syncState: {
     removals: number;
   }>;
 } = {
-  enabled: Boolean(syncMode),
+  enabled: Boolean(syncMode) && syncMode !== "start",
   supportsListening: !isMobileUA,
   deviceName: isMobileUA ? "My Phone" : "Desk PC",
   port: isMobileUA ? null : 51234,
@@ -149,6 +149,9 @@ const syncState: {
 };
 let pendingPairResolve: ((peer: (typeof syncState.peers)[number]) => void) | null = null;
 let pendingPairReject: ((err: Error) => void) | null = null;
+let firewallBlocked = new URLSearchParams(location.search).has("blocked");
+const qrPath =
+  "M0 0h7v1h-7zM14 0h7v1h-7zM0 1h1v5h-1zM6 1h1v5h-1zM14 1h1v5h-1zM20 1h1v5h-1zM2 2h3v3h-3zM16 2h3v3h-3zM0 6h7v1h-7zM14 6h7v1h-7z";
 let pairingPromptTimer: ReturnType<typeof setTimeout> | undefined;
 const canceledDownloads = new Set<string>();
 const cloneSyncStatus = () => ({ ...syncState, addresses: [...syncState.addresses], peers: syncState.peers.map((p) => ({ ...p })) });
@@ -378,7 +381,29 @@ mockIPC(
             }
           }, 60);
         }
+        void emit("sync-status", cloneSyncStatus());
+        return { qr: { size: 21, path: qrPath }, expiresInMs: 180_000 };
+      case "sync_firewall_blocked":
+        return firewallBlocked;
+      case "sync_allow_firewall":
+        firewallBlocked = false;
         return;
+      case "sync_pair_with_code": {
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        if (String(args.code).includes("expired")) return { peer: null, problem: "expired", computer: "Desk PC" };
+        const peer = {
+          deviceId: "desk-1",
+          name: "Desk PC",
+          platform: "windows",
+          lastSyncAt: null,
+          state: "firstMerge" as const,
+          message: null,
+          removals: 0,
+        };
+        syncState.peers.push(peer);
+        void emit("sync-status", cloneSyncStatus());
+        return { peer, problem: null, computer: "Desk PC" };
+      }
       case "sync_cancel_pairing":
         syncState.pairingOpen = false;
         clearTimeout(pairingPromptTimer);

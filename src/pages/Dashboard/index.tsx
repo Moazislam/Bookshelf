@@ -9,6 +9,7 @@ import { useLibrary } from "@/stores/library";
 import { useSettings } from "@/stores/settings";
 import { useSync } from "@/stores/sync";
 import { RemoteBookBadge } from "@/features/sync/RemoteBookBadge";
+import { SyncHomeCard } from "@/features/sync/SyncEntry";
 import { cn, formatDuration, relativeTime, swatch } from "@/utils";
 import { FirstBookCard } from "@/components/library/FirstBookCard";
 import { backupDue } from "@/services/backup";
@@ -205,6 +206,9 @@ export function DashboardPage() {
         <div className="mt-7 md:mt-10">
           <FirstBookCard welcome />
         </div>
+        <div className="mx-auto mt-4 max-w-2xl">
+          <SyncHomeCard />
+        </div>
       </div>
     );
   }
@@ -251,6 +255,7 @@ export function DashboardPage() {
           />
         </div>
       </header>
+      <SyncHomeCard />
       {backupDue(documents, lastBackup) && (
         <Link to="/settings" state={{ section: "data" }} className="rounded-xl border border-border bg-surface p-4 text-sm">
           Protect your progress and highlights. <span className="font-medium text-accent underline">Back up your library</span>

@@ -1,5 +1,67 @@
 use super::*;
+use std::net::{IpAddr, SocketAddr};
 use std::sync::Condvar;
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct PairingWindow {
+    /// Absent while this computer has no usable network address.
+    qr: Option<Qr>,
+    #[cfg(test)]
+    #[serde(skip)]
+    pub(super) code: String,
+    expires_in_ms: u64,
+}
+
+/// A drawn QR code: an SVG path of dark squares on a `size` by `size` grid.
+#[derive(Clone, Serialize)]
+struct Qr {
+    size: i32,
+    path: String,
+}
+
+fn draw(text: &str) -> Option<Qr> {
+    use std::fmt::Write;
+    let code = qrcodegen::QrCode::encode_text(text, qrcodegen::QrCodeEcc::Medium).ok()?;
+    let size = code.size();
+    let mut path = String::new();
+    for y in 0..size {
+        let mut x = 0;
+        while x < size {
+            let start = x;
+            while x < size && code.get_module(x, y) {
+                x += 1;
+            }
+            if x > start {
+                let _ = write!(path, "M{start} {y}h{0}v1h-{0}z", x - start);
+            }
+            x += 1;
+        }
+    }
+    Some(Qr { size, path })
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum CodeProblem {
+    Invalid,
+    Version,
+    Permission,
+    Expired,
+    Busy,
+    Offline,
+    DifferentNetwork,
+    Unreachable,
+    Other,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct CodePairing {
+    pub(super) peer: Option<SyncPeer>,
+    pub(super) problem: Option<CodeProblem>,
+    computer: String,
+}
 
 #[derive(Default)]
 struct Slot {
@@ -119,14 +181,19 @@ impl Controller {
             .collect())
     }
 
-    pub(crate) fn open_pairing(&self) -> AppResult<()> {
+    pub(crate) fn open_pairing(&self) -> AppResult<PairingWindow> {
         let running = self.running()?;
         if !running.service.is_running() {
             return Err(invalid("Open pairing on a desktop."));
         }
-        running.service.open_pairing(running.pairing.clone())?;
+        let invite = running.service.open_pairing(running.pairing.clone())?;
         self.changed();
-        Ok(())
+        Ok(PairingWindow {
+            qr: if invite.addresses.is_empty() { None } else { draw(&invite.encode()) },
+            #[cfg(test)]
+            code: invite.encode(),
+            expires_in_ms: running.service.pairing_window().as_millis() as u64,
+        })
     }
 
     pub(crate) fn cancel_pairing(&self) {
@@ -150,11 +217,82 @@ impl Controller {
         discovery::parse_typed_address(address)
             .map_err(|_| invalid("That address is not valid. Type it as shown on the computer, for example 192.168.1.12:47656."))?;
         let record = running.service.pair_with(address, running.pairing.clone())?;
+        self.paired(&running, &record)
+    }
+
+    fn paired(&self, running: &Running, record: &PeerRecord) -> AppResult<SyncPeer> {
         let _ = running.timer.send(scheduler::Wake::Sync);
         self.status()
             .peers
             .into_iter()
             .find(|p| p.device_id == record.device_id)
             .ok_or_else(|| invalid(NetErrorCode::NotPaired.user_message()))
+    }
+
+    /// Pairs with the computer whose code the scanner read. `problem` says what
+    /// went wrong only as far as it is known; the interface words it.
+    pub(crate) fn pair_with_code(&self, code: &str) -> AppResult<CodePairing> {
+        let running = self.running()?;
+        let fail = |problem, name: &str| Ok(CodePairing { peer: None, problem: Some(problem), computer: name.to_owned() });
+        // Without the permission Android reports the same timeout as a computer that is off.
+        if !self.allowed() {
+            return fail(CodeProblem::Permission, "");
+        }
+        let invite = match Invite::parse(code) {
+            Ok(invite) => invite,
+            Err(e) if e.code == NetErrorCode::WrongVersion => return fail(CodeProblem::Version, ""),
+            Err(_) => return fail(CodeProblem::Invalid, ""),
+        };
+        match running.service.pair_with_code(&invite, running.pairing.clone()) {
+            Ok(record) => Ok(CodePairing { peer: Some(self.paired(&running, &record)?), problem: None, computer: record.name }),
+            Err(e) => fail(
+                match e.code {
+                    NetErrorCode::CodeExpired => CodeProblem::Expired,
+                    NetErrorCode::WrongVersion => CodeProblem::Version,
+                    NetErrorCode::Busy => CodeProblem::Busy,
+                    NetErrorCode::Unreachable => network_problem(&discovery::local_addresses().usable, &invite.addresses),
+                    _ => CodeProblem::Other,
+                },
+                &invite.name,
+            ),
+        }
+    }
+}
+
+/// Home networks almost always use one /24, so a different one is a hint, not proof.
+fn network_problem(local: &[IpAddr], remote: &[SocketAddr]) -> CodeProblem {
+    let subnet = |ip: IpAddr| match ip {
+        IpAddr::V4(ip) => Some([ip.octets()[0], ip.octets()[1], ip.octets()[2]]),
+        IpAddr::V6(_) => None,
+    };
+    if local.is_empty() {
+        CodeProblem::Offline
+    } else if remote.iter().any(|r| local.iter().any(|l| subnet(*l).is_some() && subnet(*l) == subnet(r.ip()))) {
+        CodeProblem::Unreachable
+    } else {
+        CodeProblem::DifferentNetwork
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn draws_every_dark_square_once() {
+        let qr = draw("bookshelf://pair?v=1").unwrap();
+        let code = qrcodegen::QrCode::encode_text("bookshelf://pair?v=1", qrcodegen::QrCodeEcc::Medium).unwrap();
+        let dark = (0..qr.size).flat_map(|y| (0..qr.size).map(move |x| (x, y))).filter(|&(x, y)| code.get_module(x, y)).count();
+        let drawn: usize = qr.path.split('M').skip(1).map(|run| run.split(['h', 'v']).nth(1).unwrap().parse::<usize>().unwrap()).sum();
+        assert_eq!(drawn, dark);
+    }
+
+    #[test]
+    fn network_problem_only_hints_at_what_addresses_show() {
+        let ip = |s: &str| s.parse::<IpAddr>().unwrap();
+        let pc = ["192.168.1.12:47656".parse().unwrap()];
+        assert_eq!(network_problem(&[], &pc), CodeProblem::Offline);
+        assert_eq!(network_problem(&[ip("192.168.1.40")], &pc), CodeProblem::Unreachable);
+        assert_eq!(network_problem(&[ip("10.0.0.4")], &pc), CodeProblem::DifferentNetwork);
     }
 }

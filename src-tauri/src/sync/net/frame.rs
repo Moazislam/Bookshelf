@@ -36,6 +36,7 @@ pub(crate) const MSG_PAIR_NONCE_A: u8 = 0x11;
 pub(crate) const MSG_PAIR_NONCE_B: u8 = 0x12;
 pub(crate) const MSG_PAIR_CONFIRM: u8 = 0x13;
 pub(crate) const MSG_PAIR_DONE: u8 = 0x14;
+pub(crate) const MSG_PAIR_SECRET: u8 = 0x15;
 
 pub(crate) const MSG_SYNC_START: u8 = 0x20;
 pub(crate) const MSG_SYNC_DELTA: u8 = 0x21;
@@ -101,7 +102,10 @@ impl Default for Limits {
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum Intent {
+    /// Both people compare a 6-digit code.
     Pair,
+    /// The phone scanned the computer's QR code.
+    Code,
     Sync,
     File,
 }
@@ -178,6 +182,7 @@ pub(crate) fn is_known_kind(kind: u8) -> bool {
             | MSG_PAIR_NONCE_B
             | MSG_PAIR_CONFIRM
             | MSG_PAIR_DONE
+            | MSG_PAIR_SECRET
             | MSG_SYNC_START
             | MSG_SYNC_DELTA
             | MSG_SYNC_APPLY_RESULT
@@ -189,7 +194,7 @@ pub(crate) fn is_known_kind(kind: u8) -> bool {
 
 /// Returns true if `kind` belongs to the pairing protocol.
 pub(crate) fn is_pairing_kind(kind: u8) -> bool {
-    matches!(kind, MSG_PAIR_COMMIT | MSG_PAIR_NONCE_A | MSG_PAIR_NONCE_B | MSG_PAIR_CONFIRM | MSG_PAIR_DONE)
+    matches!(kind, MSG_PAIR_COMMIT | MSG_PAIR_NONCE_A | MSG_PAIR_NONCE_B | MSG_PAIR_CONFIRM | MSG_PAIR_DONE | MSG_PAIR_SECRET)
 }
 
 /// Only payload delivered to the application can extend a delta deadline.

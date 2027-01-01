@@ -18,9 +18,14 @@ Status: **not yet run**. None of the checks below have been executed on real har
 
 ## Pairing and discovery
 
-- [ ] **Windows firewall prompt:** On Windows, open Settings > Devices > *Add a device*. Allow BookShelf on private networks when Windows Defender Firewall asks. Confirm the PC's address and port are shown in the dialog.
-- [ ] **Finding by name:** With the PC waiting in *Add a device*, open Settings > Devices > *Add a device* on the phone. The PC appears in the list by name; tapping it starts pairing.
-- [ ] **Typing the address:** When discovery does not list the PC (or manually testing fallback), type the `host:port` shown on the PC into *Type the address* and choose *Connect*. Pairing starts normally.
+- [ ] **Scanning the code:** On the PC choose *Sync with phone* in the sidebar. On the phone choose *Sync with computer* on Home, allow the camera and point it at the code. No 6-digit code appears, both devices show the first sync screen, and the phone's camera light goes off at once.
+- [ ] **Camera refused:** Refuse the camera. The scanner explains why it needs it and offers *Allow camera* and *Can't scan? Pick from list*. Refuse for good, and it points to Android settings instead.
+- [ ] **Old code:** Photograph the code, close *Add a device* on the PC, and scan the photo. The phone says the code is no longer active, and nothing is paired.
+- [ ] **Different Wi-Fi while scanning:** Put the phone on another Wi-Fi network and scan. It says the devices look like they are on different networks. With Wi-Fi off, it says the phone isn't on Wi-Fi.
+- [ ] **Leaving without pairing:** With sync off, choose *Sync with phone*, then close the window. Sync is off again in Settings > Devices. *Hide sync card* removes the phone's Home card for good.
+- [ ] **Windows firewall:** Dismiss the Windows network question, or block BookShelf in the firewall. *Add a device* then shows *Windows is blocking BookShelf*. Choose *Fix it* and refuse the Windows prompt: it still says blocked. Choose it again and accept: the message goes away and the phone connects.
+- [ ] **Finding by name:** With the PC waiting in *Add a device*, choose *Can't scan? Pick from list* on the phone. The PC appears in the list by name; tapping it starts pairing with a 6-digit code.
+- [ ] **Typing the address:** Open *Can't find it?* on the phone and type the address shown on the PC under *Can't scan, or no camera?*. Pairing starts with a 6-digit code.
 - [ ] **Wrong code:** When the 6-digit code appears on both devices, verify the code is shown in two groups of three and *No* has focus first. Choose *No* on one device. Pairing cancels cleanly on both devices with a single plain message (no duplicate error) and no device is added.
 - [ ] **Right code:** Repeat pairing and choose *Yes, it matches* on both devices. The first device shows *Waiting for <name>…* until the second confirms, then both proceed to the first sync screen.
 

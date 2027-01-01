@@ -96,6 +96,8 @@ export interface Settings {
   /** The version whose What's new window was last handled; "" before the first one. */
   lastBackupAt: number;
   "app.lastSeenVersion": string;
+  /** The phone's Sync with computer card on Home was dismissed. */
+  "sync.cardHidden": boolean;
 }
 
 export const DEFAULT_SHORTCUTS: Record<string, string> = {
@@ -171,6 +173,7 @@ export const DEFAULT_SETTINGS: Settings = {
   "app.tourState": "new",
   "app.readerTourSeen": false,
   lastBackupAt: 0,
+  "sync.cardHidden": false,
   "app.lastSeenVersion": "",
 };
 

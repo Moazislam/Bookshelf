@@ -1,6 +1,6 @@
 use crate::error::{AppError, AppResult};
 use crate::state::AppState;
-use crate::sync::service::{Controller, FoundDevice, SyncHost, SyncPeer, SyncPreview, SyncStatus};
+use crate::sync::service::{CodePairing, Controller, FoundDevice, PairingWindow, SyncHost, SyncPeer, SyncPreview, SyncStatus};
 use std::sync::{Arc, OnceLock};
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -51,7 +51,7 @@ pub(crate) async fn sync_set_active(app: AppHandle, active: bool) -> AppResult<(
 }
 
 #[tauri::command]
-pub(crate) async fn sync_open_pairing(app: AppHandle) -> AppResult<()> {
+pub(crate) async fn sync_open_pairing(app: AppHandle) -> AppResult<PairingWindow> {
     blocking(app, move |c| c.open_pairing()).await
 }
 
@@ -72,6 +72,34 @@ pub(crate) async fn sync_find_devices(app: AppHandle) -> AppResult<Vec<FoundDevi
 #[tauri::command]
 pub(crate) async fn sync_pair_with(app: AppHandle, address: String) -> AppResult<SyncPeer> {
     blocking(app, move |c| c.pair_with(&address)).await
+}
+
+#[tauri::command]
+pub(crate) async fn sync_pair_with_code(app: AppHandle, code: String) -> AppResult<CodePairing> {
+    blocking(app, move |c| c.pair_with_code(&code)).await
+}
+
+/// True only when Windows has a rule that blocks this copy of BookShelf.
+#[tauri::command]
+pub(crate) async fn sync_firewall_blocked(app: AppHandle) -> AppResult<bool> {
+    #[cfg(windows)]
+    return blocking(app, move |_| Ok(crate::sync::firewall::blocked())).await;
+    #[cfg(not(windows))]
+    {
+        let _ = app;
+        Ok(false)
+    }
+}
+
+#[tauri::command]
+pub(crate) async fn sync_allow_firewall(app: AppHandle) -> AppResult<()> {
+    #[cfg(windows)]
+    return blocking(app, move |_| crate::sync::firewall::allow()).await;
+    #[cfg(not(windows))]
+    {
+        let _ = app;
+        Ok(())
+    }
 }
 
 #[tauri::command]

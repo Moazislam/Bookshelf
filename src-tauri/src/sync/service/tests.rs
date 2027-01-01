@@ -356,3 +356,25 @@ fn status_has_plain_ips_and_invalid_input_never_opens_pairing() {
     device.sync.set_enabled(false).unwrap();
     assert!(device.sync.status().addresses.is_empty());
 }
+
+#[test]
+fn scanning_pairs_both_devices_and_reports_problems_plainly() {
+    let pc = Device::new();
+    let phone = Device::new();
+    let window = pc.sync.open_pairing().unwrap();
+    let code = window.code.clone();
+    let shown = serde_json::to_value(&window).unwrap();
+    assert_eq!(shown["expiresInMs"], 180_000);
+    assert!(shown["qr"]["path"].as_str().unwrap().starts_with("M0 0h7"));
+    assert!(shown.get("code").is_none(), "the page needs only the picture");
+
+    let problem = |text: &str| serde_json::to_value(phone.sync.pair_with_code(text).unwrap()).unwrap()["problem"].clone();
+    assert_eq!(problem("https://example.com"), "invalid");
+    assert_eq!(problem(&code.replace("v=1", "v=9")), "version");
+
+    assert_eq!(phone.sync.pair_with_code(&code).unwrap().peer.unwrap().device_id, pc.id());
+    wait(|| !pc.sync.status().pairing_open);
+    assert_eq!(pc.peer().device_id, phone.id());
+    assert_eq!(problem(&code), "expired");
+    phone.approve_both(&pc);
+}

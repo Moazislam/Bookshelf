@@ -20,6 +20,7 @@ import { useLibrary } from "@/stores/library";
 import { useUI } from "@/stores/ui";
 import { useSetting } from "@/stores/settings";
 import { useUpdates } from "@/stores/updates";
+import { SyncSidebarEntry } from "@/features/sync/SyncEntry";
 import { SyncStatusIndicator } from "@/features/sync/SyncStatusIndicator";
 import { openFeedback } from "@/features/feedback/store";
 import { cn, formatBytes } from "@/utils";
@@ -263,6 +264,7 @@ export function Sidebar({ drawer = false }: { drawer?: boolean }) {
         {!collapsed ? (
           <>
             {!drawer && <SyncStatusIndicator />}
+            {!drawer && <SyncSidebarEntry />}
             <div className="flex items-center gap-2.5">
               <div className="grid size-8 shrink-0 place-items-center rounded-full bg-accent-soft font-serif text-[13px] font-medium text-accent">
                 {(profileName || "My").slice(0, 1).toUpperCase()}
@@ -312,6 +314,7 @@ export function Sidebar({ drawer = false }: { drawer?: boolean }) {
         ) : (
           <div className="flex flex-col gap-0.5">
             {!drawer && <SyncStatusIndicator collapsed />}
+            {!drawer && <SyncSidebarEntry collapsed />}
             <Tooltip content="Send feedback" side="right">
               <button
                 type="button"

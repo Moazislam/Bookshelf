@@ -2,6 +2,7 @@ import { toast } from "sonner";
 import { create } from "zustand";
 import { flushOpenNotes } from "@/components/notes/noteFlush";
 import { flushReadingPosition } from "@/features/reading/position";
+import { isAndroidApp } from "@/services/androidSystem";
 import { errorMessage, isTauri } from "@/services/api";
 import { enqueuePdfProcessing } from "@/services/pdfProcessing";
 import { sync, type BookDownload, type PairingPrompt, type SyncPeer, type SyncPreview, type SyncStatus } from "@/services/sync";
@@ -33,12 +34,17 @@ interface SyncStoreState {
   pairingPrompt: PairingPrompt | null;
   pairingEnded: PairingEndedNotice | null;
   pairingDialogOpen: boolean;
+  /** The Add a device window, opened from the sidebar, Home or Settings. */
+  addingDevice: boolean;
   preview: ActivePreview | null;
   downloads: Record<string, BookDownload>;
   revision: number;
   lastApplied: AppliedSyncBatch;
 
   setPairingDialogOpen: (open: boolean) => void;
+  /** Turns sync on if needed, then opens Add a device. */
+  startAddingDevice: () => Promise<void>;
+  stopAddingDevice: () => Promise<void>;
   clearPairingPrompt: () => void;
   setEnabled: (on: boolean) => Promise<SyncStatus>;
   setDeviceName: (name: string) => Promise<SyncStatus>;
@@ -70,6 +76,7 @@ let previewRequestSeq = 0;
 let startupNoticesChecked = false;
 let notifiedRestore = false;
 let devicesScreenOpen = false;
+let turnedOnToAdd = false;
 interface DownloadCompletion {
   seq: number;
   promise: Promise<void>;
@@ -101,6 +108,19 @@ async function completeDownload(documentId: string, expectedAttempt: number) {
   queueDownloadedPdf(documentId);
 }
 
+/** Turns sync on, asking Android first. Returns what to tell the user when Android said no. */
+export async function turnOnSync(): Promise<string | null> {
+  if (isAndroidApp()) {
+    const permission = await sync.requestPermission();
+    if (permission === "denied") return "BookShelf needs your permission to find devices on your Wi-Fi. Try again and choose Allow.";
+    if (permission === "blocked") {
+      return "Local network permission is blocked. Allow it in Android settings, under BookShelf > Permissions.";
+    }
+  }
+  await useSync.getState().setEnabled(true);
+  return null;
+}
+
 export function openDevicesSettings() {
   window.dispatchEvent(new CustomEvent("bookshelf:navigate-settings", { detail: "devices" }));
 }
@@ -118,6 +138,7 @@ function initialState() {
     pairingPrompt: null,
     pairingEnded: null,
     pairingDialogOpen: false,
+    addingDevice: false,
     preview: null,
     downloads: {} as Record<string, BookDownload>,
     revision: 0,
@@ -282,6 +303,37 @@ export const useSync = create<SyncStoreState>((set, get) => ({
     })),
 
   clearPairingPrompt: () => set({ pairingPrompt: null }),
+
+  startAddingDevice: async () => {
+    const status = get().status;
+    if (!status || status.restorePending) return;
+    try {
+      if (!status.enabled) {
+        const refusal = await turnOnSync();
+        if (refusal) {
+          toast.error("Could not turn on sync", { description: refusal });
+          return;
+        }
+        turnedOnToAdd = true;
+      }
+      set({ addingDevice: true });
+    } catch (e) {
+      toast.error("Could not turn on sync", { description: errorMessage(e) });
+    }
+  },
+
+  stopAddingDevice: async () => {
+    set({ addingDevice: false });
+    if (!turnedOnToAdd) return;
+    turnedOnToAdd = false;
+    // Looking without adding anything should leave sync as it was.
+    try {
+      const status = await sync.status();
+      if (status.enabled && !status.peers.length && !get().addingDevice) await get().setEnabled(false);
+    } catch (e) {
+      console.warn("Could not turn sync off again", e);
+    }
+  },
 
   setEnabled: async (on) => {
     const status = await sync.setEnabled(on);
@@ -599,6 +651,7 @@ export function resetSyncStore() {
   startupNoticesChecked = false;
   notifiedRestore = false;
   devicesScreenOpen = false;
+  turnedOnToAdd = false;
   notifiedFirstMerge.clear();
   notifiedRemovals.clear();
   canceledDownloads.clear();

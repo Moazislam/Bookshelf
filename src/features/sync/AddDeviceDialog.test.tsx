@@ -7,6 +7,21 @@ import { sync, type SyncPeer, type SyncStatus } from "@/services/sync";
 import { resetSyncStore, useSync } from "@/stores/sync";
 import { AddDeviceDialog } from "./AddDeviceDialog";
 
+const scanner = vi.hoisted(() => ({ onCode: (_code: string) => {}, mounted: 0 }));
+vi.mock("./useQrScanner", async () => {
+  const { useEffect } = await import("react");
+  return {
+    useQrScanner: (onCode: (code: string) => void) => {
+      scanner.onCode = onCode;
+      useEffect(() => {
+        scanner.mounted++;
+        return () => void scanner.mounted--;
+      }, []);
+      return { video: { current: null }, phase: "scanning", foreign: false, retry: () => {} };
+    },
+  };
+});
+
 const desktopStatus: SyncStatus = {
   enabled: true,
   supportsListening: true,
@@ -39,7 +54,8 @@ beforeEach(() => {
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
-  vi.spyOn(sync, "openPairing").mockResolvedValue(undefined);
+  vi.spyOn(sync, "openPairing").mockResolvedValue({ qr: { size: 21, path: "M0 0h7v1h-7z" }, expiresInMs: 180_000 });
+  vi.spyOn(sync, "firewallBlocked").mockResolvedValue(false);
   vi.spyOn(sync, "cancelPairing").mockResolvedValue(undefined);
   vi.spyOn(sync, "findDevices").mockResolvedValue([]);
   vi.spyOn(sync, "answerPairing").mockResolvedValue(undefined);
@@ -66,11 +82,21 @@ async function renderDialog(open = true, onOpenChange = vi.fn()) {
   return onOpenChange;
 }
 
+async function openList() {
+  await act(async () => buttonByText("Can't scan? Pick from list")!.click());
+}
+
 function buttonByText(text: string) {
   return [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === text);
 }
 
 describe("AddDeviceDialog", () => {
+  async function advance(ms: number) {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
+  }
+
   it("shows the 6-digit code in two groups, focuses No first, and supports Yes and Cancel", async () => {
     useSync.setState({ status: desktopStatus });
     await renderDialog();
@@ -126,6 +152,7 @@ describe("AddDeviceDialog", () => {
     useSync.setState({ status: phoneStatus });
 
     await renderDialog();
+    await openList();
     const deviceBtn = [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes("Desk PC"))!;
     await act(async () => {
       deviceBtn.click();
@@ -145,62 +172,110 @@ describe("AddDeviceDialog", () => {
     expect(alerts[0].textContent).toBe("The other device rejected the connection.");
   });
 
-  it("shows Pairing stopped with Try again when the pairing window expires in listen mode", async () => {
-    useSync.setState({ status: desktopStatus });
+  it("shows a code, renews it before it expires and gives up after a while", async () => {
+    vi.useFakeTimers();
+    useSync.setState({ status: { ...desktopStatus, pairingOpen: true } });
     await renderDialog();
-
-    await act(async () => {
-      useSync.setState({ status: { ...desktopStatus, pairingOpen: true } });
-    });
-    expect(document.body.textContent).toContain("Waiting for your other device…");
-
-    await act(async () => {
-      useSync.setState({ status: { ...desktopStatus, pairingOpen: false } });
-    });
-    expect(document.body.textContent).toContain("Pairing stopped");
-    expect(document.body.textContent).toContain("No device connected in time.");
-
-    await act(async () => {
-      buttonByText("Try again")!.click();
-    });
-    expect(sync.openPairing).toHaveBeenCalledTimes(2);
-    expect(document.body.textContent).toContain("Waiting for your other device…");
+    expect(document.querySelector('svg[role="img"] path')?.getAttribute("d")).toBe("M0 0h7v1h-7z");
+    for (let opened = 2; opened <= 6; opened++) {
+      await advance(120_000);
+      expect(sync.openPairing).toHaveBeenCalledTimes(opened);
+    }
+    await advance(120_000);
+    expect(sync.openPairing).toHaveBeenCalledTimes(6);
+    expect(sync.cancelPairing).toHaveBeenCalled();
+    expect(document.querySelector('svg[role="img"]')).toBeNull();
+    await act(async () => buttonByText("Show a new code")!.click());
+    expect(sync.openPairing).toHaveBeenCalledTimes(7);
   });
 
-  it("does not show the timeout message when pairingOpen turns false after choosing No", async () => {
+  it("stops instead of renewing when the window closes early, but not when a phone connected", async () => {
+    vi.useFakeTimers();
+    useSync.setState({ status: { ...desktopStatus, pairingOpen: true } });
+    await renderDialog();
+    const phone = { deviceId: "phone-1", name: "My Phone" } as SyncPeer;
+    await act(async () => useSync.setState({ status: { ...desktopStatus, peers: [phone] } }));
+    await advance(5_000);
+    expect(document.body.textContent).not.toContain("Pairing stopped");
+
+    await act(async () => useSync.setState({ status: { ...desktopStatus, pairingOpen: true } }));
+    await act(async () => useSync.setState({ status: desktopStatus }));
+    await advance(5_000);
+    expect(document.body.textContent).toContain("Pairing stopped");
+    expect(sync.openPairing).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the code on screen when a phone fails, and stops when the digits did not match", async () => {
+    useSync.setState({ status: { ...desktopStatus, pairingOpen: true } });
+    await renderDialog();
+    await act(async () => useSync.setState({ pairingEnded: { id: 1, paired: false, message: "x" } }));
+    expect(document.body.textContent).toContain("A phone could not connect. Scan the code again.");
+    expect(document.querySelector('svg[role="img"]')).not.toBeNull();
+
+    await act(async () => useSync.setState({ pairingPrompt: { code: "111222", deviceName: "My Phone", platform: "android" } }));
+    await act(async () => buttonByText("No")!.click());
+    expect(document.body.textContent).toContain("You chose No, so nothing was connected.");
+    expect(sync.cancelPairing).toHaveBeenCalled();
+  });
+
+  it("closes the window when the dialog closes", async () => {
     useSync.setState({ status: desktopStatus });
     await renderDialog();
+    expect(sync.cancelPairing).not.toHaveBeenCalled();
+    await renderDialog(false);
+    expect(sync.cancelPairing).toHaveBeenCalledOnce();
+  });
 
-    await act(async () => {
-      useSync.setState({ status: { ...desktopStatus, pairingOpen: true } });
-    });
-    await act(async () => {
-      useSync.setState({ pairingPrompt: { code: "111222", deviceName: "My Phone", platform: "android" } });
-    });
-    await act(async () => {
-      buttonByText("No")!.click();
-    });
-    await act(async () => {
-      useSync.setState({ status: { ...desktopStatus, pairingOpen: false } });
-    });
+  it("offers to unblock the firewall only when Windows blocks BookShelf", async () => {
+    vi.mocked(sync.firewallBlocked).mockResolvedValue(true);
+    const allow = vi.spyOn(sync, "allowFirewall").mockRejectedValueOnce(new Error("Still blocked.")).mockResolvedValue(undefined);
+    useSync.setState({ status: desktopStatus });
+    await renderDialog();
+    await act(async () => buttonByText("Fix it")!.click());
+    expect(document.body.textContent).toContain("Still blocked.");
+    await act(async () => buttonByText("Fix it")!.click());
+    expect(allow).toHaveBeenCalledTimes(2);
+    expect(document.body.textContent).not.toContain("Windows is blocking BookShelf");
+  });
 
-    expect(document.body.textContent).not.toContain("No device connected in time.");
+  it("pairs from a scanned code, closes and opens the first sync", async () => {
+    const computer = { deviceId: "desk-1", name: "Desk PC", state: "firstMerge" } as SyncPeer;
+    vi.spyOn(sync, "pairWithCode").mockResolvedValue({ peer: computer, problem: null, computer: "Desk PC" });
+    vi.spyOn(sync, "preview").mockReturnValue(new Promise(() => {}));
+    vi.mocked(sync.status).mockResolvedValue({ ...phoneStatus, peers: [computer] });
+    useSync.setState({ status: phoneStatus });
+    const onOpenChange = await renderDialog();
+    expect(sync.findDevices).not.toHaveBeenCalled();
+    await act(async () => scanner.onCode("bookshelf://pair?x"));
+    expect(sync.pairWithCode).toHaveBeenCalledWith("bookshelf://pair?x");
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+    expect(useSync.getState().preview?.deviceId).toBe("desk-1");
+  });
+
+  it("says what went wrong with a scanned code once, then scans again", async () => {
+    vi.spyOn(sync, "pairWithCode").mockResolvedValue({ peer: null, problem: "differentNetwork", computer: "Desk PC" });
+    useSync.setState({ status: phoneStatus });
+    await renderDialog();
+    await act(async () => {
+      scanner.onCode("bookshelf://pair?x");
+      useSync.setState({ pairingEnded: { id: 1, paired: false, message: "Generic" } });
+    });
+    const alerts = document.querySelectorAll('[role="alert"]');
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0].textContent).toContain("Could not reach Desk PC. The two devices look like they are on different networks.");
+    expect(scanner.mounted).toBe(0);
+    await act(async () => buttonByText("Scan again")!.click());
+    expect(scanner.mounted).toBe(1);
   });
 
   it("formats the primary address once and lists the alternatives", async () => {
     useSync.setState({ status: { ...desktopStatus, port: 47656, addresses: ["192.168.1.3", "10.0.0.5", "10.1.0.6"] } });
     await renderDialog();
-    expect(document.querySelector('bdi[dir="ltr"]')?.textContent).toBe("192.168.1.3:47656");
+    expect(document.querySelector('details bdi[dir="ltr"]')?.textContent).toBe("192.168.1.3:47656");
     expect(document.body.textContent).toContain("If that does not connect, try 10.0.0.5:47656, 10.1.0.6:47656.");
   });
 
   const desk = { name: "Late computer", address: "192.168.1.3:47656" };
-  async function advance(ms: number) {
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(ms);
-    });
-  }
-
   it("waits for each search, keeps the empty status and finds a late computer until closed", async () => {
     vi.useFakeTimers();
     useSync.setState({ status: phoneStatus });
@@ -214,8 +289,9 @@ describe("AddDeviceDialog", () => {
           }),
       );
     await renderDialog();
+    await openList();
     const empty = document.querySelector('[role="status"]');
-    expect(empty?.textContent).toContain("No devices found");
+    expect(empty?.textContent).toContain("No computers found yet");
     await advance(1499);
     expect(sync.findDevices).toHaveBeenCalledOnce();
     await advance(8000);
@@ -233,6 +309,7 @@ describe("AddDeviceDialog", () => {
     useSync.setState({ status: phoneStatus });
     vi.mocked(sync.findDevices).mockResolvedValueOnce([desk]).mockResolvedValue([]);
     await renderDialog();
+    await openList();
     expect(document.body.textContent).toContain(desk.name);
     await advance(1500);
     expect(sync.findDevices).toHaveBeenCalledTimes(2);
@@ -254,6 +331,7 @@ describe("AddDeviceDialog", () => {
         }),
     );
     await renderDialog();
+    await openList();
     await act(async () => document.querySelector<HTMLButtonElement>("li button")!.click());
     await advance(5000);
     expect(sync.findDevices).toHaveBeenCalledOnce();
@@ -281,7 +359,7 @@ describe("AddDeviceDialog", () => {
     );
     await renderDialog();
     await act(async () => buttonByText("Connect to another computer")!.click());
-    await act(async () => buttonByText("Wait for another device instead")!.click());
+    await act(async () => buttonByText("Show a code for my phone instead")!.click());
     await act(async () => buttonByText("Connect to another computer")!.click());
     expect(sync.findDevices).toHaveBeenCalledOnce();
     await act(async () => finish([desk]));

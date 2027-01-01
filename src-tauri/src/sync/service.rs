@@ -11,6 +11,7 @@ use super::{merge, net::*};
 use crate::error::{AppError, AppResult};
 use adapter::Adapter;
 use pairing::Pairing;
+pub(crate) use pairing::{CodePairing, PairingWindow};
 use rusqlite::{Connection, OpenFlags};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
