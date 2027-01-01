@@ -110,7 +110,9 @@ impl Pairing {
         owner.emit(
             "sync-pairing-ended",
             serde_json::json!({
-                "paired": result.is_ok(), "message": result.as_ref().err().map(NetError::user_message)
+                "paired": result.is_ok(),
+                "deviceId": result.as_ref().ok().map(|peer| &peer.device_id),
+                "message": result.as_ref().err().map(NetError::user_message)
             }),
         );
         owner.changed();

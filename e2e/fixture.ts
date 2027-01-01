@@ -155,6 +155,16 @@ const qrPath =
 let pairingPromptTimer: ReturnType<typeof setTimeout> | undefined;
 const canceledDownloads = new Set<string>();
 const cloneSyncStatus = () => ({ ...syncState, addresses: [...syncState.addresses], peers: syncState.peers.map((p) => ({ ...p })) });
+// As in the app: the pairing event comes first, and the first sync is ready a moment later.
+const addPeer = (peer: (typeof syncState.peers)[number]) => {
+  syncState.peers = [...syncState.peers.filter((p) => p.deviceId !== peer.deviceId), peer];
+  void emit("sync-pairing-ended", { paired: true, deviceId: peer.deviceId, message: null });
+  void emit("sync-status", cloneSyncStatus());
+  setTimeout(() => {
+    syncState.peers = syncState.peers.map((p) => (p.deviceId === peer.deviceId ? { ...p, state: "firstMerge" as const } : p));
+    void emit("sync-status", cloneSyncStatus());
+  }, 500);
+};
 mockIPC(
   async (command, args: any) => {
     switch (command) {
@@ -396,12 +406,11 @@ mockIPC(
           name: "Desk PC",
           platform: "windows",
           lastSyncAt: null,
-          state: "firstMerge" as const,
+          state: "idle" as const,
           message: null,
           removals: 0,
         };
-        syncState.peers.push(peer);
-        void emit("sync-status", cloneSyncStatus());
+        addPeer(peer);
         return { peer, problem: null, computer: "Desk PC" };
       }
       case "sync_cancel_pairing":
@@ -434,16 +443,14 @@ mockIPC(
             name: pendingPairResolve ? "Desk PC" : "My Phone",
             platform: pendingPairResolve ? "windows" : "android",
             lastSyncAt: null,
-            state: "firstMerge" as const,
+            state: "idle" as const,
             message: null,
             removals: 0,
           };
-          if (!syncState.peers.some((p) => p.deviceId === peer.deviceId)) syncState.peers.push(peer);
           const resolve = pendingPairResolve;
           pendingPairResolve = null;
           pendingPairReject = null;
-          void emit("sync-status", cloneSyncStatus());
-          void emit("sync-pairing-ended", { paired: true, message: null });
+          addPeer(peer);
           resolve?.(peer);
         } else {
           const reject = pendingPairReject;
@@ -467,6 +474,7 @@ mockIPC(
             tagsMergedCount: 0,
           };
         }
+        if (peer?.state !== "firstMerge") throw new Error("Sync first to preview these changes.");
         return {
           booksAdded: ["Cedar Atlas", "Harbour Tales", "Morning Pages", "Old Maps", "City Sketches", "Starlight"],
           addedCount: 17,

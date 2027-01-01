@@ -112,7 +112,7 @@ export function FirstMergeDialog() {
               </div>
             ) : (
               <p className="rounded-xl border border-border bg-bg-subtle p-3.5 text-[13px] text-muted">
-                Both libraries are already in step.
+                Nothing will change on this device.
               </p>
             )}
 

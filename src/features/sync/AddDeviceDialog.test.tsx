@@ -172,6 +172,57 @@ describe("AddDeviceDialog", () => {
     expect(alerts[0].textContent).toBe("The other device rejected the connection.");
   });
 
+  it("opens the combine window even though the first sync finishes after pairing", async () => {
+    vi.useFakeTimers();
+    const peer: SyncPeer = {
+      deviceId: "p1",
+      name: "My Phone",
+      platform: "android",
+      lastSyncAt: null,
+      state: "idle",
+      message: null,
+      removals: 0,
+    };
+    useSync.setState({ status: desktopStatus });
+    vi.mocked(sync.status).mockResolvedValue({ ...desktopStatus, peers: [peer] });
+    const preview = vi.spyOn(sync, "preview").mockResolvedValue({
+      booksAdded: [],
+      addedCount: 0,
+      booksMatched: 0,
+      booksRemoved: [],
+      removedCount: 0,
+      tagsMerged: [],
+      tagsMergedCount: 0,
+    });
+    await renderDialog();
+    await act(async () => useSync.setState({ pairingEnded: { id: 1, paired: true, deviceId: "p1", message: null } }));
+    expect(useSync.getState().preview).toMatchObject({ deviceId: "p1", kind: "firstMerge", loading: true });
+    expect(preview).not.toHaveBeenCalled();
+
+    vi.mocked(sync.status).mockResolvedValue({ ...desktopStatus, peers: [{ ...peer, state: "firstMerge" }] });
+    await act(async () => vi.advanceTimersByTimeAsync(1000));
+    expect(useSync.getState().preview).toMatchObject({ loading: false, error: null });
+    expect(preview).toHaveBeenCalledWith("p1");
+  });
+
+  it("says so when the first sync never comes", async () => {
+    vi.useFakeTimers();
+    const peer: SyncPeer = {
+      deviceId: "p1",
+      name: "Desk PC",
+      platform: "windows",
+      lastSyncAt: null,
+      state: "offline",
+      message: null,
+      removals: 0,
+    };
+    useSync.setState({ status: { ...phoneStatus, peers: [peer] } });
+    vi.mocked(sync.status).mockResolvedValue({ ...phoneStatus, peers: [peer] });
+    void useSync.getState().openPreview("p1", "firstMerge");
+    await vi.advanceTimersByTimeAsync(21_000);
+    expect(useSync.getState().preview).toMatchObject({ loading: false, error: expect.stringContaining("Could not reach Desk PC.") });
+  });
+
   it("shows a code, renews it before it expires and gives up after a while", async () => {
     vi.useFakeTimers();
     useSync.setState({ status: { ...desktopStatus, pairingOpen: true } });

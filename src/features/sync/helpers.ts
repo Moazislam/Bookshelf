@@ -38,7 +38,7 @@ export function codeProblemText({ problem, computer }: Pick<CodePairing, "proble
     case "version":
       return "Your computer uses a different version of BookShelf. Update BookShelf on both devices, then scan again.";
     case "permission":
-      return "BookShelf isn't allowed to use your local network. Allow it in Android settings, under BookShelf > Permissions.";
+      return "BookShelf isn't allowed to reach your computer. Allow Nearby devices in Android settings, under BookShelf > Permissions.";
     case "expired":
       return "That code is no longer active. Scan the one on your computer now.";
     case "busy":
@@ -76,6 +76,10 @@ export function downloadPercent(download: BookDownload | undefined): number | nu
 }
 
 export type SyncIndicatorKind = "needsYou" | "syncing" | "problem" | "notConnected" | "synced";
+
+/** Android asks for both before the scanner can explain itself. */
+export const PHONE_ACCESS =
+  "Android may ask for nearby devices and the camera. They are used only to reach your computer and read its code.";
 
 export function peerNeedsAttention(peer: SyncPeer): boolean {
   return peer.state === "firstMerge" || peer.state === "removals" || peer.state === "unpaired";

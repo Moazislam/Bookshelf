@@ -51,7 +51,6 @@ function AddDevice({ onDone }: { onDone: () => void }) {
   const prompted = useRef(false);
   const done = useRef(false);
   const handledEnd = useRef(useSync.getState().pairingEnded?.id ?? 0);
-  const peersBefore = useRef(new Set(useSync.getState().status?.peers.map((p) => p.deviceId)));
 
   useEffect(() => {
     setPairingDialogOpen(true);
@@ -71,20 +70,16 @@ function AddDevice({ onDone }: { onDone: () => void }) {
   }, [clearPrompt]);
 
   const finish = useCallback(
-    async (pairedId?: string) => {
+    async (pairedId?: string | null) => {
       if (done.current) return;
       done.current = true;
-      let latest = useSync.getState().status;
       try {
-        latest = await sync.status();
-        useSync.setState({ status: latest });
+        useSync.setState({ status: await sync.status() });
       } catch {
         /* the stored status will do */
       }
       onDone();
-      const waiting = latest?.peers.filter((p) => p.state === "firstMerge") ?? [];
-      const id = pairedId ?? (waiting.find((p) => !peersBefore.current.has(p.deviceId)) ?? waiting[0])?.deviceId;
-      if (id) void openPreview(id, "firstMerge");
+      if (pairedId) void openPreview(pairedId, "firstMerge");
     },
     [onDone, openPreview],
   );
@@ -98,7 +93,7 @@ function AddDevice({ onDone }: { onDone: () => void }) {
     handledEnd.current = ended.id;
     const compared = prompted.current;
     prompted.current = false;
-    if (ended.paired) return void finish();
+    if (ended.paired) return void finish(ended.deviceId);
     // The answer to a scanned code says more than this event does.
     if (scanned.current) return;
     reset();

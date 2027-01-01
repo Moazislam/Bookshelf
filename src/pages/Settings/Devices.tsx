@@ -6,7 +6,7 @@ import { Badge, Button, Input, Spinner, Switch } from "@/components/ui";
 import { Picker } from "@/components/ui/Picker";
 import { RestoreChoiceCard } from "@/features/sync/RestoreChoiceCard";
 import { SyncIndicatorBadge } from "@/features/sync/SyncStatusIndicator";
-import { canStartSync, formatLastSynced, isPhonePlatform, syncIndicatorState } from "@/features/sync/helpers";
+import { canStartSync, PHONE_ACCESS, formatLastSynced, isPhonePlatform, syncIndicatorState } from "@/features/sync/helpers";
 import { errorMessage, isTauri } from "@/services/api";
 import type { SyncPeer } from "@/services/sync";
 import { initSync, setDevicesScreenOpen, turnOnSync, useSync } from "@/stores/sync";
@@ -238,7 +238,9 @@ export function DevicesSection() {
 
             {!enabled && canStartSync(status) && (
               <div className="flex flex-wrap items-center justify-between gap-3 py-4">
-                <p className="text-[13px] text-muted">Adding a device turns sync on.</p>
+                <p className="min-w-0 flex-1 text-[13px] text-muted">
+                  Adding a device turns sync on.{!status?.supportsListening && ` ${PHONE_ACCESS}`}
+                </p>
                 <Button size="sm" variant="primary" disabled={toggling} onClick={() => void addDevice()}>
                   <Plus /> Add a device
                 </Button>

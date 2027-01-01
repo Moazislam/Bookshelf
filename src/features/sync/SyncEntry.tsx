@@ -2,7 +2,7 @@ import { RefreshCw, Smartphone, X } from "lucide-react";
 import { Button, Tooltip } from "@/components/ui";
 import { useSettings } from "@/stores/settings";
 import { useSync } from "@/stores/sync";
-import { canStartSync } from "./helpers";
+import { canStartSync, PHONE_ACCESS } from "./helpers";
 
 /** One step into pairing from the sidebar, until a device is paired. */
 export function SyncSidebarEntry({ collapsed = false }: { collapsed?: boolean }) {
@@ -52,6 +52,7 @@ export function SyncHomeCard() {
       <div className="min-w-0 flex-1">
         <p className="text-[14px] font-medium">Use BookShelf on a computer too?</p>
         <p className="mt-0.5 text-[13px] text-muted">Keep your place, highlights and notes the same on both, over your own Wi-Fi.</p>
+        <p className="mt-1.5 text-[13px] text-muted">{PHONE_ACCESS}</p>
         <Button className="mt-3 max-md:min-h-11" onClick={() => void start()}>
           Sync with computer
         </Button>

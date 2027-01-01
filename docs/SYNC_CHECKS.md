@@ -12,7 +12,7 @@ Status: **not yet run**. None of the checks below have been executed on real har
 
 ## Android local network permission
 
-- [ ] **Permission granted:** Open Settings > Devices on Android and turn on *Sync with my other devices*. Allow the local network permission prompt. Sync turns on and stays on.
+- [ ] **Permission granted:** Open Settings > Devices on Android and turn on *Sync with my other devices*. Allow the nearby devices prompt. Sync turns on and stays on.
 - [ ] **Permission denied once:** On a fresh install, turn on *Sync with my other devices* and deny the prompt. Sync stays off and explains why. Turning the switch on again prompts once more.
 - [ ] **Permission blocked:** Deny the permission permanently so Android will not ask again. Turning on sync keeps the switch off and instructs the user to allow it in Android settings under *BookShelf > Permissions*. Allowing it there and returning lets sync turn on.
 

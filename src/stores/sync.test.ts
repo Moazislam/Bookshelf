@@ -460,6 +460,7 @@ describe("sync store", () => {
     expect(toastMock).not.toHaveBeenCalledWith("Choice saved", expect.anything());
 
     // Other non-decision states still report "Choice saved".
+    useSync.setState({ status: baseStatus({ peers: [{ ...peerBase, state: "firstMerge", removals: 0 }] }) });
     await useSync.getState().openPreview("p1", "firstMerge");
     expect(useSync.getState().preview?.deviceId).toBe("p1");
     toastMock.mockClear();

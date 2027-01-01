@@ -5,7 +5,15 @@ import { flushReadingPosition } from "@/features/reading/position";
 import { isAndroidApp } from "@/services/androidSystem";
 import { errorMessage, isTauri } from "@/services/api";
 import { enqueuePdfProcessing } from "@/services/pdfProcessing";
-import { sync, type BookDownload, type PairingPrompt, type SyncPeer, type SyncPreview, type SyncStatus } from "@/services/sync";
+import {
+  sync,
+  type BookDownload,
+  type PairingPrompt,
+  type PairingResult,
+  type SyncPeer,
+  type SyncPreview,
+  type SyncStatus,
+} from "@/services/sync";
 import { refreshLibrary, useLibrary } from "@/stores/library";
 import { useSettings } from "@/stores/settings";
 
@@ -17,10 +25,8 @@ export interface ActivePreview {
   error: string | null;
 }
 
-export interface PairingEndedNotice {
+export interface PairingEndedNotice extends PairingResult {
   id: number;
-  paired: boolean;
-  message: string | null;
 }
 
 export interface AppliedSyncBatch {
@@ -61,6 +67,7 @@ interface SyncStoreState {
 }
 
 const APPLIED_COALESCE_MS = 150;
+const FIRST_SYNC_WAIT_S = 20;
 const RESTORE_TOAST_ID = "sync-restore";
 const firstMergeToastId = (deviceId: string) => `sync-first-merge-${deviceId}`;
 const removalsToastId = (deviceId: string) => `sync-removals-${deviceId}`;
@@ -112,9 +119,9 @@ async function completeDownload(documentId: string, expectedAttempt: number) {
 export async function turnOnSync(): Promise<string | null> {
   if (isAndroidApp()) {
     const permission = await sync.requestPermission();
-    if (permission === "denied") return "BookShelf needs your permission to find devices on your Wi-Fi. Try again and choose Allow.";
+    if (permission === "denied") return "BookShelf uses nearby devices only to reach your computer over Wi-Fi. Try again and choose Allow.";
     if (permission === "blocked") {
-      return "Local network permission is blocked. Allow it in Android settings, under BookShelf > Permissions.";
+      return "Nearby devices is blocked. Allow it in Android settings, under BookShelf > Permissions.";
     }
   }
   await useSync.getState().setEnabled(true);
@@ -311,7 +318,7 @@ export const useSync = create<SyncStoreState>((set, get) => ({
       if (!status.enabled) {
         const refusal = await turnOnSync();
         if (refusal) {
-          toast.error("Could not turn on sync", { description: refusal });
+          toast.error("Could not turn on sync", { description: refusal, duration: 10000 });
           return;
         }
         turnedOnToAdd = true;
@@ -376,13 +383,31 @@ export const useSync = create<SyncStoreState>((set, get) => ({
     if (!get().status?.enabled) return;
     toast.dismiss(kind === "firstMerge" ? firstMergeToastId(deviceId) : removalsToastId(deviceId));
     const seq = ++previewRequestSeq;
+    const retry = Boolean(get().preview?.error);
     set({ preview: { deviceId, kind, data: null, loading: true, error: null } });
+    const peer = () => get().status?.peers.find((p) => p.deviceId === deviceId);
+    const replaced = () => previewRequestSeq !== seq || get().preview?.deviceId !== deviceId;
+    // Right after pairing, the first sync is still on its way.
+    if (kind === "firstMerge" && retry && peer()?.state !== kind) void sync.now(deviceId).catch(() => {});
+    for (let waited = 0; kind === "firstMerge" && peer()?.state !== kind; waited++) {
+      if (waited === FIRST_SYNC_WAIT_S || !peer()) {
+        const error = `Could not reach ${peer()?.name ?? "the other device"}. Keep BookShelf open on both devices, then try again.`;
+        set({ preview: { deviceId, kind, data: null, loading: false, error } });
+        return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      if (replaced()) return;
+      if (peer()?.state === kind) break;
+      const status = await sync.status().catch(() => null);
+      if (replaced()) return;
+      if (status) set({ status });
+    }
     try {
       const data = await sync.preview(deviceId);
-      if (previewRequestSeq !== seq || get().preview?.deviceId !== deviceId) return;
+      if (replaced()) return;
       set({ preview: { deviceId, kind, data, loading: false, error: null } });
     } catch (e) {
-      if (previewRequestSeq !== seq || get().preview?.deviceId !== deviceId) return;
+      if (replaced()) return;
       set({ preview: { deviceId, kind, data: null, loading: false, error: errorMessage(e) } });
     }
   },
@@ -555,7 +580,7 @@ async function startSync() {
           if (useSync.getState().pairingDialogOpen) {
             useSync.setState({
               pairingPrompt: null,
-              pairingEnded: { id: ++pairingEndedSeq, paired: result.paired, message: result.message },
+              pairingEnded: { id: ++pairingEndedSeq, ...result },
             });
           }
         }),

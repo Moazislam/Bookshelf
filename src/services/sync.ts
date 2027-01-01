@@ -84,6 +84,13 @@ export interface BookDownload {
   message: string | null;
 }
 
+export interface PairingResult {
+  paired: boolean;
+  /** The device that was added. */
+  deviceId?: string | null;
+  message: string | null;
+}
+
 export const sync = {
   status: () => invoke<SyncStatus>("sync_status"),
   setEnabled: (on: boolean) => invoke<SyncStatus>("sync_set_enabled", { on }),
@@ -116,8 +123,8 @@ export const sync = {
 
   onStatus: (handler: (status: SyncStatus) => void) => listen<SyncStatus>("sync-status", ({ payload }) => handler(payload)),
   onPairing: (handler: (prompt: PairingPrompt) => void) => listen<PairingPrompt>("sync-pairing", ({ payload }) => handler(payload)),
-  onPairingEnded: (handler: (result: { paired: boolean; message: string | null }) => void) =>
-    listen<{ paired: boolean; message: string | null }>("sync-pairing-ended", ({ payload }) => handler(payload)),
+  onPairingEnded: (handler: (result: PairingResult) => void) =>
+    listen<PairingResult>("sync-pairing-ended", ({ payload }) => handler(payload)),
   /** Local ids of the changed books. An empty list means anything may have changed. */
   onApplied: (handler: (documents: string[]) => void) =>
     listen<{ documents: string[] }>("sync-applied", ({ payload }) => handler(payload.documents)),
