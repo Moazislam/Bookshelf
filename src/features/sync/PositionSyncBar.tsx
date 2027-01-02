@@ -7,6 +7,15 @@ export interface SyncedPositionNotice {
   progress: number;
   device: string;
   shownAtLocator: string;
+  movesBackwards?: boolean;
+}
+
+export function formatSyncedPositionLabel(notice: SyncedPositionNotice): string {
+  const pct = Math.round(notice.progress * 100);
+  if (notice.movesBackwards) {
+    return `Go back to ${pct}% (earlier), read on ${notice.device}`;
+  }
+  return `Go to ${pct}%, read on ${notice.device}`;
 }
 
 export function PositionSyncBar({
@@ -20,8 +29,7 @@ export function PositionSyncBar({
   onGo: () => void;
   onClose: () => void;
 }) {
-  const pct = Math.round(notice.progress * 100);
-  const label = `Go to ${pct}%, read on ${notice.device}`;
+  const label = formatSyncedPositionLabel(notice);
 
   return (
     <div

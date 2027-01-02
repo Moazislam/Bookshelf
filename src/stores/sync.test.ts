@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "@/services/api";
 import { enqueuePdfProcessing } from "@/services/pdfProcessing";
-import { sync, type BookDownload, type PairingPrompt, type SyncStatus } from "@/services/sync";
+import { sync, type BookDownload, type MergeCompletedEvent, type PairingPrompt, type SyncStatus } from "@/services/sync";
 import { useLibrary } from "@/stores/library";
 import { useSettings } from "@/stores/settings";
 import { registerNoteFlusher } from "@/components/notes/noteFlush";
@@ -18,6 +18,7 @@ const listeners = vi.hoisted(() => ({
   status: null as ((s: SyncStatus) => void) | null,
   pairing: null as ((p: PairingPrompt) => void) | null,
   pairingEnded: null as ((r: { paired: boolean; message: string | null }) => void) | null,
+  mergeCompleted: null as ((e: MergeCompletedEvent) => void) | null,
   applied: null as ((docs: string[]) => void) | null,
   download: null as ((d: BookDownload) => void) | null,
 }));
@@ -94,6 +95,7 @@ beforeEach(() => {
   listeners.status = null;
   listeners.pairing = null;
   listeners.pairingEnded = null;
+  listeners.mergeCompleted = null;
   listeners.applied = null;
   listeners.download = null;
 
@@ -116,6 +118,12 @@ beforeEach(() => {
     listeners.pairingEnded = fn;
     return () => {
       listeners.pairingEnded = null;
+    };
+  });
+  vi.spyOn(sync, "onMergeCompleted").mockImplementation(async (fn) => {
+    listeners.mergeCompleted = fn;
+    return () => {
+      listeners.mergeCompleted = null;
     };
   });
   vi.spyOn(sync, "onApplied").mockImplementation(async (fn) => {

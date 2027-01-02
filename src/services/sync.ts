@@ -16,6 +16,60 @@ export interface SyncPeer {
   message: string | null;
   /** Books this sync would remove, while `state` is "removals". */
   removals: number;
+  /** Unsent local changes waiting for this device. */
+  pendingChanges?: number;
+  /** True while a user-initiated sync is running. */
+  manualSync?: boolean;
+  /** Milliseconds since 1970 when the current sync began. */
+  syncStartedAt?: number | null;
+  /** True on a PC waiting for a phone to finish a combine. */
+  awaitingRemoteCombine?: boolean;
+  /** Local books queued by the user to send to this device. */
+  pendingSends?: number;
+}
+
+export interface PreviewCounts {
+  added: number;
+  matched: number;
+  removed: number;
+  tagsMerged: number;
+}
+
+export interface MergeBackup {
+  id: string;
+  peerDeviceId: string;
+  peerName: string;
+  createdAt: number;
+  booksAdded: number;
+  booksMatched: number;
+  booksRemoved: number;
+}
+
+export interface SyncActivity {
+  id: string;
+  timestamp: number;
+  peerDeviceId: string;
+  peerName: string;
+  direction: string;
+  summary: string;
+}
+
+export interface MergeCompletedEvent {
+  backupId: string;
+  peerDeviceId: string;
+  peerName: string;
+  booksAdded: number;
+  booksMatched: number;
+  booksRemoved: number;
+}
+
+export interface PositionInfo {
+  device: string | null;
+  previousLocator: string | null;
+  previousProgress: number | null;
+  syncedLocator: string | null;
+  syncedProgress: number | null;
+  updatedAt: number | null;
 }
 
 export interface SyncStatus {
@@ -29,6 +83,10 @@ export interface SyncStatus {
   /** The library was restored from a backup. Nothing syncs until the user chooses. */
   restorePending: boolean;
   peers: SyncPeer[];
+  /** Per-combine copies kept for 7 days so a combine can be undone. */
+  mergeBackups?: MergeBackup[];
+  /** Recent completed sync changes, newest first. */
+  recentActivity?: SyncActivity[];
 }
 
 /** Lists hold at most 50 titles or names; the counts are complete. */
@@ -40,6 +98,8 @@ export interface SyncPreview {
   removedCount: number;
   tagsMerged: string[];
   tagsMergedCount: number;
+  /** What the first combine will do on the other device, when known. */
+  peerPreview?: PreviewCounts | null;
 }
 
 export interface FoundDevice {
@@ -78,7 +138,7 @@ export interface PairingPrompt {
 
 export interface BookDownload {
   documentId: string;
-  state: "connecting" | "downloading" | "checking" | "done" | "canceled" | "failed";
+  state: "queued" | "connecting" | "downloading" | "checking" | "done" | "canceled" | "failed";
   received: number;
   total: number;
   message: string | null;
@@ -111,12 +171,18 @@ export const sync = {
   preview: (deviceId: string) => invoke<SyncPreview>("sync_preview", { deviceId }),
   approve: (deviceId: string) => invoke<SyncStatus>("sync_approve", { deviceId }),
   keepBooks: (deviceId: string) => invoke<SyncStatus>("sync_keep_books", { deviceId }),
+  undoMerge: (backupId: string) => invoke<SyncStatus>("sync_undo_merge", { backupId }),
   unpair: (deviceId: string) => invoke<SyncStatus>("sync_unpair", { deviceId }),
   resolveRestore: (choice: "merge" | "replace") => invoke<SyncStatus>("sync_resolve_restore", { choice }),
   /** Always "granted" outside Android 17 and later. "blocked" means Android will not ask again. */
   requestPermission: () => invoke<"granted" | "denied" | "blocked">("sync_request_permission"),
   /** Name of the device the saved reading position came from; null when it was read here. */
   positionDevice: (documentId: string) => invoke<string | null>("sync_position_device", { documentId }),
+  /** Device and previous local position before a synced position jump. */
+  positionInfo: (documentId: string) => invoke<PositionInfo>("sync_position_info", { documentId }),
+  clearPositionUndo: (documentId: string) => invoke<void>("sync_clear_position_undo", { documentId }),
+  /** Queue a local book to be sent to a paired device on its next sync. */
+  sendBook: (documentId: string, deviceId: string) => invoke<SyncStatus>("sync_send_book", { documentId, deviceId }),
   /** Resolves when the book is on this device. Rejects with a plain sentence. */
   downloadBook: (documentId: string) => invoke<void>("sync_download_book", { documentId }),
   cancelDownload: (documentId: string) => invoke<void>("sync_cancel_download", { documentId }),
@@ -125,6 +191,8 @@ export const sync = {
   onPairing: (handler: (prompt: PairingPrompt) => void) => listen<PairingPrompt>("sync-pairing", ({ payload }) => handler(payload)),
   onPairingEnded: (handler: (result: PairingResult) => void) =>
     listen<PairingResult>("sync-pairing-ended", ({ payload }) => handler(payload)),
+  onMergeCompleted: (handler: (event: MergeCompletedEvent) => void) =>
+    listen<MergeCompletedEvent>("sync-merge-completed", ({ payload }) => handler(payload)),
   /** Local ids of the changed books. An empty list means anything may have changed. */
   onApplied: (handler: (documents: string[]) => void) =>
     listen<{ documents: string[] }>("sync-applied", ({ payload }) => handler(payload.documents)),

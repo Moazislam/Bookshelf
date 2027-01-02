@@ -8,6 +8,7 @@ import { enqueuePdfProcessing } from "@/services/pdfProcessing";
 import {
   sync,
   type BookDownload,
+  type MergeCompletedEvent,
   type PairingPrompt,
   type PairingResult,
   type SyncPeer,
@@ -43,7 +44,10 @@ interface SyncStoreState {
   /** The Add a device window, opened from the sidebar, Home or Settings. */
   addingDevice: boolean;
   preview: ActivePreview | null;
+  /** Shown on a PC when the paired phone completes the first combine. */
+  mergeCompleted: MergeCompletedEvent | null;
   downloads: Record<string, BookDownload>;
+  downloadQueue: string[];
   revision: number;
   lastApplied: AppliedSyncBatch;
 
@@ -52,6 +56,7 @@ interface SyncStoreState {
   startAddingDevice: () => Promise<void>;
   stopAddingDevice: () => Promise<void>;
   clearPairingPrompt: () => void;
+  dismissMergeCompleted: () => void;
   setEnabled: (on: boolean) => Promise<SyncStatus>;
   setDeviceName: (name: string) => Promise<SyncStatus>;
   resolveRestore: (choice: "merge" | "replace") => Promise<SyncStatus>;
@@ -60,10 +65,16 @@ interface SyncStoreState {
   closePreview: () => void;
   approve: (deviceId: string) => Promise<SyncStatus | null>;
   keepBooks: (deviceId: string) => Promise<SyncStatus | null>;
+  undoMerge: (backupId: string) => Promise<SyncStatus | null>;
+  sendBook: (documentId: string, deviceId: string) => Promise<SyncStatus | null>;
   unpair: (deviceId: string) => Promise<SyncStatus | null>;
   downloadBook: (documentId: string) => Promise<boolean>;
+  downloadBooks: (documentIds: string[]) => void;
+  retryFailedDownloads: () => void;
   cancelDownload: (documentId: string) => Promise<void>;
+  cancelAllDownloads: () => Promise<void>;
   clearDownload: (documentId: string) => void;
+  dismissDownloadQueue: () => void;
 }
 
 const APPLIED_COALESCE_MS = 150;
@@ -147,7 +158,9 @@ function initialState() {
     pairingDialogOpen: false,
     addingDevice: false,
     preview: null,
+    mergeCompleted: null as MergeCompletedEvent | null,
     downloads: {} as Record<string, BookDownload>,
+    downloadQueue: [] as string[],
     revision: 0,
     lastApplied: { revision: 0, documents: [] as string[] },
   };
@@ -310,6 +323,7 @@ export const useSync = create<SyncStoreState>((set, get) => ({
     })),
 
   clearPairingPrompt: () => set({ pairingPrompt: null }),
+  dismissMergeCompleted: () => set({ mergeCompleted: null }),
 
   startAddingDevice: async () => {
     const status = get().status;
@@ -421,6 +435,26 @@ export const useSync = create<SyncStoreState>((set, get) => ({
 
   keepBooks: async (deviceId) => runDecision(deviceId, sync.keepBooks, get, set),
 
+  undoMerge: async (backupId) => {
+    const status = await sync.undoMerge(backupId);
+    set((s) => ({
+      status,
+      mergeCompleted: s.mergeCompleted?.backupId === backupId ? null : s.mergeCompleted,
+      preview: null,
+    }));
+    notifyForStatus(status, false);
+    await Promise.all([refreshLibrary().catch(() => {}), useSettings.getState().reloadQueue()]);
+    return status;
+  },
+
+  sendBook: async (documentId, deviceId) => {
+    if (!get().status?.enabled) return null;
+    const status = await sync.sendBook(documentId, deviceId);
+    set({ status });
+    notifyForStatus(status, false);
+    return status;
+  },
+
   unpair: async (deviceId) => {
     if (!get().status?.enabled) return null;
     const status = await sync.unpair(deviceId);
@@ -441,6 +475,7 @@ export const useSync = create<SyncStoreState>((set, get) => ({
         ...s.downloads,
         [documentId]: { documentId, state: "connecting", received: 0, total: 0, message: null },
       },
+      downloadQueue: s.downloadQueue.includes(documentId) ? s.downloadQueue : [...s.downloadQueue, documentId],
     }));
     try {
       await sync.downloadBook(documentId);
@@ -481,8 +516,39 @@ export const useSync = create<SyncStoreState>((set, get) => ({
     }
   },
 
+  downloadBooks: (documentIds) => {
+    if (!get().status?.enabled) return;
+    const unique = [...new Set(documentIds)].filter((id) => {
+      const st = get().downloads[id]?.state;
+      return st !== "queued" && st !== "connecting" && st !== "downloading" && st !== "checking";
+    });
+    if (!unique.length) return;
+    set((s) => {
+      const downloads = { ...s.downloads };
+      const downloadQueue = [...s.downloadQueue];
+      for (const id of unique) {
+        canceledDownloads.delete(id);
+        downloads[id] = { documentId: id, state: "queued", received: 0, total: 0, message: null };
+        if (!downloadQueue.includes(id)) downloadQueue.push(id);
+      }
+      return { downloads, downloadQueue };
+    });
+    void (async () => {
+      for (const id of unique) {
+        if (canceledDownloads.has(id) || get().downloads[id]?.state !== "queued") continue;
+        await get().downloadBook(id);
+      }
+    })();
+  },
+
+  retryFailedDownloads: () => {
+    const failed = get().downloadQueue.filter((id) => get().downloads[id]?.state === "failed");
+    if (failed.length) get().downloadBooks(failed);
+  },
+
   cancelDownload: async (documentId) => {
     if (!get().status?.enabled) return;
+    const wasQueued = get().downloads[documentId]?.state === "queued";
     canceledDownloads.add(documentId);
     set((s) => {
       const current = s.downloads[documentId];
@@ -494,6 +560,7 @@ export const useSync = create<SyncStoreState>((set, get) => ({
         },
       };
     });
+    if (wasQueued) return;
     try {
       await sync.cancelDownload(documentId);
     } catch {
@@ -501,11 +568,32 @@ export const useSync = create<SyncStoreState>((set, get) => ({
     }
   },
 
+  cancelAllDownloads: async () => {
+    const active = get().downloadQueue.filter((id) => {
+      const st = get().downloads[id]?.state;
+      return st === "queued" || st === "connecting" || st === "downloading" || st === "checking";
+    });
+    await Promise.all(active.map((id) => get().cancelDownload(id)));
+  },
+
   clearDownload: (documentId) =>
     set((s) => {
-      if (!(documentId in s.downloads)) return s;
+      if (!(documentId in s.downloads) && !s.downloadQueue.includes(documentId)) return s;
       const { [documentId]: _removed, ...rest } = s.downloads;
-      return { downloads: rest };
+      return { downloads: rest, downloadQueue: s.downloadQueue.filter((id) => id !== documentId) };
+    }),
+
+  dismissDownloadQueue: () =>
+    set((s) => {
+      const kept = s.downloadQueue.filter((id) => {
+        const st = s.downloads[id]?.state;
+        return st === "queued" || st === "connecting" || st === "downloading" || st === "checking";
+      });
+      const downloads: Record<string, BookDownload> = {};
+      for (const id of kept) {
+        if (s.downloads[id]) downloads[id] = s.downloads[id];
+      }
+      return { downloads, downloadQueue: kept };
     }),
 }));
 
@@ -583,6 +671,14 @@ async function startSync() {
               pairingEnded: { id: ++pairingEndedSeq, ...result },
             });
           }
+        }),
+      ),
+      register(
+        sync.onMergeCompleted((event) => {
+          useSync.setState((s) => ({
+            mergeCompleted: event,
+            preview: s.preview?.kind === "firstMerge" && s.preview.deviceId === event.peerDeviceId ? null : s.preview,
+          }));
         }),
       ),
       register(

@@ -19,4 +19,4 @@ pub use invite::Invite;
 pub use pairing::{Decision, PairingUi, PeerInfo};
 pub use peers::{PeerRecord, PeerStore};
 pub use service::{SyncService, SyncServiceConfig};
-pub use session::{ApplyOutcome, Cursor, DirectionOutcome, SyncEngine, SyncReport};
+pub use session::{ApplyOutcome, Cursor, DirectionOutcome, PreviewCounts, SyncEngine, SyncReport};

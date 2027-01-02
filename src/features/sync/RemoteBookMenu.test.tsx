@@ -124,5 +124,39 @@ describe("remote-only DocumentMenu (phone sheet)", () => {
     expect(menuText).toContain("Remove from library");
     expect(menuText).not.toContain("Show in folder");
     expect(menuText).not.toContain("Remove and delete file");
+    expect(menuText).not.toContain("Send to Desk PC");
+  });
+
+  it("shows Send to <device> for local books on a computer", async () => {
+    const localDoc: Document = { ...remoteDoc, id: "local-1", remoteOnly: false, missing: false, path: "/books/local.epub" };
+    useLibrary.getState().upsertDocuments([localDoc]);
+    const router = createMemoryRouter(
+      [
+        {
+          path: "/",
+          element: (
+            <DocumentMenu doc={localDoc} className="">
+              {(menu) => <div>{menu}</div>}
+            </DocumentMenu>
+          ),
+        },
+      ],
+      { initialEntries: ["/"] },
+    );
+
+    await act(async () =>
+      root.render(
+        <TooltipProvider>
+          <RouterProvider router={router} />
+        </TooltipProvider>,
+      ),
+    );
+
+    await act(async () => {
+      host.querySelector<HTMLButtonElement>('button[aria-label="More actions"]')!.click();
+    });
+
+    expect(document.body.textContent).toContain("Send to Desk PC");
+    useLibrary.getState().dropDocuments([localDoc.id]);
   });
 });

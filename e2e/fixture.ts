@@ -90,8 +90,9 @@ const text = long ? Array(12).fill(page).join("\n\n") : page;
 const settings = { "app.tourState": "skipped", "app.lastSeenVersion": version, "appearance.theme": "light", "app.checkUpdates": false };
 const syncMode = new URLSearchParams(location.search).get("sync");
 const isMobileUA = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
-if (syncMode === "remote") {
+if (syncMode === "remote" || syncMode === "remote-offline") {
   Object.assign(books[3], { missing: true, remoteOnly: true, hasCover: false });
+  Object.assign(books[4], { missing: true, remoteOnly: true, hasCover: false });
 }
 const syncState: {
   enabled: boolean;
@@ -109,6 +110,28 @@ const syncState: {
     state: "idle" | "syncing" | "offline" | "firstMerge" | "removals" | "unpaired" | "error";
     message: string | null;
     removals: number;
+    pendingChanges?: number;
+    manualSync?: boolean;
+    syncStartedAt?: number | null;
+    awaitingRemoteCombine?: boolean;
+    pendingSends?: number;
+  }>;
+  mergeBackups: Array<{
+    id: string;
+    peerDeviceId: string;
+    peerName: string;
+    createdAt: number;
+    booksAdded: number;
+    booksMatched: number;
+    booksRemoved: number;
+  }>;
+  recentActivity: Array<{
+    id: string;
+    timestamp: number;
+    peerDeviceId: string;
+    peerName: string;
+    direction: string;
+    summary: string;
   }>;
 } = {
   enabled: Boolean(syncMode) && syncMode !== "start",
@@ -118,6 +141,33 @@ const syncState: {
   addresses: isMobileUA ? [] : ["192.168.1.12"],
   pairingOpen: false,
   restorePending: false,
+  mergeBackups:
+    syncMode === "status"
+      ? [
+          {
+            id: "backup-1",
+            peerDeviceId: "phone-1",
+            peerName: "Pixel 9",
+            createdAt: now - 3600_000,
+            booksAdded: 3,
+            booksMatched: 8,
+            booksRemoved: 0,
+          },
+        ]
+      : [],
+  recentActivity:
+    syncMode === "status"
+      ? [
+          {
+            id: "act-1",
+            timestamp: now - 7200_000,
+            peerDeviceId: "phone-1",
+            peerName: "Pixel 9",
+            direction: "received",
+            summary: "2 books added, reading progress updated",
+          },
+        ]
+      : [],
   peers:
     syncMode === "first"
       ? [{ deviceId: "phone-1", name: "My Phone", platform: "android", lastSyncAt: null, state: "firstMerge", message: null, removals: 0 }]
@@ -145,7 +195,32 @@ const syncState: {
                 removals: 0,
               },
             ]
-          : [],
+          : syncMode === "remote-offline"
+            ? [
+                {
+                  deviceId: "desk-1",
+                  name: "Desk PC",
+                  platform: "windows",
+                  lastSyncAt: now - 7200_000,
+                  state: "offline",
+                  message: null,
+                  removals: 0,
+                },
+              ]
+            : syncMode === "status"
+              ? [
+                  {
+                    deviceId: "phone-1",
+                    name: "Pixel 9",
+                    platform: "android",
+                    lastSyncAt: now - 7200_000,
+                    state: "offline",
+                    message: null,
+                    removals: 0,
+                    pendingChanges: 3,
+                  },
+                ]
+              : [],
 };
 let pendingPairResolve: ((peer: (typeof syncState.peers)[number]) => void) | null = null;
 let pendingPairReject: ((err: Error) => void) | null = null;
@@ -154,7 +229,13 @@ const qrPath =
   "M0 0h7v1h-7zM14 0h7v1h-7zM0 1h1v5h-1zM6 1h1v5h-1zM14 1h1v5h-1zM20 1h1v5h-1zM2 2h3v3h-3zM16 2h3v3h-3zM0 6h7v1h-7zM14 6h7v1h-7z";
 let pairingPromptTimer: ReturnType<typeof setTimeout> | undefined;
 const canceledDownloads = new Set<string>();
-const cloneSyncStatus = () => ({ ...syncState, addresses: [...syncState.addresses], peers: syncState.peers.map((p) => ({ ...p })) });
+const cloneSyncStatus = () => ({
+  ...syncState,
+  addresses: [...syncState.addresses],
+  peers: syncState.peers.map((p) => ({ ...p })),
+  mergeBackups: syncState.mergeBackups.map((b) => ({ ...b })),
+  recentActivity: syncState.recentActivity.map((a) => ({ ...a })),
+});
 // As in the app: the pairing event comes first, and the first sync is ready a moment later.
 const addPeer = (peer: (typeof syncState.peers)[number]) => {
   syncState.peers = [...syncState.peers.filter((p) => p.deviceId !== peer.deviceId), peer];
@@ -381,6 +462,41 @@ mockIPC(
         return "granted";
       case "sync_position_device":
         return null;
+      case "sync_position_info":
+        return {
+          device: null,
+          previousLocator: null,
+          previousProgress: null,
+          syncedLocator: null,
+          syncedProgress: null,
+          updatedAt: null,
+        };
+      case "sync_clear_position_undo":
+        return;
+      case "sync_undo_merge": {
+        const backup = syncState.mergeBackups.find((b) => b.id === args.backupId);
+        syncState.mergeBackups = syncState.mergeBackups.filter((b) => b.id !== args.backupId);
+        if (backup) {
+          syncState.peers = syncState.peers.filter((p) => p.deviceId !== backup.peerDeviceId);
+          syncState.recentActivity.unshift({
+            id: "act-undo",
+            timestamp: Date.now(),
+            peerDeviceId: backup.peerDeviceId,
+            peerName: backup.peerName,
+            direction: "undone",
+            summary: `Undid combining libraries with ${backup.peerName}`,
+          });
+        }
+        void emit("sync-applied", { documents: [] });
+        void emit("sync-status", cloneSyncStatus());
+        return cloneSyncStatus();
+      }
+      case "sync_send_book": {
+        const peer = syncState.peers.find((p) => p.deviceId === args.deviceId);
+        if (peer) peer.pendingSends = (peer.pendingSends ?? 0) + 1;
+        void emit("sync-status", cloneSyncStatus());
+        return cloneSyncStatus();
+      }
       case "sync_open_pairing":
         syncState.pairingOpen = true;
         clearTimeout(pairingPromptTimer);
@@ -483,15 +599,37 @@ mockIPC(
           removedCount: 0,
           tagsMerged: ["History"],
           tagsMergedCount: 1,
+          peerPreview: isMobileUA ? { added: 4, matched: 3, removed: 0, tagsMerged: 1 } : null,
         };
       }
-      case "sync_approve":
+      case "sync_approve": {
+        const peer = syncState.peers.find((p) => p.deviceId === args.deviceId);
         syncState.peers = syncState.peers.map((p) =>
-          p.deviceId === args.deviceId ? { ...p, state: "idle", lastSyncAt: Date.now(), removals: 0 } : p,
+          p.deviceId === args.deviceId ? { ...p, state: "idle", lastSyncAt: Date.now(), removals: 0, pendingChanges: 0 } : p,
         );
+        if (peer) {
+          syncState.mergeBackups.unshift({
+            id: "backup-new",
+            peerDeviceId: peer.deviceId,
+            peerName: peer.name,
+            createdAt: Date.now(),
+            booksAdded: 17,
+            booksMatched: 3,
+            booksRemoved: 0,
+          });
+          syncState.recentActivity.unshift({
+            id: "act-combine",
+            timestamp: Date.now(),
+            peerDeviceId: peer.deviceId,
+            peerName: peer.name,
+            direction: "combined",
+            summary: "Combined libraries: 17 books added, 3 books on both",
+          });
+        }
         void emit("sync-status", cloneSyncStatus());
         void emit("sync-applied", { documents: [] });
         return cloneSyncStatus();
+      }
       case "sync_keep_books":
         syncState.peers = syncState.peers.map((p) => (p.deviceId === args.deviceId ? { ...p, state: "idle", removals: 0 } : p));
         void emit("sync-status", cloneSyncStatus());

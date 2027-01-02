@@ -59,6 +59,18 @@ pub(crate) struct Delta {
     pub aliases: Vec<Alias>,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct PositionUndo {
+    pub document_id: String,
+    pub previous_locator: String,
+    pub previous_progress: f64,
+    pub synced_locator: String,
+    pub synced_progress: f64,
+    pub from_device_id: String,
+    pub updated_at: u64,
+}
+
 #[derive(Default, Debug, PartialEq)]
 pub(crate) struct Summary {
     pub books_added: Vec<String>,
@@ -71,6 +83,12 @@ pub(crate) struct Summary {
     pub added_titles: Vec<String>,
     pub removed_titles: Vec<String>,
     pub merged_names: Vec<String>,
+    pub positions_updated: usize,
+    pub highlights_changed: usize,
+    pub notes_changed: usize,
+    pub bookmarks_changed: usize,
+    pub books_updated: usize,
+    pub position_undos: Vec<PositionUndo>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -245,6 +263,7 @@ fn run(tx: rusqlite::Transaction<'_>, delta: &Delta, library_dir: &Path, action:
         summary.added_titles = labels(&after, &summary.books_added, "documents", "title");
         summary.removed_titles = labels(&before, &summary.books_removed, "documents", "title");
         summary.merged_names = labels(&after, &summary.tags_merged, "tags", "name");
+        collect_activity(&before, &after, &files, &device, &mut summary);
         if action == Action::Preview {
             summary.changed =
                 before.rows != after.rows || before.deleted != after.deleted || before.aliases != after.aliases || !resend.is_empty();
@@ -297,6 +316,71 @@ fn run(tx: rusqlite::Transaction<'_>, delta: &Delta, library_dir: &Path, action:
     WRITE_TIME.set(started.elapsed());
     summary.changed = next != seq;
     Ok(Outcome::Applied(summary))
+}
+
+fn parse_position_array(val: &Value) -> Option<(String, f64)> {
+    let arr = val.as_array()?;
+    let locator = arr.get(1)?.as_str()?.to_owned();
+    let progress = arr.get(2).and_then(Value::as_f64).or_else(|| arr.first().and_then(Value::as_f64)).unwrap_or(0.0);
+    Some((locator, progress))
+}
+
+fn collect_activity(before: &State, after: &State, files: &storage::Files, local_device: &str, summary: &mut Summary) {
+    let now = u64::try_from(now_ms().max(0)).unwrap_or(0);
+    for (id, new_row) in &after.rows {
+        let old_row = before.rows.get(id);
+        if old_row == Some(new_row) {
+            continue;
+        }
+        match new_row.tbl.as_str() {
+            "documents" => {
+                if let Some(old) = old_row {
+                    let old_pos = old.value("position");
+                    let new_pos = new_row.value("position");
+                    if old_pos != new_pos {
+                        summary.positions_updated += 1;
+                        if let Some(pos_field) = new_row.fields.get("position")
+                            && !pos_field.stamp.origin.is_empty()
+                            && pos_field.stamp.origin != local_device
+                            && let (Some((old_loc, old_prog)), Some((new_loc, new_prog))) =
+                                (parse_position_array(old_pos), parse_position_array(new_pos))
+                            && old_loc != new_loc
+                            && let Some(file) = files.get(&new_row.key)
+                        {
+                            summary.position_undos.push(PositionUndo {
+                                document_id: file.id.clone(),
+                                previous_locator: old_loc,
+                                previous_progress: old_prog,
+                                synced_locator: new_loc,
+                                synced_progress: new_prog,
+                                from_device_id: pos_field.stamp.origin.clone(),
+                                updated_at: now,
+                            });
+                        }
+                    }
+                    let other_changed = new_row.fields.iter().any(|(k, v)| k != "position" && old.fields.get(k) != Some(v));
+                    if other_changed {
+                        summary.books_updated += 1;
+                    }
+                }
+            }
+            "highlights" => summary.highlights_changed += 1,
+            "notes" => summary.notes_changed += 1,
+            "bookmarks" => summary.bookmarks_changed += 1,
+            _ => {}
+        }
+    }
+    for (id, old_row) in &before.rows {
+        if after.rows.contains_key(id) {
+            continue;
+        }
+        match old_row.tbl.as_str() {
+            "highlights" => summary.highlights_changed += 1,
+            "notes" => summary.notes_changed += 1,
+            "bookmarks" => summary.bookmarks_changed += 1,
+            _ => {}
+        }
+    }
 }
 
 fn advance(counter: &mut i64) -> AppResult<()> {

@@ -28,9 +28,13 @@ let host: HTMLDivElement;
 let root: Root;
 
 function Harness({ doc, ready }: { doc: Document; ready: boolean }) {
-  const { syncedPosition, setSyncedPosition } = useReaderSync(doc.id, ready);
-  if (!syncedPosition) return null;
-  return <PositionSyncBar notice={syncedPosition} onGo={() => setSyncedPosition(null)} onClose={() => setSyncedPosition(null)} />;
+  const { syncedPosition, barDismissed, dismissBar, clearSyncedPosition } = useReaderSync(doc.id, ready);
+  return (
+    <>
+      {syncedPosition && !barDismissed && <PositionSyncBar notice={syncedPosition} onGo={clearSyncedPosition} onClose={dismissBar} />}
+      {syncedPosition && barDismissed && <div data-testid="menu-jump">{syncedPosition.locator}</div>}
+    </>
+  );
 }
 
 beforeEach(() => {
@@ -80,6 +84,47 @@ describe("PositionSyncBar and useReaderSync", () => {
 
     expect(onGo).toHaveBeenCalledOnce();
     expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it("notes when the synced position would move backwards and keeps it for the reader menu when closed", async () => {
+    await act(async () =>
+      root.render(
+        <TooltipProvider>
+          <PositionSyncBar
+            notice={{ locator: "page:5", progress: 0.41, device: "Pixel 9", shownAtLocator: "page:10", movesBackwards: true }}
+            onGo={() => {}}
+            onClose={() => {}}
+          />
+        </TooltipProvider>,
+      ),
+    );
+    expect(host.textContent).toContain("Go back to 41% (earlier), read on Pixel 9");
+
+    vi.spyOn(api, "listHighlights").mockResolvedValue([]);
+    vi.spyOn(api, "listBookmarks").mockResolvedValue([]);
+    vi.spyOn(api, "getReadingPosition").mockResolvedValue({
+      documentId: book.id,
+      locator: "page:3",
+      progress: 0.03,
+      updatedAt: 100,
+    });
+    vi.spyOn(sync, "positionDevice").mockResolvedValue("Pixel 9");
+
+    await act(async () =>
+      root.render(
+        <TooltipProvider>
+          <Harness doc={book} ready />
+        </TooltipProvider>,
+      ),
+    );
+    await act(async () => {
+      useSync.setState({ revision: 1, lastApplied: { revision: 1, documents: [book.id] } });
+    });
+    expect(host.textContent).toContain("Go back to 3% (earlier), read on Pixel 9");
+    await act(async () => {
+      host.querySelector<HTMLButtonElement>('button[aria-label="Close"]')!.click();
+    });
+    expect(host.querySelector('[data-testid="menu-jump"]')?.textContent).toBe("page:3");
   });
 
   it("shows the bar only when sync.positionDevice returns a device name", async () => {

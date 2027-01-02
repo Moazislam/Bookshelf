@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui";
 import { sync, type SyncPreview, type SyncStatus } from "@/services/sync";
 import { resetSyncStore, useSync } from "@/stores/sync";
-import { FirstMergeDialog } from "./FirstMergeDialog";
+import { FirstMergeDialog, MergeCompletedDialog } from "./FirstMergeDialog";
 import { RemovalsDialog } from "./RemovalsDialog";
 import { RestoreChoiceCard } from "./RestoreChoiceCard";
 
@@ -233,5 +233,78 @@ describe("FirstMergeDialog, RemovalsDialog and RestoreChoiceCard", () => {
     expect(useSync.getState().preview).toBeNull();
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     expect(toastMock).toHaveBeenCalledWith("Choice saved", { description: "It will be used at the next sync." });
+  });
+
+  it("shows both libraries' counts on the phone when peerPreview is available", async () => {
+    const phoneStatus: SyncStatus = {
+      ...status,
+      supportsListening: false,
+      deviceName: "Pixel 9",
+      peers: [{ ...status.peers[0], name: "Home PC", platform: "windows", removals: 0 }],
+    };
+    useSync.setState({
+      status: phoneStatus,
+      preview: {
+        deviceId: "phone-1",
+        kind: "firstMerge",
+        data: { ...previewData, removedCount: 0, booksRemoved: [], peerPreview: { added: 3, matched: 4, removed: 0, tagsMerged: 2 } },
+        loading: false,
+        error: null,
+      },
+    });
+    await act(async () =>
+      root.render(
+        <TooltipProvider>
+          <FirstMergeDialog />
+        </TooltipProvider>,
+      ),
+    );
+    const text = document.body.textContent ?? "";
+    expect(text).toContain("This phone");
+    expect(text).toContain("17 books added");
+    expect(text).toContain("Home PC");
+    expect(text).toContain("3 books added");
+    expect(text).toContain("Both devices save a copy first.");
+  });
+
+  it("shows waiting state on PC when phone is combining and displays MergeCompletedDialog with Undo", async () => {
+    useSync.setState({
+      status: { ...status, restorePending: false },
+      preview: {
+        deviceId: "phone-1",
+        kind: "firstMerge",
+        data: { ...previewData, removedCount: 0, booksRemoved: [], peerPreview: { added: 12, matched: 4, removed: 0, tagsMerged: 0 } },
+        loading: false,
+        error: null,
+      },
+    });
+    await act(async () =>
+      root.render(
+        <TooltipProvider>
+          <FirstMergeDialog />
+          <MergeCompletedDialog />
+        </TooltipProvider>,
+      ),
+    );
+    expect(document.body.textContent).toContain("Connected to My Phone");
+    expect(document.body.textContent).toContain("Finish on your phone.");
+
+    await act(async () => {
+      useSync.setState({
+        preview: null,
+        mergeCompleted: {
+          backupId: "b1",
+          peerDeviceId: "phone-1",
+          peerName: "My Phone",
+          booksAdded: 3,
+          booksMatched: 4,
+          booksRemoved: 0,
+        },
+      });
+    });
+    expect(document.body.textContent).toContain("Libraries combined");
+    expect(document.body.textContent).toContain("3 books added here.");
+    expect(buttonByText("Undo")).toBeDefined();
+    expect(buttonByText("Done")).toBeDefined();
   });
 });

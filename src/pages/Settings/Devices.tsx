@@ -1,35 +1,52 @@
 import { useEffect, useState } from "react";
-import { CircleExclamationPoint, Ellipsis, Laptop, Plus, RefreshCw, Smartphone, Trash } from "lucide-react";
+import { CircleExclamationPoint, Ellipsis, History, Laptop, Plus, RefreshCw, RotateCcw, Smartphone, Trash } from "lucide-react";
 import { toast } from "sonner";
 import { ask } from "@/components/ui/ConfirmDialog";
 import { Badge, Button, Input, Spinner, Switch } from "@/components/ui";
 import { Picker } from "@/components/ui/Picker";
+import { confirmAndUndoMerge } from "@/features/sync/FirstMergeDialog";
 import { RestoreChoiceCard } from "@/features/sync/RestoreChoiceCard";
 import { SyncIndicatorBadge } from "@/features/sync/SyncStatusIndicator";
-import { canStartSync, PHONE_ACCESS, formatLastSynced, isPhonePlatform, syncIndicatorState } from "@/features/sync/helpers";
+import {
+  canStartSync,
+  PHONE_ACCESS,
+  formatLastSynced,
+  formatPendingChanges,
+  formatShortAge,
+  isPhonePlatform,
+  isVisibleSyncing,
+  syncStatusSummary,
+} from "@/features/sync/helpers";
 import { errorMessage, isTauri } from "@/services/api";
-import type { SyncPeer } from "@/services/sync";
+import type { MergeBackup, SyncPeer } from "@/services/sync";
 import { initSync, setDevicesScreenOpen, turnOnSync, useSync } from "@/stores/sync";
 import { Group, Row, SettingResult } from "./layout";
 import { SETTINGS_SEARCH as S } from "./search";
 
-function peerStatusLine(peer: SyncPeer): string {
+function peerStatusLine(peer: SyncPeer): { text: string; tone: "muted" | "danger" } {
+  const pending = peer.pendingChanges ?? 0;
   switch (peer.state) {
     case "syncing":
-      return "Syncing…";
+      if (peer.awaitingRemoteCombine) return { text: peer.message || `Finishing combining with ${peer.name}…`, tone: "muted" };
+      if (isVisibleSyncing(peer)) return { text: "Syncing…", tone: "muted" };
+      if (pending > 0) return { text: formatPendingChanges(pending, peer.name), tone: "muted" };
+      return { text: formatLastSynced(peer.lastSyncAt), tone: "muted" };
     case "offline":
-      return peer.message || "Not reachable. Open BookShelf on it and check that both use the same Wi-Fi.";
+      if (pending > 0) return { text: formatPendingChanges(pending, peer.name), tone: "muted" };
+      if (peer.lastSyncAt) return { text: formatLastSynced(peer.lastSyncAt), tone: "muted" };
+      return { text: `Will sync when ${peer.name} is open on the same Wi-Fi.`, tone: "muted" };
     case "firstMerge":
-      return "Ready to combine libraries.";
+      return { text: "Ready to combine libraries.", tone: "muted" };
     case "removals":
-      return `${peer.name} removed ${peer.removals} ${peer.removals === 1 ? "book" : "books"}.`;
+      return { text: `${peer.name} removed ${peer.removals} ${peer.removals === 1 ? "book" : "books"}.`, tone: "muted" };
     case "unpaired":
-      return "The other device removed this one.";
+      return { text: "The other device removed this one.", tone: "muted" };
     case "error":
-      return peer.message || "Sync could not finish.";
+      return { text: peer.message || "Sync could not finish. Try Sync now.", tone: "danger" };
     case "idle":
     default:
-      return formatLastSynced(peer.lastSyncAt);
+      if (pending > 0) return { text: formatPendingChanges(pending, peer.name), tone: "muted" };
+      return { text: formatLastSynced(peer.lastSyncAt), tone: "muted" };
   }
 }
 
@@ -40,7 +57,8 @@ function DeviceRow({ peer, restorePending, onAddAgain }: { peer: SyncPeer; resto
   const [busy, setBusy] = useState(false);
 
   const Icon = isPhonePlatform(peer.platform) ? Smartphone : Laptop;
-  const statusText = peerStatusLine(peer);
+  const statusLine = peerStatusLine(peer);
+  const showSpinner = isVisibleSyncing(peer);
   const needsAttention = peer.state === "firstMerge" || peer.state === "removals" || peer.state === "unpaired";
 
   const handleAction = async (action: "sync" | "remove") => {
@@ -83,15 +101,19 @@ function DeviceRow({ peer, restorePending, onAddAgain }: { peer: SyncPeer; resto
             <span className="truncate text-[14px] font-medium">
               <bdi dir="auto">{peer.name}</bdi>
             </span>
-            {peer.state === "syncing" && <Spinner className="size-3.5 text-accent" />}
+            {showSpinner && <Spinner className="size-3.5 text-accent" />}
             {needsAttention && (
               <Badge tone="warning">
                 <CircleExclamationPoint aria-hidden="true" className="size-3" /> Needs you
               </Badge>
             )}
           </div>
-          <p role="status" aria-live="polite" className="mt-0.5 break-words text-[13px] text-muted">
-            {statusText}
+          <p
+            role={statusLine.tone === "danger" ? "alert" : "status"}
+            aria-live={statusLine.tone === "danger" || needsAttention ? "polite" : undefined}
+            className={`mt-0.5 break-words text-[13px] ${statusLine.tone === "danger" ? "text-danger" : "text-muted"}`}
+          >
+            {statusLine.text}
           </p>
         </div>
       </div>
@@ -112,6 +134,11 @@ function DeviceRow({ peer, restorePending, onAddAgain }: { peer: SyncPeer; resto
             Add again
           </Button>
         )}
+        {peer.state === "error" && !restorePending && (
+          <Button size="sm" variant="secondary" disabled={busy} onClick={() => void handleAction("sync")}>
+            Try again
+          </Button>
+        )}
         <Picker
           title={peer.name}
           disabled={busy}
@@ -121,7 +148,7 @@ function DeviceRow({ peer, restorePending, onAddAgain }: { peer: SyncPeer; resto
             </Button>
           }
           options={[
-            ...(!restorePending && peer.state !== "unpaired" && peer.state !== "syncing"
+            ...(!restorePending && peer.state !== "unpaired" && !showSpinner
               ? [{ id: "sync" as const, label: "Sync now", icon: RefreshCw }]
               : []),
             { id: "remove" as const, label: "Remove device…", icon: Trash, danger: true },
@@ -130,6 +157,51 @@ function DeviceRow({ peer, restorePending, onAddAgain }: { peer: SyncPeer; resto
         />
       </div>
     </li>
+  );
+}
+
+function UndoCombineSection({ backups }: { backups: readonly MergeBackup[] }) {
+  const undoMerge = useSync((s) => s.undoMerge);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  if (!backups.length) return null;
+
+  return (
+    <div className="border-t border-border py-4">
+      <div className="text-[14px] font-medium">Undo recent combine</div>
+      <p className="mt-0.5 text-[13px] text-muted">
+        BookShelf keeps a copy from before each combine for 7 days. Undoing restores that copy and disconnects the device.
+      </p>
+      <ul className="mt-3 divide-y divide-border rounded-xl border border-border bg-bg-subtle/60 px-3.5">
+        {backups.map((backup) => (
+          <li key={backup.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+            <div className="min-w-0">
+              <div className="text-[13px] font-medium text-fg">
+                Combined with <bdi dir="auto">{backup.peerName}</bdi>
+              </div>
+              <div className="text-[12px] text-muted">
+                {formatShortAge(backup.createdAt)}
+                {backup.booksAdded > 0 ? ` · ${backup.booksAdded} ${backup.booksAdded === 1 ? "book" : "books"} added` : ""}
+              </div>
+            </div>
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={busyId !== null}
+              onClick={async () => {
+                setBusyId(backup.id);
+                try {
+                  await confirmAndUndoMerge(backup, undoMerge);
+                } finally {
+                  setBusyId(null);
+                }
+              }}
+            >
+              {busyId === backup.id ? <Spinner className="size-3.5" /> : <RotateCcw />} Undo combine
+            </Button>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
@@ -203,9 +275,11 @@ export function DevicesSection() {
   };
 
   const enabled = Boolean(status?.enabled);
-  const indicator = syncIndicatorState(status);
+  const summary = syncStatusSummary(status);
   const hasSyncablePeers = Boolean(status?.peers.some((p) => p.state !== "unpaired"));
-  const anyPeerSyncing = Boolean(status?.peers.some((p) => p.state === "syncing"));
+  const anyPeerSyncing = Boolean(status?.peers.some((p) => isVisibleSyncing(p)));
+  const mergeBackups = status?.mergeBackups ?? [];
+  const recentActivity = status?.recentActivity ?? [];
 
   return (
     <>
@@ -220,7 +294,7 @@ export function DevicesSection() {
           <>
             <Row setting={S.syncEnabled}>
               <div className="flex items-center gap-3">
-                {enabled && indicator && <SyncIndicatorBadge state={indicator} />}
+                {enabled && summary && <SyncIndicatorBadge state={summary.kind} label={summary.compactLabel} />}
                 <Switch
                   checked={enabled}
                   disabled={toggling || !status}
@@ -306,6 +380,33 @@ export function DevicesSection() {
                   )}
                 </SettingResult>
               </>
+            )}
+
+            <UndoCombineSection backups={mergeBackups} />
+
+            {recentActivity.length > 0 && (
+              <div className="border-t border-border py-4">
+                <div className="flex items-center gap-2 text-[14px] font-medium">
+                  <History aria-hidden="true" className="size-4 text-muted" /> Recent activity
+                </div>
+                <ul className="mt-2.5 divide-y divide-border">
+                  {recentActivity.slice(0, 10).map((item) => (
+                    <li key={item.id} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 py-2 text-[13px]">
+                      <span className="min-w-0 text-fg">
+                        {item.summary}
+                        {item.peerName && (
+                          <span className="text-muted">
+                            {" "}
+                            · {item.direction === "sent" ? "to" : item.direction === "received" ? "from" : "with"}{" "}
+                            <bdi dir="auto">{item.peerName}</bdi>
+                          </span>
+                        )}
+                      </span>
+                      <span className="shrink-0 text-[12px] text-subtle">{formatShortAge(item.timestamp)}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
             )}
           </>
         )}

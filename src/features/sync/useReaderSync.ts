@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { visibleReaderItems } from "@/features/reading/readerDeletion";
 import { useReader } from "@/features/reading/store";
 import { api } from "@/services/api";
@@ -8,6 +8,7 @@ import type { SyncedPositionNotice } from "./PositionSyncBar";
 
 export function useReaderSync(docId: string | undefined, readerReady: boolean) {
   const [syncedPosition, setSyncedPosition] = useState<SyncedPositionNotice | null>(null);
+  const [barDismissed, setBarDismissed] = useState(false);
   const lastApplied = useSync((s) => s.lastApplied);
   const location = useReader((s) => s.location);
   const set = useReader((s) => s.set);
@@ -37,12 +38,15 @@ export function useReaderSync(docId: string | undefined, readerReady: boolean) {
         if (!alive || useReader.getState().doc?.id !== docId) return;
         const latestLoc = useReader.getState().location;
         if (device && latestLoc && pos.locator !== latestLoc.locator) {
+          const movesBackwards = pos.progress < latestLoc.progress - 0.005;
           setSyncedPosition({
             locator: pos.locator,
             progress: pos.progress,
             device,
             shownAtLocator: latestLoc.locator,
+            movesBackwards,
           });
+          setBarDismissed(false);
         }
       }
       handledSyncRev.current = rev;
@@ -52,12 +56,23 @@ export function useReaderSync(docId: string | undefined, readerReady: boolean) {
     };
   }, [docId, lastApplied, readerReady, set]);
 
-  // Dismiss the synced-position bar if the user reads on instead of jumping.
+  // Hide the bar if the user reads on, while keeping the jump available in the reader menu
+  // until the reader reaches that locator or closes the book.
   useEffect(() => {
-    if (syncedPosition && location && location.locator !== syncedPosition.shownAtLocator) {
+    if (!syncedPosition || !location) return;
+    if (location.locator === syncedPosition.locator) {
       setSyncedPosition(null);
+      setBarDismissed(false);
+    } else if (location.locator !== syncedPosition.shownAtLocator) {
+      setBarDismissed(true);
     }
   }, [location, syncedPosition]);
 
-  return { syncedPosition, setSyncedPosition };
+  const dismissBar = useCallback(() => setBarDismissed(true), []);
+  const clearSyncedPosition = useCallback(() => {
+    setSyncedPosition(null);
+    setBarDismissed(false);
+  }, []);
+
+  return { syncedPosition, barDismissed, dismissBar, clearSyncedPosition, setSyncedPosition };
 }

@@ -68,9 +68,12 @@ impl Device {
         assert_eq!(self.peer().state, SyncPeerState::FirstMerge);
         assert_eq!(other.peer().state, SyncPeerState::FirstMerge);
         self.sync.decide(&other.id(), false).unwrap();
-        other.sync.decide(&self.id(), false).unwrap();
-        assert!(self.sync.dir.join(BEFORE_SYNC).exists());
-        assert!(other.sync.dir.join(BEFORE_SYNC).exists());
+        // Single approval combines both devices when neither would lose books.
+        if other.peer().state == SyncPeerState::FirstMerge {
+            other.sync.decide(&self.id(), false).unwrap();
+        }
+        assert!(!self.sync.status().merge_backups.is_empty());
+        assert!(!other.sync.status().merge_backups.is_empty());
     }
 }
 
@@ -206,7 +209,7 @@ fn off_closes_port_backoff_resets_and_corrupt_state_is_disabled() {
         let deadline = lock(&a.sync.inner).progress.get(&id).unwrap().retry_at.unwrap();
         assert!(deadline > now && deadline <= now + Duration::from_secs(seconds));
         assert!(deadline.duration_since(now).as_secs() >= seconds - 5);
-        assert!(a.sync.sync_one(&running, &id, false, false).is_err());
+        assert!(a.sync.sync_one(&running, &id, false, false, false).is_err());
     }
     assert!(a.sync.sync_now(None).is_err());
     assert_eq!(lock(&a.sync.inner).progress.get(&id).unwrap().failures, 1);
@@ -377,4 +380,207 @@ fn scanning_pairs_both_devices_and_reports_problems_plainly() {
     assert_eq!(pc.peer().device_id, phone.id());
     assert_eq!(problem(&code), "expired");
     phone.approve_both(&pc);
+}
+
+#[test]
+fn single_approval_exchanges_previews_combines_both_and_saves_separate_backups() {
+    let pc = Device::new();
+    let phone = Device::new();
+    phone.sync.set_enabled(false).unwrap();
+    phone.sync.phone.store(true, std::sync::atomic::Ordering::Release);
+    phone.sync.set_enabled(true).unwrap();
+
+    pc.seed(1, 3);
+    phone.seed(3, 4); // book3 is on both; book1..2 only on pc; book4 only on phone
+    phone.pair(&pc);
+    phone.sync.sync_now(None).unwrap();
+
+    let phone_preview = phone.sync.preview(&pc.id()).unwrap();
+    assert_eq!(phone_preview.added_count, 2);
+    assert_eq!(phone_preview.books_matched, 1);
+    assert_eq!(phone_preview.peer_preview, Some(PreviewCounts { added: 1, matched: 1, removed: 0, tags_merged: 0 }));
+
+    let pc_preview = pc.sync.preview(&phone.id()).unwrap();
+    assert_eq!(pc_preview.added_count, 1);
+    assert_eq!(pc_preview.books_matched, 1);
+    assert_eq!(pc_preview.peer_preview, Some(PreviewCounts { added: 2, matched: 1, removed: 0, tags_merged: 0 }));
+
+    // One approval on the phone combines BOTH devices and saves separate copies.
+    phone.sync.decide(&pc.id(), false).unwrap();
+    assert_eq!(phone.count("documents"), 4);
+    assert_eq!(pc.count("documents"), 4);
+    assert_eq!(phone.peer().state, SyncPeerState::Idle);
+    assert_eq!(pc.peer().state, SyncPeerState::Idle);
+    assert_eq!(phone.sync.status().merge_backups.len(), 1);
+    assert_eq!(pc.sync.status().merge_backups.len(), 1);
+    assert!(!phone.sync.status().recent_activity.is_empty());
+    assert!(!pc.sync.status().recent_activity.is_empty());
+}
+
+#[test]
+fn single_approval_recovers_after_connection_drop() {
+    let pc = Device::new();
+    let phone = Device::new();
+    pc.seed(1, 2);
+    phone.seed(3, 4);
+    phone.pair(&pc);
+    phone.sync.sync_now(None).unwrap();
+    assert_eq!(phone.peer().state, SyncPeerState::FirstMerge);
+
+    // PC goes offline right as the phone approves.
+    let pc_id = pc.id();
+    pc.sync.set_enabled(false).unwrap();
+    assert!(phone.sync.decide(&pc_id, false).is_err());
+    assert!(lock(&phone.sync.inner).settings.remote_approve_pending.contains_key(&pc_id));
+
+    // PC comes back on a new ephemeral loopback port and reconnects; phone delivers its saved approval and combines both sides.
+    pc.sync.set_enabled(true).unwrap();
+    pc.sync.sync_now(None).unwrap();
+    assert_eq!(phone.count("documents"), 4);
+    assert_eq!(pc.count("documents"), 4);
+    assert!(lock(&phone.sync.inner).settings.remote_approve_pending.is_empty());
+    assert_eq!(pc.peer().state, SyncPeerState::Idle);
+}
+
+#[test]
+fn single_approval_never_deletes_books_on_other_device() {
+    let pc = Device::new();
+    let phone = Device::new();
+    pc.seed(1, 2);
+    phone.seed(1, 2);
+    // Delete book1 on phone with a newer timestamp so merging into PC would remove book1 on PC.
+    phone.state.db.conn().execute("DELETE FROM documents WHERE id='book1'", []).unwrap();
+    phone.pair(&pc);
+    phone.sync.sync_now(None).unwrap();
+    assert_eq!(pc.sync.preview(&phone.id()).unwrap().removed_count, 1);
+
+    // Approving on phone must NOT delete book1 on PC.
+    phone.sync.decide(&pc.id(), false).unwrap();
+    assert_eq!(pc.count("documents"), 2);
+    assert_eq!(pc.peer().state, SyncPeerState::FirstMerge);
+    assert_eq!(pc.peer().removals, 1);
+}
+
+#[test]
+fn invalid_combine_copy_keeps_the_live_library_and_sync_running() {
+    let pc = Device::new();
+    let phone = Device::new();
+    pc.seed(1, 2);
+    phone.seed(3, 3);
+    phone.pair(&pc);
+    phone.sync.sync_now(None).unwrap();
+    phone.sync.decide(&pc.id(), false).unwrap();
+    let backup = lock(&phone.sync.inner).settings.merge_backups[0].clone();
+    fs::write(phone.sync.backup_path(&backup.file_name).unwrap(), b"invalid").unwrap();
+    assert!(phone.sync.undo_merge(&phone.state.db, &backup.id).is_err());
+    assert_eq!(phone.count("documents"), 3);
+    assert!(!phone.sync.status().restore_pending);
+    assert_eq!(phone.sync.status().peers.len(), 1);
+    phone.sync.sync_now(None).unwrap();
+}
+
+#[test]
+fn undo_merge_restores_copy_saves_current_disconnects_and_allows_repair() {
+    let pc = Device::new();
+    let phone = Device::new();
+    pc.seed(1, 3);
+    phone.seed(4, 5);
+    phone.pair(&pc);
+    phone.sync.sync_now(None).unwrap();
+    phone.sync.decide(&pc.id(), false).unwrap();
+    assert_eq!(phone.count("documents"), 5);
+    assert_eq!(pc.count("documents"), 5);
+
+    // Add an extra book on phone after combine to confirm current library is backed up before undo.
+    phone.seed(6, 6);
+    assert_eq!(phone.count("documents"), 6);
+
+    let phone_backup = phone.sync.status().merge_backups[0].id.clone();
+    let status = phone.sync.undo_merge(&phone.state.db, &phone_backup).unwrap();
+    assert_eq!(phone.count("documents"), 2);
+    assert!(phone.sync.dir.join(crate::commands::settings::BEFORE_RESTORE).exists());
+    assert!(status.peers.is_empty());
+    assert!(status.merge_backups.is_empty());
+    assert!(!status.restore_pending);
+
+    // PC kept its combined library and can independently undo its own copy.
+    assert_eq!(pc.count("documents"), 5);
+    let pc_backup = pc.sync.status().merge_backups[0].id.clone();
+    pc.sync.undo_merge(&pc.state.db, &pc_backup).unwrap();
+    assert_eq!(pc.count("documents"), 3);
+    assert!(pc.sync.status().peers.is_empty());
+
+    // Pairing again after undo starts a fresh first merge.
+    phone.pair(&pc);
+    phone.sync.sync_now(None).unwrap();
+    assert_eq!(phone.peer().state, SyncPeerState::FirstMerge);
+}
+
+#[test]
+fn pending_changes_position_undo_and_send_book_work_end_to_end() {
+    let pc = Device::new();
+    let phone = Device::new();
+    fs::create_dir_all(pc.state.library_dir()).unwrap();
+    let book_path = pc.state.library_dir().join("guide.txt");
+    let content = b"BookShelf send-to-device verification text.";
+    fs::write(&book_path, content).unwrap();
+    let hash = blake3::hash(content).to_hex().to_string();
+    pc.state
+        .db
+        .conn()
+        .execute(
+            "INSERT INTO documents(id,path,hash,format,file_name,file_size,title,added_at,updated_at,remote_only,missing)
+             VALUES ('doc-send',?1,?2,'txt','guide.txt',?3,'Field Guide',1,1,0,0)",
+            rusqlite::params![book_path.to_string_lossy(), hash, content.len() as i64],
+        )
+        .unwrap();
+    pc.state
+        .db
+        .conn()
+        .execute("INSERT INTO reading_positions(document_id,locator,progress,updated_at) VALUES ('doc-send','c1',0.25,10)", [])
+        .unwrap();
+
+    phone.pair(&pc);
+    phone.approve_both(&pc);
+    assert_eq!(pc.peer().pending_changes, 0);
+
+    // Local edit increments pending_changes until synced.
+    pc.state.db.conn().execute("UPDATE documents SET author='A. Reader' WHERE id='doc-send'", []).unwrap();
+    assert!(pc.peer().pending_changes >= 1);
+    phone.sync.sync_now(None).unwrap();
+    assert_eq!(pc.peer().pending_changes, 0);
+
+    // Remote position change records undo information on phone.
+    pc.state
+        .db
+        .conn()
+        .execute("UPDATE reading_positions SET locator='c4', progress=0.62, updated_at=999 WHERE document_id='doc-send'", [])
+        .unwrap();
+    pc.state.db.conn().execute("UPDATE documents SET progress=0.62 WHERE id='doc-send'", []).unwrap();
+    phone.sync.sync_now(None).unwrap();
+    let phone_doc_id: String =
+        phone.state.db.conn().query_row("SELECT id FROM documents WHERE title='Field Guide'", [], |r| r.get(0)).unwrap();
+    let info = phone.sync.position_info(&phone_doc_id).unwrap();
+    assert_eq!(info.previous_locator.as_deref(), Some("c1"));
+    assert_eq!(info.previous_progress, Some(0.25));
+    assert_eq!(info.synced_locator.as_deref(), Some("c4"));
+    phone.sync.clear_position_undo(&phone_doc_id).unwrap();
+    assert!(phone.sync.position_info(&phone_doc_id).unwrap().previous_locator.is_none());
+
+    // Send to device queues on PC and triggers automatic download on phone during sync.
+    let remote_before: bool =
+        phone.state.db.conn().query_row("SELECT remote_only FROM documents WHERE id=?1", [&phone_doc_id], |r| r.get(0)).unwrap();
+    assert!(remote_before);
+    pc.sync.send_book("doc-send", &phone.id()).unwrap();
+    assert_eq!(pc.peer().pending_sends, 1);
+    phone.sync.sync_now(None).unwrap();
+    wait(|| {
+        phone
+            .state
+            .db
+            .conn()
+            .query_row("SELECT remote_only FROM documents WHERE id=?1", [&phone_doc_id], |r| r.get::<_, bool>(0))
+            .is_ok_and(|remote| !remote)
+    });
+    assert_eq!(pc.peer().pending_sends, 0);
 }

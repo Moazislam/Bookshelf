@@ -263,8 +263,8 @@ export function Sidebar({ drawer = false }: { drawer?: boolean }) {
       <div className={cn("border-t border-border p-3", collapsed && "px-2.5")}>
         {!collapsed ? (
           <>
-            {!drawer && <SyncStatusIndicator />}
-            {!drawer && <SyncSidebarEntry />}
+            <SyncStatusIndicator drawer={drawer} />
+            <SyncSidebarEntry drawer={drawer} />
             <div className="flex items-center gap-2.5">
               <div className="grid size-8 shrink-0 place-items-center rounded-full bg-accent-soft font-serif text-[13px] font-medium text-accent">
                 {(profileName || "My").slice(0, 1).toUpperCase()}

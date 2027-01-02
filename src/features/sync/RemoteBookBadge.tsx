@@ -1,11 +1,14 @@
-import { CloudDownload } from "lucide-react";
+import { CloudDownload, Laptop, Smartphone } from "lucide-react";
 import { useSync } from "@/stores/sync";
 import { cn } from "@/utils";
-import { downloadPercent, isDownloading, remoteDeviceLabel } from "./helpers";
+import { downloadPercent, isDownloading, remoteDeviceKind, remoteDeviceLabel, remoteUnreachableReason } from "./helpers";
 
 export function useRemoteBookState(documentId: string) {
-  const label = useSync((s) => remoteDeviceLabel(s.status?.peers));
-  const syncEnabled = useSync((s) => Boolean(s.status?.enabled));
+  const status = useSync((s) => s.status);
+  const label = remoteDeviceLabel(status?.peers);
+  const deviceKind = remoteDeviceKind(status?.peers);
+  const unreachableReason = remoteUnreachableReason(status);
+  const syncEnabled = Boolean(status?.enabled);
   const download = useSync((s) => s.downloads[documentId]);
   const downloadBook = useSync((s) => s.downloadBook);
   const cancelDownload = useSync((s) => s.cancelDownload);
@@ -16,19 +19,23 @@ export function useRemoteBookState(documentId: string) {
   const error = download?.state === "failed" ? download.message : null;
 
   const badgeText = active
-    ? download?.state === "checking"
-      ? "Checking…"
-      : download?.state === "connecting"
-        ? waitingMessage
-          ? "Waiting…"
-          : "Connecting…"
-        : percent !== null
-          ? `${percent}%`
-          : "Downloading…"
+    ? download?.state === "queued"
+      ? "Queued"
+      : download?.state === "checking"
+        ? "Checking…"
+        : download?.state === "connecting"
+          ? waitingMessage
+            ? "Waiting…"
+            : "Connecting…"
+          : percent !== null
+            ? `${percent}%`
+            : "Downloading…"
     : label;
 
   return {
     label,
+    deviceKind,
+    unreachableReason,
     badgeText,
     download,
     active,
@@ -42,7 +49,8 @@ export function useRemoteBookState(documentId: string) {
 }
 
 export function RemoteBookBadge({ documentId, className }: { documentId: string; className?: string }) {
-  const { badgeText, active } = useRemoteBookState(documentId);
+  const { badgeText, active, deviceKind } = useRemoteBookState(documentId);
+  const Icon = deviceKind === "phone" ? Smartphone : deviceKind === "computer" ? Laptop : CloudDownload;
   return (
     <span
       role={active ? "status" : undefined}
@@ -52,7 +60,7 @@ export function RemoteBookBadge({ documentId, className }: { documentId: string;
         className,
       )}
     >
-      <CloudDownload aria-hidden="true" className="size-3 shrink-0 text-muted" />
+      <Icon aria-hidden="true" className="size-3 shrink-0 text-muted" />
       <span className="truncate tabular-nums">
         <bdi dir="auto">{badgeText}</bdi>
       </span>

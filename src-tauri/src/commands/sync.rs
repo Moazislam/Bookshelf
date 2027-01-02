@@ -1,8 +1,10 @@
 use crate::error::{AppError, AppResult};
 use crate::state::AppState;
-use crate::sync::service::{CodePairing, Controller, FoundDevice, PairingWindow, SyncHost, SyncPeer, SyncPreview, SyncStatus};
+use crate::sync::service::{
+    CodePairing, Controller, FoundDevice, PairingWindow, PositionInfo, SyncHost, SyncPeer, SyncPreview, SyncStatus,
+};
 use std::sync::{Arc, OnceLock};
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 impl SyncHost for AppHandle {
     fn emit(&self, event: &str, value: serde_json::Value) {
@@ -145,6 +147,27 @@ pub(crate) async fn sync_request_permission(app: AppHandle) -> AppResult<&'stati
 #[tauri::command]
 pub(crate) async fn sync_position_device(app: AppHandle, document_id: String) -> AppResult<Option<String>> {
     blocking(app, move |c| c.position_device(&document_id)).await
+}
+
+#[tauri::command]
+pub(crate) async fn sync_position_info(app: AppHandle, document_id: String) -> AppResult<PositionInfo> {
+    blocking(app, move |c| c.position_info(&document_id)).await
+}
+
+#[tauri::command]
+pub(crate) async fn sync_clear_position_undo(app: AppHandle, document_id: String) -> AppResult<()> {
+    blocking(app, move |c| c.clear_position_undo(&document_id)).await
+}
+
+#[tauri::command]
+pub(crate) async fn sync_undo_merge(app: AppHandle, state: State<'_, AppState>, backup_id: String) -> AppResult<SyncStatus> {
+    let db = state.db.clone();
+    blocking(app, move |c| c.undo_merge(&db, &backup_id)).await
+}
+
+#[tauri::command]
+pub(crate) async fn sync_send_book(app: AppHandle, document_id: String, device_id: String) -> AppResult<SyncStatus> {
+    blocking(app, move |c| c.send_book(&document_id, &device_id)).await
 }
 
 #[tauri::command]

@@ -5,6 +5,7 @@ import {
   ArrowUpDown,
   BookOpen,
   CircleDot,
+  CloudDownload,
   FolderPlus,
   LayoutGrid,
   LibraryBig,
@@ -28,6 +29,7 @@ import { useContainerWidth, useScrollParent } from "./virtualLayout";
 import { collectionOptions } from "./CollectionDialog";
 import { useLibrary } from "@/stores/library";
 import { useSettings } from "@/stores/settings";
+import { useSync } from "@/stores/sync";
 import { pickAndImportFiles } from "@/features/documents/importer";
 import { addTag, addToCollection, removeFromCollection, setFavorite, setStatus } from "@/features/documents/actions";
 import { isMobile } from "@/services/api";
@@ -249,6 +251,9 @@ export function LibraryView({
     return Boolean(doc && !doc.remoteOnly);
   });
   const selectedHasFiles = selectedFileIds.length > 0;
+  const selectedRemoteIds = ids.filter((id) => Boolean(byId[id]?.remoteOnly));
+  const syncEnabled = useSync((s) => Boolean(s.status?.enabled));
+  const downloadBooks = useSync((s) => s.downloadBooks);
 
   if (!loaded) {
     if (view === "list") {
@@ -556,6 +561,19 @@ export function LibraryView({
             <span className="me-2 whitespace-nowrap text-[13px] font-medium">
               <bdi dir="ltr">{selected.size}</bdi> selected
             </span>
+            {selectedRemoteIds.length > 0 && syncEnabled && (
+              <Button
+                variant="primary"
+                size="sm"
+                className="max-md:min-h-11"
+                onClick={() => {
+                  downloadBooks(selectedRemoteIds);
+                  setSelected(new Set());
+                }}
+              >
+                <CloudDownload /> Download ({selectedRemoteIds.length})
+              </Button>
+            )}
             <Picker
               title="Reading status"
               value={sharedStatus}

@@ -12,7 +12,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, State};
 
-const BEFORE_RESTORE: &str = "library.before-restore.db";
+pub(crate) const BEFORE_RESTORE: &str = "library.before-restore.db";
 
 #[tauri::command]
 pub fn get_settings(state: State<AppState>) -> AppResult<HashMap<String, serde_json::Value>> {
@@ -311,10 +311,53 @@ pub(crate) fn inspect_or_restore_with_sync(
     })
 }
 
+/// Restore a standalone SQLite database file (such as a pre-merge safety copy) into the live DB.
+/// Always saves the current live database as `library.before-restore.db` first.
+pub(crate) fn restore_database_file(live_db: &crate::database::Db, data_dir: &Path, backup_path: &Path) -> AppResult<usize> {
+    let workspace = tempfile::tempdir_in(data_dir)?;
+    let staged = workspace.path().join("library.db");
+    std::fs::copy(backup_path, &staged)?;
+    {
+        let mut check = rusqlite::Connection::open(&staged)?;
+        let version: i64 = check.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        if version < 1 {
+            return Err(AppError::Invalid("Missing BookShelf database version".into()));
+        }
+        if version > migrations::latest_version() {
+            return Err(AppError::Invalid("This backup was made by a newer version of BookShelf".into()));
+        }
+        let ok: String = check.query_row("PRAGMA integrity_check", [], |r| r.get(0))?;
+        if ok != "ok" {
+            return Err(AppError::Invalid("The saved copy is damaged".into()));
+        }
+        migrations::run(&mut check)?;
+        if check.prepare("PRAGMA foreign_key_check")?.exists([])? {
+            return Err(AppError::Invalid("The saved copy contains broken library references".into()));
+        }
+    }
+    let mut conn = live_db.conn();
+    let library_dir = data_dir.join("library");
+    let needs_relink = {
+        let mut staged_db = rusqlite::Connection::open(&staged)?;
+        let needs_relink = detach_reused_paths(&conn, &mut staged_db, &library_dir)?;
+        let (device_id, clock): (String, i64) =
+            conn.query_row("SELECT device_id, clock FROM sync_state", [], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        staged_db.execute("DELETE FROM sync_cursors", [])?;
+        staged_db.execute(
+            "UPDATE sync_state SET device_id = ?1, epoch = ?2, clock = max(clock, ?3), mode = 'user'",
+            params![device_id, crate::error::new_id(), clock],
+        )?;
+        needs_relink
+    };
+    safety_copy(&conn, data_dir, BEFORE_RESTORE)?;
+    conn.restore(rusqlite::MAIN_DB, &staged, None::<fn(rusqlite::backup::Progress)>)?;
+    Ok(needs_relink)
+}
+
 // Backups contain paths, not the original documents. A newer book may have
 // claimed a filename from the old library. Never let that row open or delete
 // the replacement. Keep the original name and hash for automatic relinking.
-fn detach_reused_paths(live: &rusqlite::Connection, staged: &mut rusqlite::Connection, library: &Path) -> AppResult<usize> {
+pub(crate) fn detach_reused_paths(live: &rusqlite::Connection, staged: &mut rusqlite::Connection, library: &Path) -> AppResult<usize> {
     let key = |path: String| {
         #[cfg(windows)]
         let path = path.to_lowercase();

@@ -24,6 +24,7 @@ import {
   Minimize,
   PanelLeft,
   PanelRight,
+  RefreshCw,
   Search,
   Type,
   ZoomIn,
@@ -41,7 +42,7 @@ import { useLibrary } from "@/stores/library";
 import { useSettings } from "@/stores/settings";
 import { useSync } from "@/stores/sync";
 import { sync } from "@/services/sync";
-import { PositionSyncBar } from "@/features/sync/PositionSyncBar";
+import { formatSyncedPositionLabel, PositionSyncBar } from "@/features/sync/PositionSyncBar";
 import { RemoteReaderState } from "@/features/sync/RemoteReaderState";
 import { useReaderSync } from "@/features/sync/useReaderSync";
 import { useReader, type ReaderEngine, type ReaderLocation } from "@/features/reading/store";
@@ -691,7 +692,7 @@ function ReaderContent() {
   const readerReady = Boolean(
     doc && doc.id === id && !doc.remoteOnly && !doc.missing && !error && initial !== undefined && bookTypography.ready,
   );
-  const { syncedPosition, setSyncedPosition } = useReaderSync(docId, readerReady);
+  const { syncedPosition, barDismissed, dismissBar, clearSyncedPosition } = useReaderSync(docId, readerReady);
   const readAloud = useReadAloud(readerReady ? id : undefined);
   const { open: readAloudOpen, close: closeReadAloud } = readAloud;
   const readAloudSource = engine?.readAloud;
@@ -792,7 +793,7 @@ function ReaderContent() {
     let alive = true;
     setInitial(undefined);
     setError(null);
-    setSyncedPosition(null);
+    clearSyncedPosition();
     setImmersive(false);
     setPhonePanel(null);
     setMenu(null);
@@ -825,12 +826,29 @@ function ReaderContent() {
       setLoadedReadingPosition(d.id, pos?.locator ?? null, { adoptFirst: !(routeLocator || hl) });
       setInitial(routeLocator ?? (hl ? hl.locator : null) ?? pos?.locator ?? null);
       if (!routeLocator && !hl && pos && useSync.getState().status?.enabled) {
-        void sync
-          .positionDevice(d.id)
-          .then((device) => {
-            if (alive && device) toast(`Continued from ${device}`, { duration: 4000 });
-          })
-          .catch(() => {});
+        void (async () => {
+          const info = await sync.positionInfo(d.id).catch(() => null);
+          const device = info?.device ?? (await sync.positionDevice(d.id).catch(() => null));
+          if (!alive || !device) return;
+          const prevLoc = info?.previousLocator;
+          const prevProg = info?.previousProgress;
+          if (prevLoc && prevLoc !== pos.locator && prevProg != null) {
+            const backPct = Math.round(prevProg * 100);
+            toast(`Continued from ${device}`, {
+              duration: 8000,
+              action: {
+                label: `Back to ${backPct}%`,
+                onClick: () => {
+                  setLoadedReadingPosition(d.id, prevLoc);
+                  useReader.getState().engine?.goTo(prevLoc);
+                  void sync.clearPositionUndo(d.id).catch(() => {});
+                },
+              },
+            });
+          } else {
+            toast(`Continued from ${device}`, { duration: 4000 });
+          }
+        })();
       }
       if (hl)
         setTimeout(() => {
@@ -1212,6 +1230,27 @@ function ReaderContent() {
     (headerVisible && trigger ? trigger : surface.current)?.focus({ preventScroll: true });
   };
   const footerHidden = fullscreen || immersive || presenting;
+  const jumpToSyncedPosition = () => {
+    if (!syncedPosition) return;
+    const prev = useReader.getState().location;
+    const target = syncedPosition;
+    setLoadedReadingPosition(doc.id, target.locator);
+    engine?.goTo(target.locator);
+    clearSyncedPosition();
+    if (prev && prev.locator !== target.locator) {
+      const backPct = Math.round(prev.progress * 100);
+      toast(`Continued from ${target.device}`, {
+        duration: 8000,
+        action: {
+          label: `Back to ${backPct}%`,
+          onClick: () => {
+            setLoadedReadingPosition(doc.id, prev.locator);
+            useReader.getState().engine?.goTo(prev.locator);
+          },
+        },
+      });
+    }
+  };
 
   return (
     <div
@@ -1259,6 +1298,21 @@ function ReaderContent() {
         </div>
         {!phone && (
           <>
+            {syncedPosition && barDismissed && (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="max-w-52 gap-1.5 text-[12px] text-accent"
+                title={formatSyncedPositionLabel(syncedPosition)}
+                aria-label={formatSyncedPositionLabel(syncedPosition)}
+                onClick={jumpToSyncedPosition}
+              >
+                <RefreshCw className="size-3.5 shrink-0" />
+                <span className="truncate">
+                  {syncedPosition.movesBackwards ? "Back to" : "Go to"} {Math.round(syncedPosition.progress * 100)}%
+                </span>
+              </Button>
+            )}
             {doc.format === "pdf" && <PdfZoomControls state={pdfZoom} />}
             <span className="hidden md:contents">
               <div className="mx-1 h-5 w-px bg-border" />
@@ -1363,6 +1417,11 @@ function ReaderContent() {
                 >
                   Contents & bookmarks
                 </ReaderMenuRow>
+                {syncedPosition && (
+                  <ReaderMenuRow icon={RefreshCw} onClick={() => selectMenuAction(jumpToSyncedPosition)}>
+                    {formatSyncedPositionLabel(syncedPosition)}
+                  </ReaderMenuRow>
+                )}
                 <ReaderMenuRow icon={Search} onClick={() => selectMenuAction(openFind)}>
                   Find in document
                 </ReaderMenuRow>
@@ -1463,16 +1522,12 @@ function ReaderContent() {
       </div>
 
       <div ref={footerRef} data-reader-footer="" className="relative shrink-0">
-        {syncedPosition && !presenting && (
+        {syncedPosition && !barDismissed && !presenting && (
           <PositionSyncBar
             notice={syncedPosition}
             atScreenEdge={footerHidden && !readAloudOpen && !finished}
-            onGo={() => {
-              setLoadedReadingPosition(doc.id, syncedPosition.locator);
-              engine?.goTo(syncedPosition.locator);
-              setSyncedPosition(null);
-            }}
-            onClose={() => setSyncedPosition(null)}
+            onGo={jumpToSyncedPosition}
+            onClose={dismissBar}
           />
         )}
         {finished && !presenting && (

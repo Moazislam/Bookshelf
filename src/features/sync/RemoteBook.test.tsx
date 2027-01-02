@@ -202,17 +202,28 @@ describe("remote-only book UI", () => {
     expect(host.textContent).not.toContain("Downloading… 100%");
   });
 
-  it("shows download error in RemoteReaderState", async () => {
+  it("starts download automatically when the peer is reachable, and shows Download error page when unreachable", async () => {
     vi.spyOn(sync, "downloadBook").mockRejectedValueOnce(new Error("Desk PC is not reachable. Open BookShelf on it."));
 
     await renderWithRouter(<RemoteReaderState doc={remoteDoc} onBack={() => {}} onRelinked={() => {}} />).render();
 
+    expect(sync.downloadBook).toHaveBeenCalledWith(remoteDoc.id);
     expect(host.textContent).toContain("On Desk PC");
-    await act(async () => {
-      buttonByText("Download")!.click();
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain("Open BookShelf on it");
+    expect(buttonByText("Try again")).toBeDefined();
+  });
+
+  it("shows Download page explaining why without auto-downloading when the peer is offline", async () => {
+    const spy = vi.spyOn(sync, "downloadBook").mockResolvedValue(undefined);
+    useSync.setState({
+      status: { ...onePeerStatus, peers: [{ ...onePeerStatus.peers[0], state: "offline" }] },
     });
 
-    expect(host.querySelector('[role="alert"]')?.textContent).toContain("Open BookShelf on it");
+    await renderWithRouter(<RemoteReaderState doc={remoteDoc} onBack={() => {}} onRelinked={() => {}} />).render();
+
+    expect(spy).not.toHaveBeenCalled();
+    expect(host.textContent).toContain("Open BookShelf on Desk PC on the same Wi-Fi to get this book.");
+    expect(buttonByText("Download")).toBeDefined();
   });
 
   it("starts download from ReadingQueue instead of opening the reader and shows Cancel with progress", async () => {

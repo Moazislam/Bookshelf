@@ -6,7 +6,7 @@ This document describes the whole BookShelf project as of version **0.4.0**: wha
 
 ## 1. What BookShelf is
 
-BookShelf is a **local-first personal digital library and reader**. It imports, organises and reads PDFs, EPUBs, comic archives (CBZ), Word documents (.docx), PowerPoint presentations (.pptx), plain text and Markdown. It has no account, no cloud sync and no telemetry. All data stays on the device.
+BookShelf is a **local-first personal digital library and reader**. It imports, organises and reads PDFs, EPUBs, comic archives (CBZ), Word documents (.docx), PowerPoint presentations (.pptx), plain text and Markdown. It has no account, no cloud sync and no telemetry. Libraries stay local. Optional device sync exchanges reading data between paired devices on the same Wi-Fi. Opening a remote book, requesting a download or sending a book also copies the file.
 
 | Item | Value |
 | --- | --- |

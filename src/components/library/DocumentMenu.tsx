@@ -13,6 +13,7 @@ import {
   Link,
   Pencil,
   ScanText,
+  Send,
   Star,
   Tag,
   Trash,
@@ -42,6 +43,8 @@ import {
 } from "@/components/ui";
 import { Sheet, usePhoneLayout } from "@/components/ui/Sheet";
 import { useLibrary } from "@/stores/library";
+import { useSync } from "@/stores/sync";
+import { isPhonePlatform } from "@/features/sync/helpers";
 import { useRemoteBookState } from "@/features/sync/RemoteBookBadge";
 import { requestLibraryRemoval, useDocDialogs } from "./DocumentDialogs";
 import { changeCover, relinkDocument, revealDocument, setStatus, toggleCollection, toggleFavorite } from "@/features/documents/actions";
@@ -252,6 +255,50 @@ function RemoteMenuAction({ documentId, kind }: { documentId: string; kind: "con
   );
 }
 
+function SendToDeviceMenu({ doc, kind }: { doc: Document; kind: "context" | "dropdown" | "sheet" }) {
+  const C = menuComponents(kind);
+  const status = useSync((s) => s.status);
+  const sendBook = useSync((s) => s.sendBook);
+  if (doc.remoteOnly || doc.missing || !status?.enabled || !status.supportsListening || status.restorePending) return null;
+  const peers = status.peers.filter((p) => p.state !== "firstMerge" && p.state !== "unpaired");
+  if (peers.length === 0) return null;
+
+  const handleSend = async (deviceId: string, name: string, platform: string, state: string) => {
+    try {
+      await sendBook(doc.id, deviceId);
+      const deferred = isPhonePlatform(platform) || state === "offline";
+      toast(deferred ? `Will send to ${name}` : `Sending to ${name}`, {
+        description: deferred ? `"${doc.title}" will copy next time ${name} is open on the same Wi-Fi.` : `"${doc.title}"`,
+      });
+    } catch (e) {
+      toast.error(`Could not send to ${name}`, { description: errorMessage(e) });
+    }
+  };
+
+  if (peers.length === 1) {
+    const peer = peers[0];
+    return (
+      <C.Item onSelect={() => void handleSend(peer.deviceId, peer.name, peer.platform, peer.state)}>
+        <Send /> Send to {peer.name}
+      </C.Item>
+    );
+  }
+  return (
+    <C.Sub>
+      <C.SubTrigger>
+        <Send /> Send to device
+      </C.SubTrigger>
+      <C.SubContent>
+        {peers.map((peer) => (
+          <C.Item key={peer.deviceId} onSelect={() => void handleSend(peer.deviceId, peer.name, peer.platform, peer.state)}>
+            <bdi dir="auto">{peer.name}</bdi>
+          </C.Item>
+        ))}
+      </C.SubContent>
+    </C.Sub>
+  );
+}
+
 function DocumentMenuItems({ doc, kind }: { doc: Document; kind: "context" | "dropdown" | "sheet" }) {
   const ocr = useOcrAvailability();
   const C = menuComponents(kind);
@@ -269,6 +316,7 @@ function DocumentMenuItems({ doc, kind }: { doc: Document; kind: "context" | "dr
           <BookOpen /> {doc.progress > 0 ? "Continue reading" : "Open"}
         </C.Item>
       )}
+      <SendToDeviceMenu doc={doc} kind={kind} />
       <C.Item onSelect={() => toggleFavorite(doc)}>
         <Star className={doc.favorite ? "fill-current text-warning!" : ""} /> {doc.favorite ? "Remove from favorites" : "Add to favorites"}
       </C.Item>

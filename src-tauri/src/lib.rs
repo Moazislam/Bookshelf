@@ -180,6 +180,10 @@ pub fn run() {
             sync_commands::sync_resolve_restore,
             sync_commands::sync_request_permission,
             sync_commands::sync_position_device,
+            sync_commands::sync_position_info,
+            sync_commands::sync_clear_position_undo,
+            sync_commands::sync_undo_merge,
+            sync_commands::sync_send_book,
             sync_commands::sync_download_book,
             sync_commands::sync_cancel_download,
         ])

@@ -34,19 +34,40 @@ test("first sync combines libraries from Settings > Devices", async ({ page }) =
 
   await mergeDialog.getByRole("button", { name: "Combine libraries" }).click();
   await expect(mergeDialog).toHaveCount(0);
-  await expect(page.getByText(/Synced just now/)).toBeVisible();
+  await expect(page.getByText(/Synced just now/).first()).toBeVisible();
 });
 
-test("remote-only book shows device badge and opens after downloading from the reader", async ({ page }) => {
+test("remote-only book shows device badge and downloads and opens automatically from one tap", async ({ page }) => {
   await page.goto("/e2e/fixture.html?sync=remote#/library");
-  await expect(page.getByText("On Desk PC")).toBeVisible();
+  await expect(page.getByText("On Desk PC").first()).toBeVisible();
   await expect(page.getByText("File missing")).toHaveCount(0);
 
+  // Reachable peer: tapping the book downloads and opens it in one step.
   await page.getByRole("button", { name: "Open The Glass Orchard" }).click();
-  await expect(page.getByText("This book's file is on another device. Download a copy to open it here.")).toBeVisible();
-  await page.getByRole("button", { name: "Download", exact: true }).click();
-
   await expect(page.getByText("At dusk the library grew a second door.")).toBeVisible();
+});
+
+test("unreachable remote-only book explains why and shows Download page", async ({ page }) => {
+  await page.goto("/e2e/fixture.html?sync=remote-offline#/library");
+  await page.getByRole("button", { name: "Open The Glass Orchard" }).click();
+  await expect(page.getByText("Open BookShelf on Desk PC on the same Wi-Fi to get this book.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Download", exact: true })).toBeVisible();
+});
+
+test("status shows neutral pending changes, recent activity, and 7-day Undo combine", async ({ page }) => {
+  await page.goto("/e2e/fixture.html?sync=status#/settings");
+  await page.getByRole("button", { name: /^Devices/ }).click();
+  await expect(page.getByText("3 changes will sync when Pixel 9 is open")).toBeVisible();
+  await expect(page.getByText("Not connected")).toHaveCount(0);
+  await expect(page.getByText("Recent activity")).toBeVisible();
+  await expect(page.getByText("2 books added, reading progress updated")).toBeVisible();
+  await expect(page.getByText("Undo recent combine")).toBeVisible();
+
+  await page.getByRole("button", { name: "Undo combine" }).click();
+  const confirm = page.getByRole("dialog", { name: /Undo combining with Pixel 9/ });
+  await expect(confirm).toBeVisible();
+  await confirm.getByRole("button", { name: "Undo combine" }).click();
+  await expect(page.getByText("No paired devices yet.")).toBeVisible();
 });
 
 test("removals focuses Keep books first and removes books when confirmed", async ({ page }) => {
@@ -63,7 +84,7 @@ test("removals focuses Keep books first and removes books when confirmed", async
 
   await dialog.getByRole("button", { name: "Remove books" }).click();
   await expect(dialog).toHaveCount(0);
-  await expect(page.getByText(/Synced just now/)).toBeVisible();
+  await expect(page.getByText(/Synced just now/).first()).toBeVisible();
 });
 
 test("phone layout reaches Settings > Devices via section picker and opens Add a device", async ({ page }) => {
@@ -148,12 +169,24 @@ test.describe("on a phone", () => {
   }
   const liveTracks = (page: Page) => page.evaluate(() => (window as unknown as { liveCamera: { tracks: number } }).liveCamera.tracks);
 
-  test("Home card scans the code and opens the first sync", async ({ page }) => {
+  test("Home card scans the code, shows both libraries, and combines in 4 actions", async ({ page }) => {
     await fakeCamera(page, "bookshelf://pair?v=1");
     await page.goto("/e2e/fixture.html?sync=start#/");
     await page.getByRole("button", { name: "Sync with computer" }).click();
-    await expect(page.getByRole("dialog", { name: /Combine libraries with Desk PC/ })).toBeVisible();
+    const mergeDialog = page.getByRole("dialog", { name: /Combine libraries with Desk PC/ });
+    await expect(mergeDialog).toBeVisible();
+    await expect(mergeDialog.getByText("This phone")).toBeVisible();
+    await expect(mergeDialog.getByText("4 books added")).toBeVisible();
+    await expect(mergeDialog.getByText("Both devices save a copy first.")).toBeVisible();
     expect(await liveTracks(page)).toBe(0);
+    await mergeDialog.getByRole("button", { name: "Combine libraries" }).click();
+    await expect(mergeDialog).toHaveCount(0);
+  });
+
+  test("More drawer shows sync status on the phone", async ({ page }) => {
+    await page.goto("/e2e/fixture.html?sync=status#/");
+    await page.getByRole("button", { name: "More" }).click();
+    await expect(page.getByText("3 changes will sync when Pixel 9 is open")).toBeVisible();
   });
 
   test("an old code explains itself", async ({ page }) => {

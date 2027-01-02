@@ -2,22 +2,28 @@ import { RefreshCw, Smartphone, X } from "lucide-react";
 import { Button, Tooltip } from "@/components/ui";
 import { useSettings } from "@/stores/settings";
 import { useSync } from "@/stores/sync";
+import { useUI } from "@/stores/ui";
+import { cn } from "@/utils";
 import { canStartSync, PHONE_ACCESS } from "./helpers";
 
 /** One step into pairing from the sidebar, until a device is paired. */
-export function SyncSidebarEntry({ collapsed = false }: { collapsed?: boolean }) {
+export function SyncSidebarEntry({ collapsed = false, drawer = false }: { collapsed?: boolean; drawer?: boolean }) {
   const available = useSync((s) => canStartSync(s.status));
   const listens = useSync((s) => Boolean(s.status?.supportsListening));
   const start = useSync((s) => s.startAddingDevice);
   if (!available) return null;
 
   const label = listens ? "Sync with phone" : "Sync with computer";
+  const handleStart = () => {
+    if (drawer) useUI.getState().setMobileNavOpen(false);
+    void start();
+  };
   if (collapsed) {
     return (
       <Tooltip content={label} side="right">
         <button
           type="button"
-          onClick={() => void start()}
+          onClick={handleStart}
           aria-label={label}
           className="flex h-8 items-center justify-center rounded-md text-muted transition-colors hover:bg-bg-subtle hover:text-fg"
         >
@@ -29,8 +35,11 @@ export function SyncSidebarEntry({ collapsed = false }: { collapsed?: boolean })
   return (
     <button
       type="button"
-      onClick={() => void start()}
-      className="mb-2 flex h-8 w-full items-center gap-2 rounded-md px-2 text-start text-[13px] font-medium text-muted transition-colors hover:bg-bg-subtle hover:text-fg"
+      onClick={handleStart}
+      className={cn(
+        "mb-2 flex w-full items-center gap-2 rounded-md px-2 text-start text-[13px] font-medium text-muted transition-colors hover:bg-bg-subtle hover:text-fg",
+        drawer ? "min-h-11 active:bg-bg-subtle" : "h-8",
+      )}
     >
       <Smartphone aria-hidden="true" className="size-4 shrink-0" />
       <span className="truncate">{label}</span>

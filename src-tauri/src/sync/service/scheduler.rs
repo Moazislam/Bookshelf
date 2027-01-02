@@ -82,14 +82,14 @@ pub(super) fn run(owner: Weak<Controller>, weak: Weak<Running>, receiver: Receiv
                 continue;
             }
             if lock(&owner.inner).progress.get(&peer.device_id).map_or(due, should_sync) {
-                let _ = owner.sync_one(&running, &peer.device_id, reset, quick);
+                let _ = owner.sync_one(&running, &peer.device_id, reset, quick, false);
             }
         }
     }
 }
 
 impl Controller {
-    pub(super) fn begin(&self, running: &Arc<Running>, id: &str, reset: bool) -> NetResult<()> {
+    pub(super) fn begin(&self, running: &Arc<Running>, id: &str, reset: bool, manual: bool) -> NetResult<()> {
         let mut inner = lock(&self.inner);
         if inner.settings.restore_pending || !inner.running.as_ref().is_some_and(|r| Arc::ptr_eq(r, running)) {
             return Err(NetError::new(NetErrorCode::Busy, "sync paused"));
@@ -101,6 +101,8 @@ impl Controller {
         if p.preview.is_none() {
             p.state = SyncPeerState::Syncing;
         }
+        p.manual_sync = manual;
+        p.sync_started_at = Some(unix_now_ms());
         p.message = None;
         drop(inner);
         self.changed();
@@ -121,6 +123,8 @@ impl Controller {
             },
         };
         p.retry_at = None;
+        p.manual_sync = false;
+        p.sync_started_at = None;
         let outcome = if let Some(code) = code {
             let message = if code == NetErrorCode::ApplyFailed && result.as_ref().is_ok_and(|r| r.received_error.is_some()) {
                 "Could not save the changes on this device."
@@ -133,8 +137,11 @@ impl Controller {
             p.reset_backoff();
             if p.state == SyncPeerState::Syncing {
                 p.state = SyncPeerState::Idle;
+                p.awaiting_remote_combine = false;
             }
-            if result.as_ref().is_ok_and(|r| matches!(r.sent, DirectionOutcome::NeedsConfirmation { .. })) {
+            if result.as_ref().is_ok_and(|r| matches!(r.sent, DirectionOutcome::NeedsConfirmation { removals } if removals > 0)) {
+                p.message = Some("Confirm the removals on the other device.".into());
+            } else if result.as_ref().is_ok_and(|r| matches!(r.sent, DirectionOutcome::NeedsConfirmation { .. })) {
                 p.message = Some("Confirm the changes on the other device.".into());
             }
             if p.preview.is_some() && p.choice.is_some() {
@@ -148,8 +155,8 @@ impl Controller {
         outcome
     }
 
-    pub(super) fn sync_one(&self, running: &Arc<Running>, id: &str, reset: bool, quick: bool) -> AppResult<()> {
-        self.begin(running, id, reset)?;
+    pub(super) fn sync_one(&self, running: &Arc<Running>, id: &str, reset: bool, quick: bool, manual: bool) -> AppResult<()> {
+        self.begin(running, id, reset, manual)?;
         if !self.allowed() {
             {
                 let mut inner = lock(&self.inner);
@@ -186,7 +193,7 @@ impl Controller {
                 error.get_or_insert(invalid(message));
                 continue;
             }
-            if let Err(e) = self.sync_one(&running, &peer.device_id, true, false) {
+            if let Err(e) = self.sync_one(&running, &peer.device_id, true, false, true) {
                 error.get_or_insert(e);
             }
         }

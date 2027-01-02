@@ -441,7 +441,7 @@ fn decisions_survive_attempts_and_cover_only_previewed_keys() {
         let running = b.sync.running().unwrap();
         let id = a.id();
         let retry = |state| {
-            b.sync.begin(&running, &id, true).unwrap();
+            b.sync.begin(&running, &id, true, false).unwrap();
             assert_eq!(b.peer().state, state);
             b.sync.finish(&running, &id, &Err(NetError::new(NetErrorCode::Timeout, "test"))).unwrap_err();
             assert_eq!(b.peer().state, state);
@@ -449,7 +449,9 @@ fn decisions_survive_attempts_and_cover_only_previewed_keys() {
         };
         retry(SyncPeerState::FirstMerge);
         b.sync.decide(&id, false).unwrap();
-        a.sync.decide(&b.id(), false).unwrap();
+        if a.peer().state == SyncPeerState::FirstMerge {
+            a.sync.decide(&b.id(), false).unwrap();
+        }
         a.state.db.conn().execute("DELETE FROM documents WHERE hash!='book56'", []).unwrap();
         a.sync.sync_now(None).unwrap();
         retry(SyncPeerState::Removals);
@@ -462,7 +464,7 @@ fn decisions_survive_attempts_and_cover_only_previewed_keys() {
         assert_eq!(preview.removed_count, 55);
         assert!(preview.removed_keys.contains("book56"));
         assert_eq!(b.count("documents"), 56);
-        b.sync.begin(&running, &id, true).unwrap();
+        b.sync.begin(&running, &id, true, false).unwrap();
         b.sync.decide(&id, keep).unwrap();
         assert_eq!(b.count("documents"), if keep { 56 } else { 1 });
     }
