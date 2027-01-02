@@ -123,13 +123,22 @@ fn row_to_bookmark(r: &rusqlite::Row) -> rusqlite::Result<Bookmark> {
 const BM_SELECT: &str = "SELECT id, document_id, locator, label, description, sort_key, created_at FROM bookmarks";
 
 #[tauri::command]
-pub fn list_bookmarks(state: State<AppState>, document_id: String) -> AppResult<Vec<Bookmark>> {
-    let conn = state.db.conn();
-    let v = conn
-        .prepare(&format!("{BM_SELECT} WHERE document_id = ?1 ORDER BY sort_key, created_at"))?
-        .query_map([document_id], row_to_bookmark)?
-        .collect::<Result<Vec<_>, _>>()?;
-    Ok(v)
+pub fn list_bookmarks(state: State<AppState>, document_id: Option<String>) -> AppResult<Vec<Bookmark>> {
+    list_bookmarks_inner(&state.db.conn(), document_id.as_deref())
+}
+
+pub(crate) fn list_bookmarks_inner(conn: &Connection, document_id: Option<&str>) -> AppResult<Vec<Bookmark>> {
+    let rows = match document_id {
+        Some(id) => conn
+            .prepare(&format!("{BM_SELECT} WHERE document_id = ?1 ORDER BY sort_key, created_at"))?
+            .query_map([id], row_to_bookmark)?
+            .collect::<Result<Vec<_>, _>>()?,
+        None => conn
+            .prepare(&format!("{BM_SELECT} ORDER BY created_at DESC, id"))?
+            .query_map([], row_to_bookmark)?
+            .collect::<Result<Vec<_>, _>>()?,
+    };
+    Ok(rows)
 }
 
 #[tauri::command]

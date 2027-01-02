@@ -12,6 +12,16 @@ import { normalizeUiTextSize, UI_TEXT_SIZE_SCALE, type UiTextSize } from "./uiTe
 export type ThemeMode = "system" | "light" | "dark";
 export type Accent = "ember" | "ink" | "moss" | "plum" | "slate";
 export type ReadingTheme = "auto" | "light" | "sepia" | "dark" | "true-black";
+export const ASSISTANT_WPM_MIN = 100;
+export const ASSISTANT_WPM_MAX = 600;
+export const ASSISTANT_WPM_STEP = 10;
+
+export function clampAssistantWpm(value: unknown): number {
+  const n = typeof value === "number" ? value : Number(value);
+  if (!Number.isFinite(n)) return 230;
+  const stepped = Math.round(n / ASSISTANT_WPM_STEP) * ASSISTANT_WPM_STEP;
+  return Math.min(ASSISTANT_WPM_MAX, Math.max(ASSISTANT_WPM_MIN, stepped));
+}
 export type LightPalette = "paper" | "snow" | "sepia" | "sage";
 export type DarkPalette = "charcoal" | "midnight" | "oled" | "mocha";
 
@@ -71,6 +81,8 @@ export interface Settings {
   "readAloud.rate": 0.75 | 1 | 1.25 | 1.5 | 2;
   /** Voice IDs selected by primary language code. */
   "readAloud.voices": Record<string, string>;
+  "assistant.enabled": boolean;
+  "assistant.wpm": number;
   "library.folder": string | null;
   "library.copyOnImport": boolean;
   "library.extractText": boolean;
@@ -155,6 +167,8 @@ export const DEFAULT_SETTINGS: Settings = {
   "reading.customHighlightColors": [],
   "readAloud.rate": 1,
   "readAloud.voices": {},
+  "assistant.enabled": true,
+  "assistant.wpm": 230,
   "library.folder": null,
   "library.copyOnImport": false,
   "library.extractText": true,
@@ -219,6 +233,8 @@ export const useSettings = create<SettingsState>((set, get) => ({
       delete (values as Record<string, unknown>)["ocr.engine"];
       values["appearance.direction"] = normalizeLayoutDirection(stored["appearance.direction"]);
       values["appearance.textSize"] = normalizeUiTextSize(stored["appearance.textSize"]);
+      values["assistant.enabled"] = typeof stored["assistant.enabled"] === "boolean" ? stored["assistant.enabled"] : true;
+      values["assistant.wpm"] = clampAssistantWpm(stored["assistant.wpm"]);
       const width = migrateReadingWidth(stored["reading.width"], oldMargins);
       values["reading.width"] = width ?? DEFAULT_SETTINGS["reading.width"];
       if (width && width !== stored["reading.width"]) {

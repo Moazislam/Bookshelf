@@ -486,6 +486,7 @@ export const DialogClose = DialogPrimitive.Close;
 
 export function DialogContent({
   className,
+  bodyClassName,
   children,
   title,
   description,
@@ -498,6 +499,7 @@ export function DialogContent({
   title: string;
   description?: string;
   scrollDescription?: boolean;
+  bodyClassName?: string;
   wide?: boolean;
   footer?: React.ReactNode;
 }) {
@@ -511,7 +513,7 @@ export function DialogContent({
         description={description}
         footer={footer}
         className={cn("mx-auto", wide ? "max-w-2xl" : "max-w-xl", className)}
-        bodyClassName="pt-2"
+        bodyClassName={cn("pt-2", bodyClassName)}
         onInteractOutside={props.onInteractOutside}
         onEscapeKeyDown={props.onEscapeKeyDown}
         onCloseAutoFocus={props.onCloseAutoFocus}
@@ -549,7 +551,7 @@ export function DialogContent({
             </Button>
           </DialogPrimitive.Close>
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-5 pt-4">
+        <div className={cn("min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-5 pt-4", bodyClassName)}>
           {description && scrollDescription && (
             <DialogPrimitive.Description className="mb-4 text-[13px] text-muted [overflow-wrap:anywhere]">
               {description}

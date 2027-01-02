@@ -54,6 +54,7 @@ const router = createHashRouter([
       { path: "collections", ...page(async () => (await import("@/pages/Collections")).CollectionsPage) },
       { path: "collections/:id", ...page(async () => (await import("@/pages/Collections")).CollectionDetailPage) },
       { path: "notes", ...page(async () => (await import("@/pages/Notes")).NotesPage) },
+      { path: "assistant", ...page(async () => (await import("@/pages/Assistant")).AssistantPage) },
       { path: "history", ...page(async () => (await import("@/pages/History")).HistoryPage) },
       { path: "stats", ...page(async () => (await import("@/pages/Statistics")).StatisticsPage) },
       { path: "settings", ...page(async () => (await import("@/pages/Settings")).SettingsPage) },

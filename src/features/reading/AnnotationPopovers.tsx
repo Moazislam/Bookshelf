@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
-import { BookOpenText, Copy, Headphones, Languages, MessageSquare, StickyNote, Trash } from "lucide-react";
+import { BookOpenText, Copy, Headphones, Languages, MessageSquare, Sparkles, StickyNote, Trash } from "lucide-react";
+import { openInspect } from "@/features/assistant/store";
 import { openTranslate } from "@/features/translate/TranslateCard";
 import { toast } from "sonner";
 import { reportAction } from "@/features/feedback/report";
@@ -241,6 +242,7 @@ export function SelectionPopover({ onReadAloud }: { onReadAloud?: (selection: Pe
   const engine = useReader((s) => s.engine);
   const set = useReader((s) => s.set);
   const lastColor = useReader((s) => s.lastColor);
+  const assistantEnabled = useSetting("assistant.enabled");
   const phone = usePhoneLayout();
   const { ref, style } = useFloating(selection?.rect);
   // A quick double tap on a colour must not save the same selection twice.
@@ -341,6 +343,28 @@ export function SelectionPopover({ onReadAloud }: { onReadAloud?: (selection: Pe
             }}
           >
             <Languages />
+          </Button>
+        </Tooltip>
+      )}
+      {assistantEnabled && doc.format !== "cbz" && doc.format !== "pptx" && !word && selection.text.trim().length >= 8 && (
+        <Tooltip content="Inspect passage" side="top">
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Inspect passage"
+            onClick={() => {
+              if (releaseForLookup) dismiss();
+              else set({ selection: null });
+              openInspect({
+                text: selection.text,
+                rect: selection.rect,
+                docId: doc.id,
+                docTitle: doc.title,
+                language: doc.language,
+              });
+            }}
+          >
+            <Sparkles />
           </Button>
         </Tooltip>
       )}

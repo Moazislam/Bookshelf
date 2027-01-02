@@ -34,6 +34,7 @@ import {
   Languages,
   Rows3,
   Moon,
+  Sparkles,
 } from "lucide-react";
 import { toast } from "sonner";
 import { api, errorMessage, isMobile, isTauri } from "@/services/api";
@@ -73,6 +74,9 @@ import { DefineHost } from "@/features/dictionary/DefineCard";
 import { ChapterProgressTicks, PageScrubber } from "@/features/reading/PageScrubber";
 import { useDefine } from "@/features/dictionary/store";
 import { TranslateCard, openTranslate } from "@/features/translate/TranslateCard";
+import { AssistantView } from "@/features/assistant/AssistantView";
+import { InspectCard } from "@/features/assistant/InspectCard";
+import { useAssistant } from "@/features/assistant/store";
 import { ReadAloudBar } from "@/features/readAloud/ReadAloudBar";
 import { useReadAloud } from "@/features/readAloud/useReadAloud";
 import { PdfEngine, type ZoomMode } from "@/features/reading/engines/PdfEngine";
@@ -642,6 +646,7 @@ function ReaderContent() {
   const autoHideChrome = useSettings((s) => s.values["reading.autoHideChrome"]);
   const keepScreenOn = useSettings((s) => s.values["reading.keepScreenOn"]);
   const volumeKeys = useSettings((s) => s.values["reading.volumeKeys"]);
+  const assistantEnabled = useSettings((s) => s.values["assistant.enabled"]);
   const phone = usePhoneLayout();
   const touchReader = phone || isMobile();
   const reducedMotion = useReducedMotion();
@@ -655,6 +660,8 @@ function ReaderContent() {
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
   const [error, setError] = useState<string | null>(null);
   const [toolsOpen, setToolsOpen] = useState(false);
+  const [assistantOpen, setAssistantOpen] = useState(false);
+  const askTrigger = useRef<HTMLButtonElement>(null);
   const [lookupText, setLookupText] = useState("");
   const [leftOpen, setLeftOpen] = useState(() => localStorage.getItem("bookshelf.reader.left") !== "0");
   const [rightOpen, setRightOpen] = useState(() => localStorage.getItem("bookshelf.reader.right") === "1");
@@ -710,7 +717,7 @@ function ReaderContent() {
   usePageTurnMotion(surface, readerReady && paginated && !reducedMotion ? pageTurn : "none", doc?.format === "epub");
   const updateFullscreenChrome = useCallback((y: number) => setChromeHidden(y > 70), []);
   const idleChromeHidden = useAutoHideChrome(
-    readerReady && autoHideChrome && !touchReader && !fullscreen && !shownLeft && !shownRight && !menu,
+    readerReady && autoHideChrome && !touchReader && !fullscreen && !shownLeft && !shownRight && !menu && !assistantOpen,
     surface,
     fullscreen && doc?.format === "docx" ? updateFullscreenChrome : undefined,
   );
@@ -1366,6 +1373,25 @@ function ReaderContent() {
             <Search />
           </IconButton>
         )}
+        {assistantEnabled && (
+          <button
+            ref={askTrigger}
+            type="button"
+            aria-label="Ask assistant"
+            aria-haspopup="dialog"
+            aria-expanded={assistantOpen}
+            onClick={() => setAssistantOpen(true)}
+            className={cn(
+              "inline-flex shrink-0 items-center justify-center rounded-full max-md:w-auto! max-md:min-w-10 text-[13px] font-semibold text-accent transition-colors focus-visible:outline-accent md:h-8",
+              phone && doc.format === "pdf" && "ms-auto",
+            )}
+          >
+            <span className="inline-flex h-8 items-center justify-center gap-1.5 rounded-full bg-accent-soft px-2.5 ring-1 ring-inset ring-accent/25 hover:ring-accent/60">
+              <Sparkles className="size-4" aria-hidden />
+              <span className={cn(doc.format === "pdf" && "max-[360px]:hidden")}>Ask</span>
+            </span>
+          </button>
+        )}
         <IconButton
           label={currentBookmark ? "Remove bookmark" : "Bookmark this page"}
           shortcut="Ctrl+D"
@@ -1581,6 +1607,32 @@ function ReaderContent() {
         </footer>
       </div>
 
+      {assistantEnabled && (
+        <Dialog open={assistantOpen} onOpenChange={setAssistantOpen}>
+          <DialogContent
+            wide
+            title="Reading assistant"
+            className="h-[min(44rem,82dvh)]"
+            bodyClassName="flex min-h-0 flex-1 flex-col overflow-hidden px-4 pt-1 pb-1"
+            onOpenAutoFocus={(event) => {
+              const input = (event.currentTarget as HTMLElement).querySelector("textarea");
+              if (input) {
+                event.preventDefault();
+                input.focus({ preventScroll: true });
+              }
+            }}
+            onEscapeKeyDown={(event) => {
+              if (document.querySelector('[role="listbox"][aria-label="Assistant commands"]')) event.preventDefault();
+            }}
+            onCloseAutoFocus={(event) => {
+              event.preventDefault();
+              (immersive || (fullscreen && chromeHidden) ? surface.current : askTrigger.current)?.focus({ preventScroll: true });
+            }}
+          >
+            <AssistantView mode="reader" onJump={() => setAssistantOpen(false)} />
+          </DialogContent>
+        </Dialog>
+      )}
       <Dialog open={toolsOpen} onOpenChange={setToolsOpen}>
         <DialogContent
           title="Translate & dictionary"
@@ -1615,6 +1667,14 @@ function ReaderContent() {
         </DialogContent>
       </Dialog>
       {!presenting && <TranslateCard />}
+      {!presenting && (
+        <InspectCard
+          onAskInPanel={(prompt) => {
+            useAssistant.getState().queueReaderPrompt(doc.id, prompt);
+            setAssistantOpen(true);
+          }}
+        />
+      )}
       {!presenting && (
         <SelectionPopover onReadAloud={readAloudSource ? (selection) => readAloud.start(readAloudSource, selection) : undefined} />
       )}

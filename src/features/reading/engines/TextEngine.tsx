@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { marked } from "marked";
-import DOMPurify from "dompurify";
+import { renderMarkdown } from "./markdown";
 import { api } from "@/services/api";
 import { useReader, locateQuote, paintMark, quoteFrom } from "../store";
 import { useTouchSelection } from "../useTouchSelection";
@@ -44,7 +43,7 @@ export function TextEngine({ doc, initial }: { doc: Document; initial: string | 
 
   const html = useMemo(() => {
     if (source === null) return "";
-    if (doc.format === "md") return DOMPurify.sanitize(marked.parse(source, { async: false, gfm: true }) as string);
+    if (doc.format === "md") return renderMarkdown(source);
     return `<div dir="auto" style="white-space:pre-wrap;unicode-bidi:plaintext">${escapeHtml(source)}</div>`;
   }, [source, doc.format]);
 

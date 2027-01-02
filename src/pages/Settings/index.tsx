@@ -36,7 +36,16 @@ import {
   usesMobileUpdates,
 } from "@/services/updates";
 import { useBreadcrumbs, useAsync, formatShortcut, matchesShortcut } from "@/hooks";
-import { useSettings, DEFAULT_SHORTCUTS, DARK_PALETTES, LIGHT_PALETTES, type Accent } from "@/stores/settings";
+import {
+  useSettings,
+  ASSISTANT_WPM_MAX,
+  ASSISTANT_WPM_MIN,
+  ASSISTANT_WPM_STEP,
+  DEFAULT_SHORTCUTS,
+  DARK_PALETTES,
+  LIGHT_PALETTES,
+  type Accent,
+} from "@/stores/settings";
 import { useUpdates } from "@/stores/updates";
 import { EyeComfortControls } from "@/components/layout/EyeComfort";
 import { refreshLibrary, useLibrary } from "@/stores/library";
@@ -275,6 +284,25 @@ function Reading() {
             label="Auto-hide reader controls"
           />
         </Row>
+      </Group>
+      <Group title="Built-in assistant">
+        <Row setting={S.assistantEnabled}>
+          <Switch checked={v["assistant.enabled"]} onChange={(x) => set("assistant.enabled", x)} label="Built-in assistant" />
+        </Row>
+        {v["assistant.enabled"] && (
+          <Row setting={S.assistantWpm} description={`${v["assistant.wpm"]} WPM · ${S.assistantWpm.description}`}>
+            <Slider
+              steps
+              value={v["assistant.wpm"]}
+              min={ASSISTANT_WPM_MIN}
+              max={ASSISTANT_WPM_MAX}
+              step={ASSISTANT_WPM_STEP}
+              onChange={(x) => set("assistant.wpm", x)}
+              className="w-64 max-w-full"
+              label="Default reading speed"
+            />
+          </Row>
+        )}
       </Group>
       {isAndroidApp() && (
         <Group title="Android">

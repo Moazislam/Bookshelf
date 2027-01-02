@@ -150,6 +150,8 @@ pub fn run() {
             reading::cache_set,
             search::search,
             search::search_in_document,
+            search::search_passages,
+            search::get_document_text,
             stats::get_stats,
             stats::reading_history,
             stats::get_resume_details,

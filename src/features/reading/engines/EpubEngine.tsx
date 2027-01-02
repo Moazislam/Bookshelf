@@ -413,6 +413,7 @@ export function EpubEngine({ doc, initial }: { doc: Document; initial: string | 
             locator,
             progress,
             label: chapter,
+            sectionHref: loc.start.href,
             page: locIndex !== null ? locIndex + 1 : undefined,
             total: hasLocs ? b.locations.length() : undefined,
             readKey: locIndex !== null ? `l${locIndex}` : `${loc.start.href}#${loc.start.displayed.page}`,

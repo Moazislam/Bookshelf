@@ -87,6 +87,20 @@ export const SETTINGS_SEARCH = {
     "android hardware paging keys",
     "Use volume down for next and volume up for previous.",
   ),
+  assistantEnabled: searchSetting(
+    "reading",
+    "assistant-enabled",
+    "Built-in assistant",
+    "assistant ask summarize summary recap rules deterministic offline english calculator inspect",
+    "Offline deterministic rules, extractive summaries and reading calculators. English-only, no downloads.",
+  ),
+  assistantWpm: searchSetting(
+    "reading",
+    "assistant-wpm",
+    "Default reading speed",
+    "assistant wpm words per minute pace time left estimate calculator",
+    "Used for reading-time estimates before BookShelf measures your pace for a book.",
+  ),
   pdfZoom: searchSetting("reading", "pdf-zoom", "Default zoom", "pdf magnification fit width fit page"),
   pdfLayout: searchSetting("reading", "pdf-layout", "Page layout", "pdf continuous scroll single page"),
   pdfDark: searchSetting(

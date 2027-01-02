@@ -1083,3 +1083,130 @@ fn browser_ocr_batch_is_searchable_on_page_three() {
     assert_eq!((&*hits[0].document_id, &*hits[0].locator), ("scan", "3"));
     assert_eq!(get_doc(&conn, "scan").unwrap().text_source.as_deref(), Some("ocr"));
 }
+
+#[test]
+fn search_passages_ranks_or_queries_and_scopes_by_document() {
+    use crate::commands::search::search_passages_inner;
+    let db = Db::open_in_memory().unwrap();
+    let conn = db.conn();
+    conn.execute_batch(
+        "INSERT INTO documents(id,path,hash,format,file_name,title,added_at,updated_at,text_indexed,text_source)
+         VALUES ('b1','a.pdf','h1','pdf','a.pdf','Whale Tale',1,1,1,'native'),
+                ('b2','b.epub','h2','epub','b.epub','Desert Walk',1,1,1,'native');
+         INSERT INTO doc_text(document_id,locator,label,text) VALUES
+                ('b1','1','Page 1','The harbor was quiet before sunrise.'),
+                ('b1','9','Page 9','A giant white whale surfaced beside the wooden boat near the reef.'),
+                ('b2','ch1.xhtml','Chapter 1','The desert dunes stretched far beyond the oasis.');",
+    )
+    .unwrap();
+
+    let all = search_passages_inner(&conn, "Where does the white whale appear?", None, 10).unwrap();
+    assert_eq!(all.len(), 1);
+    assert_eq!(all[0].document_id, "b1");
+    assert_eq!(all[0].locator, "9");
+
+    let scoped = search_passages_inner(&conn, "whale oasis", Some("b2"), 10).unwrap();
+    assert_eq!(scoped.len(), 1);
+    assert_eq!(scoped[0].document_id, "b2");
+    assert_eq!(scoped[0].locator, "ch1.xhtml");
+}
+
+#[test]
+fn bookmarks_use_library_recency_or_document_reading_order() {
+    use crate::commands::annotations::list_bookmarks_inner;
+    let db = Db::open_in_memory().unwrap();
+    let conn = db.conn();
+    conn.execute_batch(
+        "INSERT INTO documents(id,path,hash,format,file_name,title,added_at,updated_at)
+         VALUES ('a','a.pdf','ha','pdf','a.pdf','A',1,1), ('b','b.pdf','hb','pdf','b.pdf','B',1,1);
+         INSERT INTO bookmarks(id,document_id,locator,label,sort_key,created_at)
+         VALUES ('first','a','1','One',1,1), ('last','a','9','Nine',9,3), ('other','b','1','One',1,2);",
+    )
+    .unwrap();
+    let ids = |doc| list_bookmarks_inner(&conn, doc).unwrap().into_iter().map(|b| b.id).collect::<Vec<_>>();
+    assert_eq!(ids(None), ["last", "other", "first"]);
+    assert_eq!(ids(Some("a")), ["first", "last"]);
+    assert!(ids(Some("missing")).is_empty());
+}
+
+#[test]
+fn get_document_text_orders_slices_counts_and_samples_across_formats() {
+    use crate::commands::search::get_document_text_inner;
+    let db = Db::open_in_memory().unwrap();
+    let conn = db.conn();
+    conn.execute_batch(
+        "INSERT INTO documents(id,path,hash,format,file_name,title,added_at,updated_at)
+         VALUES ('pdf1','a.pdf','hp','pdf','a.pdf','PDF Book',1,1),
+                ('ep1','b.epub','he','epub','b.epub','EPUB Book',1,1),
+                ('dx1','c.docx','hd','docx','c.docx','Word Doc',1,1),
+                ('txt1','d.txt','ht','txt','d.txt','Text',1,1);
+         UPDATE documents SET page_count = 3 WHERE id = 'ep1';
+         UPDATE documents SET page_count = 10 WHERE id = 'pdf1';
+         INSERT INTO doc_text VALUES ('txt1','0',NULL,'abc📖 ending');
+         -- Insert PDF pages out of order to verify numeric sorting
+         INSERT INTO doc_text VALUES ('pdf1','10','Page 10','ten eleven twelve'),
+                                     ('pdf1','2','Page 2','two three'),
+                                     ('pdf1','1','Page 1','one');
+         INSERT INTO doc_text VALUES ('ep1','ch1.xhtml','Ch 1','alpha beta'),
+                                     ('ep1','ch2.xhtml','Ch 2','gamma delta epsilon'),
+                                     ('ep1','ch3.xhtml','Ch 3','zeta');
+         INSERT INTO doc_text VALUES ('dx1','p0','Intro','hello world'),
+                                     ('dx1','p5','Body','middle section text'),
+                                     ('dx1','p12','End','closing remarks');",
+    )
+    .unwrap();
+
+    // PDF numeric order + total_words + [1, 10) slice
+    let pdf_all = get_document_text_inner(&conn, "pdf1", None, None, false, 32).unwrap();
+    assert_eq!(pdf_all.chunks.iter().map(|c| c.locator.as_str()).collect::<Vec<_>>(), vec!["1", "2", "10"]);
+    assert_eq!(pdf_all.total_words, 6);
+    let pdf_range = get_document_text_inner(&conn, "pdf1", Some("1"), Some("10"), false, 32).unwrap();
+    assert_eq!(pdf_range.chunks.iter().map(|c| c.locator.as_str()).collect::<Vec<_>>(), vec!["1", "2"]);
+    assert_eq!(pdf_range.slice_words, 3);
+    assert_eq!(pdf_range.total_words, 6);
+
+    // A recap stops before the current spine item, which can contain many unread pages.
+    let epub_recap = get_document_text_inner(&conn, "ep1", None, Some("epubcfi(/6/4!/4/2)"), false, 32).unwrap();
+    assert_eq!(epub_recap.chunks.iter().map(|c| c.locator.as_str()).collect::<Vec<_>>(), vec!["ch1.xhtml"]);
+    assert_eq!(epub_recap.slice_words, 2);
+    let recap = |id, end| get_document_text_inner(&conn, id, None, Some(end), true, 24);
+    assert!(recap("ep1", "ch1.xhtml#intro").unwrap().chunks.is_empty());
+    assert!(recap("ep1", "missing.xhtml").is_err());
+    assert!(recap("ep1", "epubcfi(/6/10!/4/2)").is_err());
+    conn.execute("UPDATE documents SET page_count = 4 WHERE id = 'ep1'", []).unwrap();
+    assert!(recap("ep1", "epubcfi(/6/4!/4/2)").is_err());
+    assert_eq!(recap("ep1", "ch2.xhtml").unwrap().chunks.len(), 1);
+
+    // Malformed positions and legacy Word scroll fractions must not return the whole book.
+    assert!(recap("dx1", "0.400000").is_err());
+    assert!(recap("dx1", "p-1").is_err());
+    assert!(recap("pdf1", "unknown").is_err());
+    assert!(recap("pdf1", "11").is_err());
+    assert_eq!(get_document_text_inner(&conn, "pdf1", Some("10"), Some("11"), false, 32).unwrap().chunks.len(), 1);
+    conn.execute("UPDATE documents SET page_count = NULL WHERE id = 'pdf1'", []).unwrap();
+    assert!(recap("pdf1", "11").is_err());
+    assert_eq!(recap("pdf1", "10").unwrap().chunks.len(), 3);
+    assert!(recap("txt1", "c?").is_err());
+    assert!(recap("txt1", "c-1").is_err());
+    assert!(recap("txt1", "c9999999").is_err());
+    assert_eq!(recap("pdf1", "2@0.5").unwrap().chunks.len(), 2);
+    assert_eq!(recap("dx1", "p7@0").unwrap().chunks.len(), 1);
+    assert_eq!(recap("txt1", "c5").unwrap().chunks[0].text, "abc📖");
+    assert_eq!(recap("txt1", "c4").unwrap().chunks[0].text, "abc");
+    assert!(recap("txt1", "c0").unwrap().chunks.is_empty());
+
+    // EPUB href with fragment range
+    let epub_ch2 = get_document_text_inner(&conn, "ep1", Some("ch2.xhtml#top"), Some("ch3.xhtml"), false, 32).unwrap();
+    assert_eq!(epub_ch2.chunks.len(), 1);
+    assert_eq!(epub_ch2.chunks[0].locator, "ch2.xhtml");
+
+    // DOCX p5@0..p12@0 slice
+    let docx_mid = get_document_text_inner(&conn, "dx1", Some("p5@0"), Some("p12@0"), false, 32).unwrap();
+    assert_eq!(docx_mid.chunks.len(), 1);
+    assert_eq!(docx_mid.chunks[0].locator, "p5");
+
+    // Uniform sampling caps chunks evenly (first and last kept)
+    let sampled = get_document_text_inner(&conn, "ep1", None, None, true, 2).unwrap();
+    assert!(sampled.truncated);
+    assert_eq!(sampled.chunks.iter().map(|c| c.locator.as_str()).collect::<Vec<_>>(), vec!["ch1.xhtml", "ch3.xhtml"]);
+}

@@ -14,12 +14,14 @@ import {
   Search,
   SlidersHorizontal,
   Settings,
+  Sparkles,
   StickyNote,
   Upload,
 } from "lucide-react";
 import { api } from "@/services/api";
 import { useUI } from "@/stores/ui";
 import { useLibrary } from "@/stores/library";
+import { useSetting } from "@/stores/settings";
 import { openFeedback } from "@/features/feedback/store";
 import { swatchOf } from "@/features/reading/store";
 import { useDebouncedValue } from "@/hooks";
@@ -65,10 +67,14 @@ const searchOrigins = new Map<string, SearchOrigin>();
 
 /** Typing one of these words while searching also offers the feedback window. */
 const FEEDBACK_QUERY = /\b(feedback|bug|report|contact|support|suggest)/i;
+/** Question or calculator phrasing offers a quick hand-off to the Built-in Assistant. */
+const ASSISTANT_QUERY =
+  /(\?$|^(?:who|what|where|when|why|how|summarize|summarise|summary|recap|define|word count|reading time|time left|\/)\b)/i;
 
 export function SearchPalette() {
   const searchOpen = useUI((s) => s.searchOpen);
   const setSearchOpen = useUI((s) => s.setSearchOpen);
+  const assistantEnabled = useSetting("assistant.enabled");
   const byId = useLibrary((s) => s.byId);
   const { key } = useLocation();
   const navigate = useNavigate();
@@ -267,6 +273,7 @@ export function SearchPalette() {
                     { label: "Currently Reading", to: "/reading", icon: BookOpen },
                     { label: "Collections", to: "/collections", icon: Layers },
                     { label: "Notes & Highlights", to: "/notes", icon: Highlighter },
+                    ...(assistantEnabled ? [{ label: "Built-in Assistant", to: "/assistant", icon: Sparkles }] : []),
                     { label: "Statistics", to: "/stats", icon: ChartColumn },
                     { label: "Settings", to: "/settings", icon: Settings },
                   ].map((n) => (
@@ -303,6 +310,20 @@ export function SearchPalette() {
                   </Command.Item>
                 </Command.Group>
               </>
+            )}
+            {q && assistantEnabled && ASSISTANT_QUERY.test(q) && (
+              <Command.Group heading="Built-in Assistant" className={groupCls}>
+                <Command.Item
+                  value={`assistant-${q}`}
+                  onSelect={() => go(`/assistant?q=${encodeURIComponent(q)}`)}
+                  className={cn(itemCls, "items-center")}
+                >
+                  <Sparkles className="size-4 text-accent" />
+                  <span className="truncate">
+                    Ask Built-in Assistant: “<bdi dir="auto">{q}</bdi>”
+                  </span>
+                </Command.Item>
+              </Command.Group>
             )}
             {q && FEEDBACK_QUERY.test(q) && (
               <Command.Group heading="Actions" className={groupCls}>

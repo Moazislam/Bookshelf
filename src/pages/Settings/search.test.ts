@@ -19,6 +19,8 @@ describe("Settings search", () => {
     expect(results("update").map((setting) => setting.section)).toEqual(["updates", "updates", "updates"]);
     expect(results("layout direction")).toEqual([SETTINGS_SEARCH.direction]);
     expect(results("rtl")).toEqual(expect.arrayContaining([SETTINGS_SEARCH.direction, SETTINGS_SEARCH.pdfRtl]));
+    expect(results("assistant")).toEqual(expect.arrayContaining([SETTINGS_SEARCH.assistantEnabled, SETTINGS_SEARCH.assistantWpm]));
+    expect(results("wpm")).toEqual([SETTINGS_SEARCH.assistantWpm]);
   });
 
   it("returns matches across sections and requires every search term", () => {

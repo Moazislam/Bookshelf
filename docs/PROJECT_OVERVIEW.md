@@ -302,13 +302,14 @@ An optional first-run tour (`features/tour/`): Add your books, Your library, Sea
 | `features/documents/` | Import pipeline, document actions |
 | `features/annotations/` | Export |
 | `features/ocr/` | OCR dialog |
+| `features/assistant/` | Offline English Q&A, cited passages, chapter recaps and reading-time estimates |
 | `features/dictionary/`, `features/translate/`, `features/readAloud/`, `features/tour/` | Define card, translation, TTS, guided tour |
 | `services/` | `api.ts` (typed invoke wrappers), `pdf.ts`, `pdfProcessing.ts`, `ocr.ts`, `ocrLanguages.ts`, `updates.ts`, `androidSystem.ts` |
 | `stores/` | Zustand stores: library, settings, ui, updates, languages |
 | `hooks/`, `lib/`, `utils/`, `types/` | Back handler, reduced motion, language helpers, formatting and labels, shared types |
 | `styles/` | `globals.css` (Tailwind v4, themes and palettes), `pdf.css` |
 
-**Routes** (hash router): `/` dashboard, `/library`, `/reading`, `/favorites`, `/collections`, `/collections/:id`, `/notes`, `/history`, `/stats`, `/settings`, `/read/:id` (full-screen reader outside the shell). Unknown paths redirect to `/`.
+**Routes** (hash router): `/` dashboard, `/library`, `/reading`, `/favorites`, `/collections`, `/collections/:id`, `/notes`, `/assistant`, `/history`, `/stats`, `/settings`, `/read/:id` (full-screen reader outside the shell). Unknown paths redirect to `/`.
 
 ### 4.7 Settings keys
 

@@ -217,9 +217,7 @@ impl SyncEngine for Adapter {
                 });
             }
         });
-        if sent_approval
-            && let Some(p) = lock(&owner.inner).progress.get_mut(peer_device_id)
-        {
+        if sent_approval && let Some(p) = lock(&owner.inner).progress.get_mut(peer_device_id) {
             p.awaiting_remote_combine = false;
         }
     }

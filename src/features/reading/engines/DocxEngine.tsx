@@ -19,9 +19,24 @@ interface WordView {
   wrapper: HTMLElement;
   pages: HTMLElement[];
   paragraphs: HTMLElement[];
+  paragraphIndexMismatch: boolean;
+}
+
+interface WordNode {
+  type: string;
+  children?: WordNode[];
+}
+
+// docx-preview can split one source paragraph into two rendered paragraphs at
+// a hard page break. Include nested table cells, but only in the document body.
+function countParagraphs(node: WordNode): number {
+  let count = node.type === "paragraph" ? 1 : 0;
+  for (const child of node.children ?? []) count += countParagraphs(child);
+  return count;
 }
 
 const pageClass = "bs-docx";
+const paragraphInset = 16;
 const headingClass = new RegExp(`^${pageClass}_(title|heading-?[1-3])$`);
 const textEncoder = new TextEncoder();
 const highlightProperties = HIGHLIGHT_COLORS.map((color) => `--hl-${color}`);
@@ -103,6 +118,21 @@ function scrollRange(scroll: HTMLElement) {
   return Math.max(0, scroll.scrollHeight - scroll.clientHeight);
 }
 
+// Use the same body paragraph indices and inset as goTo. Page padding, headers
+// and footers can leave the reading line outside any paragraph.
+function visibleParagraph(paragraphs: HTMLElement[], top: number, height: number) {
+  const line = top + paragraphInset;
+  let low = 0;
+  let high = paragraphs.length;
+  while (low < high) {
+    const mid = Math.floor((low + high) / 2);
+    if (paragraphs[mid].getBoundingClientRect().bottom <= line) low = mid + 1;
+    else high = mid;
+  }
+  const rect = paragraphs[low]?.getBoundingClientRect();
+  if (rect && rect.height > 0 && rect.top < top + height) return `p${low}@0`;
+}
+
 function scrollToRect(scroll: HTMLElement, rect: DOMRect, frameDocument: Document, offset = 0) {
   const top = parentFrameRect(rect, frameDocument).top;
   scroll.scrollTo({ top: scroll.scrollTop + top - scroll.getBoundingClientRect().top + offset });
@@ -177,7 +207,7 @@ export function DocxEngine({ doc, initial }: { doc: BookDocument; initial: strin
       if (!res.ok) throw new Error(`Could not read file (${res.status})`);
       const blob = await res.blob();
       if (abort.signal.aborted) return;
-      await renderAsync(blob, root, styleContainer, {
+      const word: { documentPart?: { body?: WordNode } } | undefined = await renderAsync(blob, root, styleContainer, {
         className: pageClass,
         inWrapper: true,
         ignoreLastRenderedPageBreak: true,
@@ -195,6 +225,8 @@ export function DocxEngine({ doc, initial }: { doc: BookDocument; initial: strin
       const pages = [...wrapper.querySelectorAll<HTMLElement>(`:scope > section.${pageClass}`)];
       // Page headers, footers, and footnotes live outside the body articles.
       const paragraphs = [...wrapper.querySelectorAll<HTMLElement>(`:scope > section.${pageClass} > article p`)];
+      const body = word?.documentPart?.body;
+      const paragraphIndexMismatch = !body || countParagraphs(body) !== paragraphs.length;
       const toc = paragraphs.flatMap((p, index) => {
         const label = p.textContent?.trim().replace(/\s+/g, " ");
         return label && isHeading(p) ? [{ label, locator: `p${index}@0`, children: [] }] : [];
@@ -204,7 +236,7 @@ export function DocxEngine({ doc, initial }: { doc: BookDocument; initial: strin
       frameDocument.head.append(...generatedStyles, stylesheet);
       frameDocument.body.append(root);
       set({ toc });
-      setView({ root, wrapper, pages, paragraphs });
+      setView({ root, wrapper, pages, paragraphs, paragraphIndexMismatch });
     })().catch((e) => {
       if (abort.signal.aborted) return;
       console.warn(e);
@@ -307,6 +339,7 @@ export function DocxEngine({ doc, initial }: { doc: BookDocument; initial: strin
       const offset = offsetAtPoint(root, bounds.left + bounds.width / 2, Math.max(top - frameTop + 8, bounds.top + 2));
       const rect = offset === null ? null : charRect(root, offset);
       anchor = offset !== null && rect ? { offset, top: parentFrameRect(rect, frameDocument).top - top } : null;
+      return visibleParagraph(paragraphs, top - frameTop, scroll.clientHeight);
     };
     const keepAnchor = () => {
       const rect = anchor && charRect(root, anchor.offset);
@@ -332,7 +365,7 @@ export function DocxEngine({ doc, initial }: { doc: BookDocument; initial: strin
             }
           }
           const offset = Math.min(1, Number(paragraph[2] ?? 0)) * rect.height;
-          jumpToRect(rect, offset - 16);
+          jumpToRect(rect, offset - paragraphInset);
         } else if (query) {
           const offset = locateQuote((root.textContent ?? "").toLowerCase(), { exact: query, prefix: "", suffix: "" });
           if (offset >= 0) scrollToText(offset);
@@ -345,13 +378,15 @@ export function DocxEngine({ doc, initial }: { doc: BookDocument; initial: strin
     };
 
     const report = () => {
-      measureAnchor();
+      const paragraphLocator = measureAnchor();
       const max = scrollRange(scroll);
       const progress = max > 0 ? Math.max(0, Math.min(1, scroll.scrollTop / max)) : 1;
       const screenHeight = Math.max(1, scroll.clientHeight);
       set({
         location: {
           locator: progress.toFixed(6),
+          paragraphLocator,
+          paragraphIndexMismatch: view.paragraphIndexMismatch,
           progress,
           label: `${Math.round(progress * 100)}%`,
           readKey: String(Math.floor(scroll.scrollTop / screenHeight)),

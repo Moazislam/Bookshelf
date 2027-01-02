@@ -32,6 +32,21 @@ export function chapterPageTicks(items: TocItem[], total: number) {
     }));
 }
 
+/** Resolve the active chapter heading at or before `page` from numeric TOC locators. */
+export function chapterAtPage(items: TocItem[], page: number): { label: string; page: number } | null {
+  let active: { label: string; page: number } | null = null;
+  const visit = (entry: TocItem) => {
+    const start = Number(entry.locator);
+    const label = entry.label.trim();
+    if (Number.isInteger(start) && start >= 1 && start <= page && label) {
+      if (!active || start >= active.page) active = { label, page: start };
+    }
+    entry.children.forEach(visit);
+  };
+  items.forEach(visit);
+  return active;
+}
+
 function usePdfChapterTicks() {
   const toc = useReader((s) => s.toc);
   const total = useReader((s) => (s.doc?.format === "pdf" ? (s.location?.total ?? 0) : 0));

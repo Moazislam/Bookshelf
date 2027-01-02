@@ -62,7 +62,11 @@ export function BottomNav() {
             data-tour="more"
             aria-expanded={open}
             aria-haspopup="dialog"
-            className={cn(item, "w-full", active === null || open ? "bg-accent-soft text-accent" : "text-muted active:text-fg")}
+            className={cn(
+              item,
+              "w-full",
+              (active === null && !/^\/assistant\/?$/.test(pathname)) || open ? "bg-accent-soft text-accent" : "text-muted active:text-fg",
+            )}
             onClick={() => setNavOpen(true)}
             aria-label="More"
           >

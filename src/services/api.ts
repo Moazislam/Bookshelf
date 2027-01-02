@@ -9,12 +9,14 @@ import type {
   ContentHit,
   Document,
   DocumentPatch,
+  DocumentTextSlice,
   Highlight,
   HighlightColor,
   HistoryEntry,
   LibraryInfo,
   Note,
   OcrLine,
+  PassageHit,
   ReadingPosition,
   SearchResults,
   Stats,
@@ -228,7 +230,7 @@ export const api = {
   updateHighlight: (id: string, color?: HighlightColor, comment?: string) =>
     call<Highlight>("update_highlight", { id, color: color ?? null, comment: comment ?? null }),
   deleteHighlight: (id: string) => call<void>("delete_highlight", { id }),
-  listBookmarks: (documentId: string) => call<Bookmark[]>("list_bookmarks", { documentId }),
+  listBookmarks: (documentId?: string) => call<Bookmark[]>("list_bookmarks", { documentId: documentId ?? null }),
   createBookmark: (input: { documentId: string; locator: string; label: string; description?: string | null; sortKey: number }) =>
     call<Bookmark>("create_bookmark", { input }),
   updateBookmark: (id: string, label?: string, description?: string) =>
@@ -258,6 +260,19 @@ export const api = {
   // search & stats
   search: (query: string, limit = 20, documentIds?: string[]) => call<SearchResults>("search", { query, limit, documentIds }),
   searchInDocument: (documentId: string, query: string) => call<ContentHit[]>("search_in_document", { documentId, query }),
+  searchPassages: (query: string, documentId?: string | null, limit = 12) =>
+    call<PassageHit[]>("search_passages", { query, documentId: documentId ?? null, limit }),
+  getDocumentText: (
+    documentId: string,
+    opts?: { fromLocator?: string | null; toLocator?: string | null; sample?: boolean; maxChunks?: number },
+  ) =>
+    call<DocumentTextSlice>("get_document_text", {
+      documentId,
+      fromLocator: opts?.fromLocator ?? null,
+      toLocator: opts?.toLocator ?? null,
+      sample: opts?.sample ?? false,
+      maxChunks: opts?.maxChunks ?? 32,
+    }),
   getStats: (days = 30) => call<Stats>("get_stats", { days }),
   readingHistory: (limit = 300, before?: number) => call<HistoryEntry[]>("reading_history", { limit, before: before ?? null }),
   getResumeDetails: (documentId: string) =>

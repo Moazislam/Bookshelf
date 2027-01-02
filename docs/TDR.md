@@ -186,6 +186,7 @@ Accessibility problems are covered separately in [UI_UX_REVIEW.md](UI_UX_REVIEW.
 | **Apple Silicon build** | Fix the failing "Build installers" step, or stay on Rosetta. | **Fix it.** The cause isn't recorded, so start with the CI log. It would also bring PaddleOCR to those Macs. |
 | **Code signing** | Stay unsigned, or pay for Windows and Apple certificates. | Decide based on how many users give up at the warning. Apple is the stronger case, because its workaround needs a right-click or a terminal command. |
 | **Neural voices and audiobook export** | Planned: Kokoro-82M on the existing ONNX Runtime, exporting Opus. | Do the one-day spike in the plan first. Pronunciation quality and the Android Opus build are unproven. |
+| **Built-in assistant** | TypeScript rules and calculators use the read-only search_passages and get_document_text commands. | Works offline without model downloads. Readers can follow citations to the source text. |
 | **Local AI assistant** | Planned: Gemma 3 through llama.cpp. | Do this after neural voices. It adds a second native runtime and a model licence that users must accept. |
 | **Review, goals, free books, Kindle import** | Four independent features. | Lowest technical risk of the three plans. Free books adds new network destinations, so the privacy wording needs updating with it. |
 

@@ -12,6 +12,12 @@ export interface TocItem {
 
 export interface ReaderLocation {
   locator: string; // persisted position
+  /** Live DOCX body paragraph. Progress and bookmarks keep the scroll fraction. */
+  paragraphLocator?: string;
+  /** The rendered paragraphs still support navigation but cannot address indexed text. */
+  paragraphIndexMismatch?: boolean;
+  /** Live EPUB spine item. The persisted locator remains a CFI. */
+  sectionHref?: string;
   progress: number; // 0..1
   label: string; // "Page 12 of 300" / chapter name
   page?: number; // 1-based page when meaningful

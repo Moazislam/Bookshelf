@@ -163,6 +163,30 @@ export interface ContentHit {
   label: string | null;
   snippet: string;
 }
+
+export interface PassageHit {
+  documentId: string;
+  documentTitle: string;
+  format: DocFormat;
+  locator: string;
+  label: string | null;
+  text: string;
+  score: number;
+}
+
+export interface DocumentTextChunk {
+  locator: string;
+  label: string | null;
+  text: string;
+}
+
+export interface DocumentTextSlice {
+  chunks: DocumentTextChunk[];
+  totalChunks: number;
+  totalWords: number;
+  sliceWords: number;
+  truncated: boolean;
+}
 export interface SearchResults {
   documents: Document[];
   content: ContentHit[];
