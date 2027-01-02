@@ -6,6 +6,7 @@ import { usePhoneLayout } from "@/components/ui/Sheet";
 import { fileUrl } from "@/services/api";
 import type { Anchor, Document as BookDocument } from "@/types";
 import { HIGHLIGHT_COLORS, locateQuote, paintMark, quoteFrom, useReader, type PendingSelection, type ReaderEngine } from "../store";
+import { endPositionSettling } from "../position";
 import { useTouchSelection } from "../useTouchSelection";
 import { EngineError, EngineLoading, readingTextStyle, useReadingPalette, useTypography } from "./common";
 import { charRect, markFindMatches, offsetAtPoint, offsetOf, wrapRange } from "./domText";
@@ -539,12 +540,15 @@ export function DocxEngine({ doc, initial }: { doc: BookDocument; initial: strin
       }
     };
 
+    const settlingEvents = ["pointerdown", "touchstart", "wheel", "keydown"] as const;
+    for (const event of settlingEvents) frameDocument.addEventListener(event, endPositionSettling, { capture: true, passive: true });
     frameDocument.addEventListener("pointerup", onPointerUp);
     frameDocument.addEventListener("dblclick", onDoubleClick);
     frameDocument.addEventListener("keydown", onKeyDown);
     frameDocument.addEventListener("click", onLink);
     frameDocument.addEventListener("auxclick", onLink);
     return () => {
+      for (const event of settlingEvents) frameDocument.removeEventListener(event, endPositionSettling, true);
       frameDocument.removeEventListener("pointerup", onPointerUp);
       frameDocument.removeEventListener("dblclick", onDoubleClick);
       frameDocument.removeEventListener("keydown", onKeyDown);

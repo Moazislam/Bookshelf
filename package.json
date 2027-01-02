@@ -57,6 +57,7 @@
     "dompurify": "^3.5.0",
     "epubjs": "^0.3.93",
     "idb-keyval": "^6.3.0",
+    "jsqr": "^1.4.0",
     "lucide-react": "^1.75.0",
     "marked": "^18.2.1",
     "pdfjs-dist": "^6.5.438",

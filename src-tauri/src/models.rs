@@ -24,6 +24,7 @@ pub struct Document {
     pub opened_at: Option<i64>,
     pub updated_at: i64,
     pub missing: bool,
+    pub remote_only: bool,
     pub metadata_ready: bool,
     pub text_indexed: bool,
     /// 'native', 'ocr' or 'none' once text is indexed; None before that.

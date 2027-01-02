@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { ChartColumn } from "lucide-react";
 import { api } from "@/services/api";
 import { useAsync, useBreadcrumbs } from "@/hooks";
+import { useSync } from "@/stores/sync";
 import { Badge, Button, Disclosure, EmptyState, SegmentedControl, Skeleton } from "@/components/ui";
 import { formatDuration, FORMAT_LABEL, STATUS_LABEL } from "@/utils";
 import { usePhoneLayout } from "@/components/ui/Sheet";
@@ -98,9 +99,14 @@ function Breakdown({ title, rows }: { title: string; rows: [string, string | num
 export function StatisticsPage() {
   useBreadcrumbs([{ label: "Statistics" }]);
   const [range, setRange] = useState<(typeof ranges)[number]["value"]>("7");
+  const syncRevision = useSync((s) => s.revision);
   const phone = usePhoneLayout();
   // Keep the range with its numbers, so the old ones aren't shown under the new heading while it loads.
-  const { data: loaded, error, reload } = useAsync(async () => ({ stats: await api.getStats(Number(range)), shown: range }), [range]);
+  const {
+    data: loaded,
+    error,
+    reload,
+  } = useAsync(async () => ({ stats: await api.getStats(Number(range)), shown: range }), [range, syncRevision]);
   if (error)
     return (
       <EmptyState

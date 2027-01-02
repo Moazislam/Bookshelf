@@ -9,6 +9,8 @@ import { useExitValue } from "./useExitValue";
 import { TagPicker } from "./TagPicker";
 import { collectionOptions } from "./CollectionDialog";
 import { useLibrary, refreshLibrary } from "@/stores/library";
+import { useSync } from "@/stores/sync";
+import { remoteDeviceLabel } from "@/features/sync/helpers";
 import { api, errorMessage, isMobile } from "@/services/api";
 import { changeCover, removeDocumentsAndFiles, removeFromLibrary, saveCollectionChanges } from "@/features/documents/actions";
 import { cn, formatBytes, formatDate, FORMAT_LABEL, STATUSES, STATUS_LABEL, swatch } from "@/utils";
@@ -63,6 +65,7 @@ function EditDocumentDialog() {
   // Keep the last document on screen while the dialog fades out.
   const doc = useExitValue(liveDoc);
   const collections = useLibrary((s) => s.collections);
+  const syncPeers = useSync((s) => s.status?.peers);
   const [form, setForm] = useState({
     title: "",
     author: "",
@@ -155,9 +158,7 @@ function EditDocumentDialog() {
               </div>
               <div>
                 <dt className="text-subtle">File</dt>
-                <dd className="break-all selectable">
-                  <bdi dir="ltr">{doc.path}</bdi>
-                </dd>
+                <dd className="break-all selectable">{doc.remoteOnly ? remoteDeviceLabel(syncPeers) : <bdi dir="ltr">{doc.path}</bdi>}</dd>
               </div>
             </dl>
           </div>

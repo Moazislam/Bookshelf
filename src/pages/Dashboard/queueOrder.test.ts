@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import type { Document } from "@/types";
-import { moveInQueue, nextInQueue, pruneQueue, restoreInQueue } from "./queueOrder";
+import { canQueue, moveInQueue, nextInQueue, pruneQueue, restoreInQueue } from "./queueOrder";
 
 const known = new Set(["a", "b", "c", "d"]);
 
@@ -18,11 +18,14 @@ it("drops IDs of deleted books", () => {
 });
 
 it("starts the first queued book that can be read, never the one just finished", () => {
-  const book = (id: string, status: Document["status"], missing = false) => ({ id, status, missing }) as Document;
+  const book = (id: string, status: Document["status"], missing = false, remoteOnly = false) =>
+    ({ id, status, missing, remoteOnly }) as Document;
   const docs = [book("a", "reading"), book("b", "completed"), book("c", "unread", true), book("d", "on_hold"), book("e", "unread")];
   expect(nextInQueue(["gone", "a", "b", "c", "d", "e"], docs, "a")?.id).toBe("d");
   expect(nextInQueue(["e", "a"], docs, "d")?.id).toBe("e");
   expect(nextInQueue(["a", "b"], docs, "a")).toBeUndefined();
+  expect(canQueue(book("r", "unread", true, true))).toBe(true);
+  expect(canQueue(book("m", "unread", true, false))).toBe(false);
 });
 
 it("restores a removed book to its old place", () => {

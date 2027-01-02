@@ -1,7 +1,7 @@
 import type { Document } from "@/types";
 
-/** Finished, abandoned and missing books keep their stored place but aren't shown. */
-export const canQueue = (doc: Document) => !doc.missing && ["unread", "on_hold", "reading"].includes(doc.status);
+/** Finished, abandoned and missing books keep their stored place but aren't shown. Remote-only books can be queued. */
+export const canQueue = (doc: Document) => (doc.remoteOnly || !doc.missing) && ["unread", "on_hold", "reading"].includes(doc.status);
 
 /** The first book to read in the queue, leaving out the one just finished. */
 export function nextInQueue(order: string[], docs: Document[], finishedId: string) {

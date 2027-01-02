@@ -25,6 +25,8 @@ import { OcrDialog } from "@/features/ocr/OcrDialog";
 import { Tour } from "@/features/tour/Tour";
 import { WhatsNew } from "@/features/whatsNew/WhatsNew";
 import { FeedbackDialog } from "@/features/feedback/FeedbackDialog";
+import { SyncDialogs } from "@/features/sync/SyncDialogs";
+import { initSync } from "@/stores/sync";
 import { api, isMobile, isTauri } from "@/services/api";
 import { flushUndoRemovals, hasUndoRemovals } from "@/features/undoRemoval";
 
@@ -80,6 +82,7 @@ export default function App({ initialLoad }: { initialLoad: Promise<unknown> | n
         );
       }
       void checkWeeklyBackup();
+      void initSync();
     });
     const timer = window.setInterval(() => void checkWeeklyBackup(), 3600000);
     return () => {
@@ -102,7 +105,15 @@ export default function App({ initialLoad }: { initialLoad: Promise<unknown> | n
   useEffect(() => {
     const { refreshDirection } = useSettings.getState();
     window.addEventListener("languagechange", refreshDirection);
-    return () => window.removeEventListener("languagechange", refreshDirection);
+    const onNavigateSettings = (event: Event) => {
+      const section = (event as CustomEvent<string>).detail;
+      void router.navigate("/settings", { state: { section } });
+    };
+    window.addEventListener("bookshelf:navigate-settings", onNavigateSettings);
+    return () => {
+      window.removeEventListener("languagechange", refreshDirection);
+      window.removeEventListener("bookshelf:navigate-settings", onNavigateSettings);
+    };
   }, []);
 
   useEffect(() => {
@@ -249,6 +260,7 @@ export default function App({ initialLoad }: { initialLoad: Promise<unknown> | n
       <Tour pathname={pathname} />
       <WhatsNew pathname={pathname} />
       <FeedbackDialog />
+      <SyncDialogs />
       <ConfirmDialog />
       <Toaster
         dir={direction}

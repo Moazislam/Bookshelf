@@ -32,6 +32,7 @@ const scan = {
   metadataReady: true,
   textIndexed: false,
   missing: false,
+  remoteOnly: false,
 } as Document;
 const indexed: Document = { ...scan, textIndexed: true, textSource: "none" };
 const initialSettings = useSettings.getState().values;

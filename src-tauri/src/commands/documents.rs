@@ -1,3 +1,4 @@
+pub(crate) mod remote;
 use crate::document_processing::{self as dp, Format, cover, hash};
 use crate::error::{AppError, AppResult, new_id, now_ms};
 use crate::filesystem::{external, paths};
@@ -15,7 +16,7 @@ pub const DOC_SELECT: &str = "SELECT d.id, d.path, d.format, d.file_name, d.titl
     (SELECT group_concat(collection_id) FROM document_collections WHERE document_id = d.id),
     (SELECT count(*) FROM highlights WHERE document_id = d.id),
     (SELECT count(*) FROM notes WHERE document_id = d.id),
-    d.text_source, d.hash
+    d.text_source, d.hash, d.remote_only
     FROM documents d";
 
 fn split_ids(s: Option<String>) -> Vec<String> {
@@ -54,6 +55,7 @@ pub fn row_to_document(r: &Row) -> rusqlite::Result<Document> {
         note_count: r.get(25)?,
         text_source: r.get(26)?,
         content_hash: r.get(27)?,
+        remote_only: r.get(28)?,
     })
 }
 
@@ -196,12 +198,14 @@ pub fn import_one(conn: &mut Connection, covers_dir: &Path, raw: &Path, opts: &I
     let (path, format) = paths::validate_document_path(&raw.to_string_lossy())?;
     let digest = hash::file_hash(&path)?;
 
-    let existing: Option<(String, String)> =
-        conn.query_row("SELECT id, path FROM documents WHERE hash = ?1", [&digest], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
-    let relink = match existing {
-        Some((id, old_path)) if Path::new(&old_path).is_file() => return Ok(ImportOutcome::Duplicate(id)),
-        Some((id, _)) => Some(id),
-        None => None,
+    let existing: Option<(String, String, bool)> = conn
+        .query_row("SELECT id, path, remote_only FROM documents WHERE hash = ?1", [&digest], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .optional()?;
+    let (relink, remote) = match existing {
+        Some((id, _, true)) => (None, Some(id)),
+        Some((id, old_path, false)) if Path::new(&old_path).is_file() => return Ok(ImportOutcome::Duplicate(id)),
+        Some((id, _, false)) => (Some(id), None),
+        None => (None, None),
     };
 
     // Optional "managed library" mode: copy the file into the library folder first.
@@ -219,7 +223,7 @@ pub fn import_one(conn: &mut Connection, covers_dir: &Path, raw: &Path, opts: &I
     // policy must still apply before the new path is registered.
     if let Some(id) = relink {
         conn.execute(
-            "UPDATE documents SET path = ?1, missing = 0, updated_at = ?2 WHERE id = ?3",
+            "UPDATE documents SET path = ?1, missing = 0, sync_hash = NULL, updated_at = ?2 WHERE id = ?3",
             params![path.to_string_lossy(), now_ms(), id],
         )?;
         if let Some(copy) = copy {
@@ -230,7 +234,7 @@ pub fn import_one(conn: &mut Connection, covers_dir: &Path, raw: &Path, opts: &I
 
     let meta = std::fs::metadata(path)?;
     let extracted = dp::extract(path, format)?;
-    let id = new_id();
+    let id = remote.clone().unwrap_or_else(new_id);
     let now = now_ms();
     // A broken cover must not fail the import, but it should not vanish silently either.
     let (cover_file, warning) = match &extracted.cover {
@@ -243,30 +247,36 @@ pub fn import_one(conn: &mut Connection, covers_dir: &Path, raw: &Path, opts: &I
     let title = extracted.title.clone().unwrap_or_else(|| paths::file_stem_title(path));
     let pdf_pending = format == Format::Pdf;
 
-    let tx = conn.transaction()?;
-    tx.execute(
-        "INSERT INTO documents (id, path, hash, format, file_name, title, author, description, publisher,
+    let mut tx = conn.transaction()?;
+    if remote.is_some() {
+        crate::sync::with_mode(&mut tx, "derived", |db| {
+            remote::attach(db, &id, path, meta.len(), extracted.page_count, cover_file, pdf_pending)
+        })?;
+    } else {
+        tx.execute(
+            "INSERT INTO documents (id, path, hash, format, file_name, title, author, description, publisher,
             published, language, file_size, page_count, cover_path, added_at, updated_at, metadata_ready, text_indexed)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?15, ?16, ?16)",
-        params![
-            id,
-            path.to_string_lossy(),
-            digest,
-            format.as_str(),
-            paths::file_name(path),
-            title,
-            extracted.author,
-            extracted.description,
-            extracted.publisher,
-            extracted.published,
-            extracted.language,
-            meta.len() as i64,
-            extracted.page_count,
-            cover_file,
-            now,
-            (!pdf_pending) as i64,
-        ],
-    )?;
+            params![
+                id,
+                path.to_string_lossy(),
+                digest,
+                format.as_str(),
+                paths::file_name(path),
+                title,
+                extracted.author,
+                extracted.description,
+                extracted.publisher,
+                extracted.published,
+                extracted.language,
+                meta.len() as i64,
+                extracted.page_count,
+                cover_file,
+                now,
+                (!pdf_pending) as i64,
+            ],
+        )?;
+    }
     if !pdf_pending {
         store_imported_text(&tx, &id, &extracted.chunks)?;
     }
@@ -586,21 +596,45 @@ pub(crate) fn finalize_pdf_import_inner(
         .filter(|_| !has_cover)
         .and_then(|bytes| cover::save_cover(bytes, covers_dir, id).ok())
         .and_then(|path| path.file_name().map(|name| name.to_string_lossy().into_owned()));
-    conn.execute(
-        "UPDATE documents SET title = ?1, author = coalesce(author, ?2), description = coalesce(description, ?3),
-            published = coalesce(published, ?4), page_count = ?5, cover_path = coalesce(?6, cover_path),
-            metadata_ready = 1, updated_at = ?7 WHERE id = ?8",
-        params![
-            new_title,
-            dp::clean_meta(meta.author),
-            dp::clean_meta(meta.description),
-            dp::clean_meta(meta.published),
-            meta.page_count,
-            cover_file,
-            now_ms(),
-            id
-        ],
-    )?;
+    let mut tx = conn.unchecked_transaction()?;
+    crate::sync::with_mode(&mut tx, "derived", |conn| {
+        // The synced values include empty and default-clock fields. Even a
+        // filename-derived title must survive delayed or repeated finalization.
+        if conn
+            .prepare("SELECT 1 FROM document_cache WHERE document_id=?1 AND key='sync.pdf' AND value=?2")?
+            .exists(params![id, content_hash])?
+        {
+            conn.execute(
+                "UPDATE documents SET page_count=?1,cover_path=coalesce(?2,cover_path),metadata_ready=1 WHERE id=?3 AND hash=?4",
+                params![meta.page_count, cover_file, id, content_hash],
+            )?;
+            return Ok(());
+        }
+        // A user may have deliberately cleared a field or restored the filename as the title.
+        conn.execute(
+            "WITH edited AS (
+                SELECT field FROM sync_clock WHERE tbl = 'documents' AND key = (SELECT sync_key FROM documents WHERE id = ?8) AND clock > 1
+             )
+             UPDATE documents SET
+                title = CASE WHEN 'title' IN edited THEN title ELSE ?1 END,
+                author = CASE WHEN 'author' IN edited THEN author ELSE coalesce(author, ?2) END,
+                description = CASE WHEN 'description' IN edited THEN description ELSE coalesce(description, ?3) END,
+                published = CASE WHEN 'published' IN edited THEN published ELSE coalesce(published, ?4) END,
+                page_count = ?5, cover_path = coalesce(?6, cover_path), metadata_ready = 1, updated_at = ?7 WHERE id = ?8",
+            params![
+                new_title,
+                dp::clean_meta(meta.author),
+                dp::clean_meta(meta.description),
+                dp::clean_meta(meta.published),
+                meta.page_count,
+                cover_file,
+                now_ms(),
+                id
+            ],
+        )?;
+        Ok(())
+    })?;
+    tx.commit()?;
     get_doc(conn, id)
 }
 
@@ -953,7 +987,7 @@ pub fn relink_document(app: AppHandle, state: State<AppState>, id: String, path:
     let relink = |conn: &mut Connection, path: &str| {
         let (path, format) = paths::validate_document_path(path)?;
         let digest = hash::file_hash(&path)?;
-        relink_document_inner(conn, &id, &path, format, &digest, force)
+        relink_with_covers(conn, &state.covers_dir, &id, &path, format, &digest, force)
     };
     if external::is_uri(&path) {
         let staged = external::copy_input(&app, &path, &state.temp_dir(), true)?;
@@ -968,6 +1002,7 @@ pub fn relink_document(app: AppHandle, state: State<AppState>, id: String, path:
     relink(&mut state.db.conn(), &path)
 }
 
+#[cfg(test)]
 pub(crate) fn relink_document_inner(
     conn: &mut Connection,
     id: &str,
@@ -976,12 +1011,28 @@ pub(crate) fn relink_document_inner(
     digest: &str,
     force: bool,
 ) -> AppResult<RelinkResult> {
-    let (old_hash, old_format): (String, String) =
-        conn.query_row("SELECT hash, format FROM documents WHERE id = ?1", [id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    relink_with_covers(conn, path.parent().unwrap_or(Path::new(".")), id, path, format, digest, force)
+}
+
+fn relink_with_covers(
+    conn: &mut Connection,
+    covers_dir: &Path,
+    id: &str,
+    path: &Path,
+    format: Format,
+    digest: &str,
+    force: bool,
+) -> AppResult<RelinkResult> {
+    let (old_hash, old_format, remote): (String, String, bool) =
+        conn.query_row("SELECT hash, format, remote_only FROM documents WHERE id = ?1", [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
     if old_format != format.as_str() {
         return Err(AppError::Invalid(format!("Expected a .{old_format} file")));
     }
     let matches = old_hash == digest;
+    if matches && remote {
+        import_one(conn, covers_dir, path, &ImportOptions { copy_to: None })?;
+        return Ok(RelinkResult { document: Some(get_doc(conn, id)?), hash_matches: true });
+    }
     if !matches && !force {
         return Ok(RelinkResult { document: None, hash_matches: false });
     }
@@ -997,12 +1048,21 @@ pub(crate) fn relink_document_inner(
     let file_size = std::fs::metadata(path)?.len() as i64;
     let tx = conn.transaction()?;
     tx.execute(
-        "UPDATE documents SET path = ?1, hash = ?2, missing = 0, file_size = ?3, updated_at = ?4 WHERE id = ?5",
-        params![path.to_string_lossy(), digest, file_size, now_ms(), id],
+        "UPDATE documents SET path = ?1, hash = ?2, missing = 0, file_size = ?3, updated_at = ?4,
+         remote_only = 0, sync_hash = NULL, file_name = ?6 WHERE id = ?5",
+        params![path.to_string_lossy(), digest, file_size, now_ms(), id, paths::file_name(path)],
     )?;
     if let Some(extracted) = extracted {
         clear_document_text(&tx, id)?;
         tx.execute("DELETE FROM document_cache WHERE document_id = ?1", [id])?;
+        if remote {
+            let cover_file =
+                extracted.cover.as_ref().and_then(|bytes| cover::save_cover(bytes, covers_dir, id).ok()).map(|p| paths::file_name(&p));
+            tx.execute("UPDATE documents SET cover_path=?1 WHERE id=?2", params![cover_file, id])?;
+            if format == Format::Pdf {
+                remote::mark_pdf(&tx, id)?;
+            }
+        }
         // PDFs are queued for frontend processing after the relink, just like imports.
         let indexed = format != Format::Pdf;
         tx.execute(
@@ -1018,12 +1078,16 @@ pub(crate) fn relink_document_inner(
     Ok(RelinkResult { document: Some(document), hash_matches: matches })
 }
 
-/// Re-check every document path and flag missing files.
+/// Re-check local document paths and flag missing files.
 #[tauri::command]
 pub fn check_missing_files(state: State<AppState>) -> AppResult<usize> {
+    check_missing_files_inner(&state)
+}
+
+fn check_missing_files_inner(state: &AppState) -> AppResult<usize> {
     let conn = state.db.conn();
     let rows: Vec<(String, String, i64)> = conn
-        .prepare("SELECT id, path, missing FROM documents")?
+        .prepare("SELECT id, path, missing FROM documents WHERE remote_only = 0")?
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
         .collect::<Result<_, _>>()?;
     drop(conn);
@@ -1040,9 +1104,38 @@ pub fn check_missing_files(state: State<AppState>) -> AppResult<usize> {
     }
     let conn = state.db.conn();
     for (id, m) in changes {
-        conn.execute("UPDATE documents SET missing = ?1 WHERE id = ?2", params![m as i64, id])?;
+        conn.execute("UPDATE documents SET missing = ?1 WHERE id = ?2 AND remote_only = 0", params![m as i64, id])?;
     }
     Ok(missing)
+}
+
+#[test]
+fn missing_file_check_skips_remote_books_and_leaves_their_flags_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = AppState {
+        db: std::sync::Arc::new(crate::database::Db::open_in_memory().unwrap()),
+        data_dir: dir.path().into(),
+        covers_dir: dir.path().join("covers"),
+    };
+    let absent = dir.path().join("absent.txt");
+    let present = dir.path().join("present.txt");
+    std::fs::write(&present, "Book").unwrap();
+    state
+        .db
+        .conn()
+        .execute(
+            "INSERT INTO documents(id,path,hash,format,file_name,title,added_at,updated_at,remote_only,missing) VALUES
+         ('local',?1,'a','txt','a','Local',1,1,0,0),
+         ('remote',?1,'b','txt','b','Remote',1,1,1,1),
+         ('other',?2,'c','txt','c','Other',1,1,1,1)",
+            params![absent.to_string_lossy(), present.to_string_lossy()],
+        )
+        .unwrap();
+    assert_eq!(check_missing_files_inner(&state).unwrap(), 1);
+    let conn = state.db.conn();
+    assert!(get_doc(&conn, "local").unwrap().missing);
+    assert!(get_doc(&conn, "remote").unwrap().missing);
+    assert!(get_doc(&conn, "other").unwrap().missing);
 }
 
 #[tauri::command]

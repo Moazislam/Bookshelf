@@ -9,6 +9,7 @@ import { Bold, Code, Heading1, Heading2, Italic, Link2, List, ListChecks, ListOr
 import { api, errorMessage } from "@/services/api";
 import { cn } from "@/utils";
 import { Button, Dialog, DialogContent, DialogFooter, Input, Tooltip } from "@/components/ui";
+import { registerNoteFlusher } from "./noteFlush";
 import type { Note } from "@/types";
 
 export type SaveState = "saved" | "saving" | "dirty" | "error";
@@ -202,34 +203,48 @@ export function NoteEditor({
   const noteId = useRef(note.id);
   const onSavedRef = useRef(onSaved);
   onSavedRef.current = onSaved;
+  const userTypedRef = useRef(false);
+  const applyingExternalRef = useRef(false);
+  const lastPropRef = useRef({ title: note.title, body: note.body });
 
-  const saving = useRef(false);
-  const flush = useRef(async () => {
-    if (saving.current) return;
+  const inFlight = useRef<Promise<void> | null>(null);
+  const flush = useRef(async (): Promise<void> => {
     clearTimeout(timer.current);
+    if (inFlight.current) {
+      await inFlight.current;
+      if (pending.current.title !== undefined || pending.current.body !== undefined) {
+        await flush.current();
+      }
+      return;
+    }
     const patch = pending.current;
     if (patch.title === undefined && patch.body === undefined) return;
-    saving.current = true;
     pending.current = {};
     setState("saving");
-    try {
-      const saved = await api.updateNote(noteId.current, patch);
-      setState(Object.keys(pending.current).length ? "dirty" : "saved");
-      onSavedRef.current?.(saved);
-    } catch (e) {
-      console.error("Note save failed", errorMessage(e));
-      pending.current = { ...patch, ...pending.current };
-      setState("error");
-      timer.current = setTimeout(() => void flush.current(), 3000);
-      return;
-    } finally {
-      saving.current = false;
-    }
-    // Keep writes ordered even when backgrounding during a save.
-    if (Object.keys(pending.current).length) void flush.current();
+    const run = (async () => {
+      try {
+        const saved = await api.updateNote(noteId.current, patch);
+        lastPropRef.current = { title: saved.title, body: saved.body };
+        setState(Object.keys(pending.current).length ? "dirty" : "saved");
+        onSavedRef.current?.(saved);
+      } catch (e) {
+        console.error("Note save failed", errorMessage(e));
+        pending.current = { ...patch, ...pending.current };
+        setState("error");
+        timer.current = setTimeout(() => void flush.current(), 3000);
+        return;
+      } finally {
+        inFlight.current = null;
+      }
+      // Keep writes ordered even when backgrounding during a save.
+      if (Object.keys(pending.current).length) await flush.current();
+    })();
+    inFlight.current = run;
+    await run;
   });
 
   const schedule = (patch: { title?: string; body?: string }) => {
+    userTypedRef.current = true;
     pending.current = { ...pending.current, ...patch };
     setState("dirty");
     clearTimeout(timer.current);
@@ -248,18 +263,41 @@ export function NoteEditor({
     content: note.body,
     contentType: "markdown",
     autofocus: autoFocus ? "end" : false,
-    onUpdate: ({ editor }) => schedule({ body: editor.getMarkdown() }),
+    onUpdate: ({ editor }) => {
+      if (applyingExternalRef.current) return;
+      schedule({ body: editor.getMarkdown() });
+    },
   });
 
-  // Flush when switching notes / unmounting / closing the window.
+  // Reload a note from sync only if the user has not typed in it.
+  useEffect(() => {
+    if (note.id !== noteId.current) return;
+    const prev = lastPropRef.current;
+    if (note.title === prev.title && note.body === prev.body) return;
+    lastPropRef.current = { title: note.title, body: note.body };
+    if (userTypedRef.current || inFlight.current || Object.keys(pending.current).length > 0) return;
+    setTitle(note.title);
+    if (editor && note.body !== prev.body) {
+      applyingExternalRef.current = true;
+      try {
+        editor.commands.setContent(note.body, { contentType: "markdown", emitUpdate: false });
+      } finally {
+        applyingExternalRef.current = false;
+      }
+    }
+  }, [editor, note.body, note.id, note.title]);
+
+  // Flush when switching notes / unmounting / closing the window / pausing sync.
   useEffect(() => {
     const before = () => void flush.current();
     const onVisibility = () => {
       if (document.visibilityState === "hidden") before();
     };
+    const unregister = registerNoteFlusher(() => flush.current());
     document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("beforeunload", before);
     return () => {
+      unregister();
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("beforeunload", before);
       void flush.current();

@@ -1,11 +1,13 @@
 package app.bookshelf.desktop
 
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.net.Uri
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -23,6 +25,8 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import app.tauri.annotation.Command
 import app.tauri.annotation.InvokeArg
+import app.tauri.annotation.Permission
+import app.tauri.annotation.PermissionCallback
 import app.tauri.annotation.TauriPlugin
 import app.tauri.plugin.Channel
 import app.tauri.plugin.Invoke
@@ -123,11 +127,63 @@ private const val UPDATES_DIR = "updates"
 private fun canInstall(activity: Activity) =
     Build.VERSION.SDK_INT < Build.VERSION_CODES.O || activity.packageManager.canRequestPackageInstalls()
 
+private const val LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
+
 /** Native Android actions called by the Rust plugin in src-tauri/src/android.rs. */
-@TauriPlugin
+@TauriPlugin(permissions = [Permission(strings = [LOCAL_NETWORK], alias = "localNetwork")])
 class DisplayNamePlugin(private val initialActivity: Activity) : Plugin(initialActivity) {
     private val activity get() = PluginManager.activity as? MainActivity ?: initialActivity as MainActivity
     private var eventChannel: Channel? = null
+
+    @Command
+    fun deviceModel(invoke: Invoke) {
+        invoke.resolve(JSObject().apply { put("model", Build.MODEL) })
+    }
+
+    private fun networkGranted() = Build.VERSION.SDK_INT < 37 ||
+        activity.checkSelfPermission(LOCAL_NETWORK) == PackageManager.PERMISSION_GRANTED
+
+    @Command
+    fun localNetworkPermission(invoke: Invoke) {
+        if (!networkGranted() && invoke.parseArgs(ToggleArgs::class.java).on) {
+            requestPermissionForAlias("localNetwork", invoke, "localNetworkResult")
+        } else {
+            localNetworkResult(invoke)
+        }
+    }
+
+    @PermissionCallback
+    fun localNetworkResult(invoke: Invoke) {
+        val status = when {
+            networkGranted() -> "granted"
+            activity.shouldShowRequestPermissionRationale(LOCAL_NETWORK) -> "denied"
+            else -> "blocked"
+        }
+        invoke.resolve(JSObject().apply { put("status", status) })
+    }
+
+    // The native plugin runs commands on the UI thread. Reference counting
+    // allows a manual search and a scheduled lookup to overlap.
+    private var multicast: WifiManager.MulticastLock? = null
+
+    @Command
+    fun discoveryMulticast(invoke: Invoke) {
+        try {
+            if (invoke.parseArgs(ToggleArgs::class.java).on) {
+                val wifi = activity.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+                val lock = multicast ?: wifi.createMulticastLock("BookShelf discovery").apply {
+                    setReferenceCounted(true)
+                }
+                lock.acquire()
+                multicast = lock
+            } else {
+                multicast?.takeIf { it.isHeld }?.release()
+            }
+            invoke.resolve()
+        } catch (_: Exception) {
+            invoke.reject("Wi-Fi discovery is unavailable.")
+        }
+    }
 
     private val speechHandler = Handler(Looper.getMainLooper())
     private var speechEngine: TextToSpeech? = null

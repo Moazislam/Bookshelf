@@ -1,7 +1,8 @@
 import { useUI } from "@/stores/ui";
 import { memo } from "react";
-import { Check, Star, Unlink } from "lucide-react";
-import { Progress } from "@/components/ui";
+import { Check, CloudDownload, Star, Unlink, X } from "lucide-react";
+import { Button, Progress } from "@/components/ui";
+import { RemoteBookBadge, useRemoteBookState } from "@/features/sync/RemoteBookBadge";
 import { BookTransitionCover, useOpenBook } from "./DocumentCover";
 import { DocumentMenu } from "./DocumentMenu";
 import { relinkDocument } from "@/features/documents/actions";
@@ -66,15 +67,107 @@ function useDocumentActivation({ doc, selected, selecting, onSelect }: CardProps
   const activate = (e: React.MouseEvent) => {
     if (!e.currentTarget.contains(e.target as Node)) return;
     if (selecting || e.ctrlKey || e.metaKey || e.shiftKey) return onSelect(doc.id, e);
-    if (doc.missing) return void relinkDocument(doc);
+    if (!doc.remoteOnly && doc.missing) return void relinkDocument(doc);
     // TalkBack activates the focused title with a mouse click in Android WebView.
     const mobileMouse = isMobile() && e.nativeEvent instanceof PointerEvent && e.nativeEvent.pointerType === "mouse";
     const restoreFocus =
       (e.detail === 0 || mobileMouse) && e.target instanceof Element && e.target.closest("[data-book-target]") === document.activeElement;
     openBook(`/read/${doc.id}`, source, restoreFocus ? doc.id : undefined);
   };
-  const action = selecting ? (selected ? "Deselect" : "Select") : doc.missing ? "Locate" : "Open";
+  const action = selecting ? (selected ? "Deselect" : "Select") : doc.remoteOnly ? "Open" : doc.missing ? "Locate" : "Open";
   return { activate, label: action + " " + doc.title };
+}
+
+function RemoteCardControls({ documentId }: { documentId: string }) {
+  const remote = useRemoteBookState(documentId);
+  return (
+    <div className="mt-1.5 space-y-1" onClick={(e) => e.stopPropagation()}>
+      {remote.active ? (
+        <div className="space-y-1">
+          {remote.percent !== null && <Progress value={remote.percent / 100} />}
+          {remote.waitingMessage && (
+            <p role="status" aria-live="polite" className="break-words text-[11px] text-muted">
+              {remote.waitingMessage}
+            </p>
+          )}
+          <Button size="sm" variant="ghost" className="h-6 w-full px-2 text-[12px] max-md:h-11" onClick={remote.cancel}>
+            <X /> Cancel
+          </Button>
+        </div>
+      ) : (
+        <Button
+          size="sm"
+          variant="secondary"
+          className="h-6 w-full px-2 text-[12px] max-md:h-11"
+          disabled={!remote.syncEnabled}
+          onClick={remote.start}
+        >
+          <CloudDownload /> Download
+        </Button>
+      )}
+      {remote.error && (
+        <p role="alert" className="break-words text-[11px] text-muted">
+          {remote.error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function RemoteRowSubtitle({ documentId, tagNames }: { documentId: string; tagNames: string }) {
+  const remote = useRemoteBookState(documentId);
+  if (remote.waitingMessage) {
+    return (
+      <div role="status" aria-live="polite" className="truncate text-[12px] text-muted" title={remote.waitingMessage}>
+        {remote.waitingMessage}
+      </div>
+    );
+  }
+  if (remote.error) {
+    return (
+      <div role="alert" className="truncate text-[12px] text-muted" title={remote.error}>
+        {remote.error}
+      </div>
+    );
+  }
+  return (
+    <div className="flex min-w-0 items-center gap-1.5">
+      <RemoteBookBadge documentId={documentId} className="md:hidden" />
+      {tagNames && (
+        <span className="truncate text-[12px] text-subtle max-md:hidden">
+          <bdi dir="auto">{tagNames}</bdi>
+        </span>
+      )}
+    </div>
+  );
+}
+
+function RemoteRowButton({ documentId }: { documentId: string }) {
+  const remote = useRemoteBookState(documentId);
+  return (
+    <span className="shrink-0" onClick={(e) => e.stopPropagation()}>
+      {remote.active ? (
+        <Button
+          size="sm"
+          variant="ghost"
+          className="h-6 px-1.5 text-[11px] max-md:h-11 max-md:min-w-11 max-md:px-2.5 max-md:text-[12px]"
+          onClick={remote.cancel}
+        >
+          Cancel
+        </Button>
+      ) : (
+        <Button
+          size="sm"
+          variant="ghost"
+          className="h-6 px-1.5 text-[11px] max-md:h-11 max-md:min-w-11 max-md:px-2.5 max-md:text-[12px]"
+          disabled={!remote.syncEnabled}
+          onClick={remote.start}
+        >
+          Download
+        </Button>
+      )}
+    </span>
+  );
 }
 
 export const DocumentCard = memo(function DocumentCard({ doc, selected, selecting, onSelect }: CardProps) {
@@ -98,17 +191,17 @@ export const DocumentCard = memo(function DocumentCard({ doc, selected, selectin
               doc={doc}
               className={cn(
                 "aspect-[2/3] w-full rounded-[5px] shadow-md transition-transform duration-(--motion-fast) ease-(--motion-ease) md:group-hover:shadow-lg motion-safe:md:group-hover:-translate-y-0.5 motion-safe:[@media(pointer:coarse)]:group-active:scale-[0.98]",
-                doc.missing && "opacity-50 grayscale",
+                doc.remoteOnly ? "opacity-85" : doc.missing && "opacity-50 grayscale",
               )}
             />
             {doc.favorite && (
               <Star className="absolute end-2 top-2 size-4 fill-warning text-warning drop-shadow max-md:bottom-2 max-md:top-auto" />
             )}
-            {doc.missing && (
+            {!doc.remoteOnly && doc.missing ? (
               <span className="absolute inset-x-2 top-2 flex items-center justify-center gap-1 rounded bg-danger px-1.5 py-1 text-[11px] font-medium text-white max-md:bottom-7 max-md:top-auto">
                 <Unlink className="size-3" /> File missing
               </span>
-            )}
+            ) : null}
             <button
               aria-label={selected ? "Deselect" : "Select"}
               onClick={(e) => {
@@ -148,6 +241,7 @@ export const DocumentCard = memo(function DocumentCard({ doc, selected, selectin
               <p className="mt-0.5 truncate text-[12px] text-muted">
                 <bdi dir="auto">{doc.author || "Unknown author"}</bdi>
               </p>
+              {doc.remoteOnly && <RemoteBookBadge documentId={doc.id} className="mt-1" />}
               <p className="mt-1 flex items-center gap-1.5 text-[11px] text-muted">
                 <span className="shrink-0 rounded bg-bg-subtle px-1.5 py-px text-[12px] font-medium">{FORMAT_LABEL[doc.format]}</span>
                 <span className="inline-flex min-w-0 items-center gap-1.5">
@@ -159,6 +253,7 @@ export const DocumentCard = memo(function DocumentCard({ doc, selected, selectin
                   )}
                 </span>
               </p>
+              {doc.remoteOnly && <RemoteCardControls documentId={doc.id} />}
             </div>
             {menu}
           </div>
@@ -213,10 +308,13 @@ export const DocumentRow = memo(function DocumentRow({
             <BookTransitionCover
               source="library-list"
               doc={doc}
-              className={cn("h-10 w-7 shrink-0 rounded-[3px] shadow-sm", doc.missing && "opacity-50 grayscale")}
+              className={cn(
+                "h-10 w-7 shrink-0 rounded-[3px] shadow-sm",
+                doc.remoteOnly ? "opacity-85" : doc.missing && "opacity-50 grayscale",
+              )}
               small
             />
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
@@ -228,14 +326,21 @@ export const DocumentRow = memo(function DocumentRow({
                 </button>
                 <TextState id={doc.id} compact />
                 {doc.favorite && <Star className="size-3 shrink-0 fill-warning text-warning" />}
-                {doc.missing && <Unlink className="size-3 shrink-0 text-danger" />}
+                {doc.remoteOnly ? (
+                  <RemoteBookBadge documentId={doc.id} className="shrink-0 max-md:hidden" />
+                ) : doc.missing ? (
+                  <Unlink className="size-3 shrink-0 text-danger" />
+                ) : null}
               </div>
-              {tagNames && (
+              {doc.remoteOnly ? (
+                <RemoteRowSubtitle documentId={doc.id} tagNames={tagNames} />
+              ) : tagNames ? (
                 <div className="truncate text-[12px] text-subtle">
                   <bdi dir="auto">{tagNames}</bdi>
                 </div>
-              )}
+              ) : null}
             </div>
+            {doc.remoteOnly && <RemoteRowButton documentId={doc.id} />}
           </div>
           <span className="truncate text-muted">
             <bdi dir="auto">{doc.author || "—"}</bdi>

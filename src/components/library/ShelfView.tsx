@@ -1,12 +1,15 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { BookOpen, Check, Link, Star, Unlink } from "lucide-react";
+import { BookOpen, Check, CloudDownload, Link, Star, Unlink, X } from "lucide-react";
 import { Button } from "@/components/ui";
+import { RemoteBookBadge, useRemoteBookState } from "@/features/sync/RemoteBookBadge";
+import { remoteDeviceLabel } from "@/features/sync/helpers";
 import { usePhoneLayout } from "@/components/ui/Sheet";
 import { relinkDocument } from "@/features/documents/actions";
 import { useReducedMotion } from "@/hooks/useReducedMotion";
 import { fileUrl } from "@/services/api";
 import { useSettings } from "@/stores/settings";
+import { useSync } from "@/stores/sync";
 import { cn } from "@/utils";
 import type { Document } from "@/types";
 import { cacheCoverColor, readCoverColor } from "./coverColor";
@@ -74,11 +77,26 @@ interface ShelfBookProps {
 }
 
 /** Closed books stay light: a shelf draws dozens at a time while scrolling. */
+function RemoteShelfBook(props: ShelfBookProps) {
+  const label = useSync((s) => remoteDeviceLabel(s.status?.peers));
+  return <ShelfBookInner {...props} remoteLabel={label} />;
+}
+
 const ShelfBook = memo(function ShelfBook(props: ShelfBookProps) {
-  const { doc, index, width, coverHeight, open, tabStop, lean, rtl, selected, selecting, onToggle, onSelect } = props;
+  return props.doc.remoteOnly ? <RemoteShelfBook {...props} /> : <ShelfBookInner {...props} />;
+});
+
+function ShelfBookInner(props: ShelfBookProps & { remoteLabel?: string }) {
+  const { doc, index, width, coverHeight, open, tabStop, lean, rtl, selected, selecting, onToggle, onSelect, remoteLabel } = props;
   const coverColor = useSpineColor(doc);
-  const [background, color] = doc.missing ? MISSING : spineColors(doc.title, coverColor);
-  const name = [doc.title, doc.author, doc.favorite && "favorite", doc.missing && "file missing"].filter(Boolean).join(", ");
+  const [background, color] = doc.remoteOnly
+    ? spineColors(doc.title, coverColor)
+    : doc.missing
+      ? MISSING
+      : spineColors(doc.title, coverColor);
+  const name = [doc.title, doc.author, doc.favorite && "favorite", doc.remoteOnly ? remoteLabel : doc.missing && "file missing"]
+    .filter(Boolean)
+    .join(", ");
   const height = open ? coverHeight : Math.round(coverHeight * spineHeight(doc.id));
   const reading = doc.progress > 0 && doc.status !== "completed";
   return (
@@ -113,7 +131,12 @@ const ShelfBook = memo(function ShelfBook(props: ShelfBookProps) {
           if (open && e.detail > 1) return;
           onToggle(index);
         }}
-        className={cn("absolute inset-0 overflow-hidden", open ? "z-10 rounded-[4px]" : "spine", open && selected && "ring-3 ring-accent")}
+        className={cn(
+          "absolute inset-0 overflow-hidden",
+          open ? "z-10 rounded-[4px]" : "spine",
+          !open && doc.remoteOnly && "opacity-85",
+          open && selected && "ring-3 ring-accent",
+        )}
         data-selected={selected || undefined}
         data-binding={open ? undefined : spineBinding(doc.id)}
         style={open ? undefined : ({ "--spine": background, "--spine-fg": color } as React.CSSProperties)}
@@ -132,10 +155,12 @@ const ShelfBook = memo(function ShelfBook(props: ShelfBookProps) {
                 )}
               </span>
             </span>
-            {(selected || doc.missing || doc.favorite) && (
+            {(selected || doc.remoteOnly || doc.missing || doc.favorite) && (
               <span className="absolute inset-x-0 bottom-[7px] grid place-items-center">
                 {selected ? (
                   <Check className="size-3.5" strokeWidth={3} />
+                ) : doc.remoteOnly ? (
+                  <CloudDownload className="size-3" />
                 ) : doc.missing ? (
                   <Unlink className="size-3" />
                 ) : (
@@ -149,7 +174,42 @@ const ShelfBook = memo(function ShelfBook(props: ShelfBookProps) {
       {open && <OpenCover {...props} />}
     </div>
   );
-});
+}
+
+function RemoteOpenCoverControls({ documentId }: { documentId: string }) {
+  const remote = useRemoteBookState(documentId);
+  const notice = remote.waitingMessage ?? remote.error;
+  return (
+    <>
+      <RemoteBookBadge
+        documentId={documentId}
+        className="pointer-events-none absolute inset-x-9 top-2 z-20 justify-center max-md:inset-x-11"
+      />
+      {notice && (
+        <p
+          role={remote.error ? "alert" : "status"}
+          aria-live={remote.error ? undefined : "polite"}
+          className="absolute inset-x-2 top-9 z-20 rounded bg-surface/95 px-2 py-1 text-[11px] text-fg shadow"
+        >
+          {notice}
+        </p>
+      )}
+      <Button
+        variant={remote.active ? "secondary" : "primary"}
+        size="sm"
+        disabled={!remote.active && !remote.syncEnabled}
+        className="absolute inset-x-2 bottom-2 z-20 shadow-md max-md:h-11"
+        onClick={() => {
+          if (remote.active) remote.cancel();
+          else remote.start();
+        }}
+      >
+        {remote.active ? <X /> : <CloudDownload />}
+        {remote.active ? "Cancel" : "Download"}
+      </Button>
+    </>
+  );
+}
 
 function OpenCover({ doc, settled, selected, menu, onSelect }: ShelfBookProps) {
   const openBook = useOpenBook();
@@ -160,7 +220,10 @@ function OpenCover({ doc, settled, selected, menu, onSelect }: ShelfBookProps) {
         source={SOURCE}
         doc={doc}
         // The select button sits where a generated cover has a short line.
-        className={cn("size-full rounded-[4px] shadow-lg [&_.rounded-full]:invisible", doc.missing && "opacity-50 grayscale")}
+        className={cn(
+          "size-full rounded-[4px] shadow-lg [&_.rounded-full]:invisible",
+          doc.remoteOnly ? "opacity-85 pb-12 max-md:pb-14" : doc.missing && "opacity-50 grayscale",
+        )}
       />
       <span aria-hidden="true" className="cover-hinge" />
       {doc.favorite && <Star className="absolute bottom-13 end-2 size-4 fill-warning text-warning drop-shadow" />}
@@ -176,18 +239,22 @@ function OpenCover({ doc, settled, selected, menu, onSelect }: ShelfBookProps) {
         {selected && <Check className="size-3" strokeWidth={3} />}
       </button>
       {menu}
-      <Button
-        variant="primary"
-        size="sm"
-        className="absolute inset-x-2 bottom-2 z-20 shadow-md max-md:h-11"
-        onClick={(e) => {
-          if (doc.missing) void relinkDocument(doc);
-          else openBook(`/read/${doc.id}`, SOURCE, e.detail === 0 ? doc.id : undefined);
-        }}
-      >
-        {doc.missing ? <Link /> : <BookOpen />}
-        {doc.missing ? "Locate file" : reading ? "Continue" : "Read"}
-      </Button>
+      {doc.remoteOnly ? (
+        <RemoteOpenCoverControls documentId={doc.id} />
+      ) : (
+        <Button
+          variant="primary"
+          size="sm"
+          className="absolute inset-x-2 bottom-2 z-20 shadow-md max-md:h-11"
+          onClick={(e) => {
+            if (doc.missing) void relinkDocument(doc);
+            else openBook(`/read/${doc.id}`, SOURCE, e.detail === 0 ? doc.id : undefined);
+          }}
+        >
+          {doc.missing ? <Link /> : <BookOpen />}
+          {doc.missing ? "Locate file" : reading ? "Continue" : "Read"}
+        </Button>
+      )}
       {reading && (
         <div className="absolute inset-x-0 bottom-0 h-[3px] overflow-hidden rounded-b-[5px] bg-black/25">
           <div className="h-full bg-accent" style={{ width: `${doc.progress * 100}%` }} />

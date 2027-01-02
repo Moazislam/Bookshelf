@@ -7,13 +7,16 @@ import { BookTransitionCover, useOpenBook } from "@/components/library/DocumentC
 import { useAsync, useBreadcrumbs } from "@/hooks";
 import { useLibrary } from "@/stores/library";
 import { useSettings } from "@/stores/settings";
+import { useSync } from "@/stores/sync";
+import { RemoteBookBadge } from "@/features/sync/RemoteBookBadge";
+import { SyncHomeCard } from "@/features/sync/SyncEntry";
+import { cn, formatDuration, relativeTime, swatch } from "@/utils";
 import { FirstBookCard } from "@/components/library/FirstBookCard";
 import { backupDue } from "@/services/backup";
 import { ActivityChart } from "./ActivityChart";
 import { ReadingQueue } from "./ReadingQueue";
 import { Section } from "./Section";
 import { api } from "@/services/api";
-import { formatDuration, relativeTime, swatch } from "@/utils";
 import type { Document } from "@/types";
 import { dashboardGreeting, estimateReadingTimeLeft, summarizeWeeks } from "./dashboardStats";
 
@@ -148,6 +151,7 @@ export function DashboardPage() {
   const sections = useSettings((s) => s.values["dashboard.sections"]);
   const name = useSettings((s) => s.values["profile.name"]);
   const setSetting = useSettings((s) => s.set);
+  const syncRevision = useSync((s) => s.revision);
   const stats = useAsync(
     () =>
       !loaded || !documents.length
@@ -156,13 +160,13 @@ export function DashboardPage() {
             console.warn("Could not load Dashboard statistics", error);
             throw error;
           }),
-    [documents, loaded],
+    [documents, loaded, syncRevision],
   );
 
   const [current, ...continuations] = useMemo(
     () =>
       documents
-        .filter((d) => d.status === "reading" && d.openedAt !== null && !d.missing)
+        .filter((d) => d.status === "reading" && d.openedAt !== null && !d.remoteOnly && !d.missing)
         .sort((a, b) => (b.openedAt ?? 0) - (a.openedAt ?? 0))
         .slice(0, 4),
     [documents],
@@ -170,7 +174,7 @@ export function DashboardPage() {
   const unread = useMemo(
     () =>
       documents
-        .filter((d) => d.status === "unread" && d.openedAt === null && !d.missing)
+        .filter((d) => d.status === "unread" && d.openedAt === null && !d.remoteOnly && !d.missing)
         .sort((a, b) => b.addedAt - a.addedAt)
         .slice(0, 3),
     [documents],
@@ -201,6 +205,9 @@ export function DashboardPage() {
         <p className="mt-1.5 text-[14px] text-muted">{date}</p>
         <div className="mt-7 md:mt-10">
           <FirstBookCard welcome />
+        </div>
+        <div className="mx-auto mt-4 max-w-2xl">
+          <SyncHomeCard />
         </div>
       </div>
     );
@@ -248,6 +255,7 @@ export function DashboardPage() {
           />
         </div>
       </header>
+      <SyncHomeCard />
       {backupDue(documents, lastBackup) && (
         <Link to="/settings" state={{ section: "data" }} className="rounded-xl border border-border bg-surface p-4 text-sm">
           Protect your progress and highlights. <span className="font-medium text-accent underline">Back up your library</span>
@@ -307,11 +315,17 @@ export function DashboardPage() {
                   openBook(`/read/${d.id}`, "dashboard-recent");
                 }}
               >
-                <BookTransitionCover
-                  source="dashboard-recent"
-                  doc={d}
-                  className="aspect-[2/3] w-full rounded-[4px] shadow-md transition-transform duration-(--motion-fast) ease-(--motion-ease) md:group-hover:shadow-lg motion-safe:md:group-hover:-translate-y-0.5 motion-safe:[@media(pointer:coarse)]:group-active:scale-[0.98]"
-                />
+                <div className="relative">
+                  <BookTransitionCover
+                    source="dashboard-recent"
+                    doc={d}
+                    className={cn(
+                      "aspect-[2/3] w-full rounded-[4px] shadow-md transition-transform duration-(--motion-fast) ease-(--motion-ease) md:group-hover:shadow-lg motion-safe:md:group-hover:-translate-y-0.5 motion-safe:[@media(pointer:coarse)]:group-active:scale-[0.98]",
+                      d.remoteOnly ? "opacity-85" : d.missing && "opacity-50 grayscale",
+                    )}
+                  />
+                  {d.remoteOnly && <RemoteBookBadge documentId={d.id} className="absolute inset-x-1.5 top-1.5 justify-center" />}
+                </div>
                 <div className="mt-2 line-clamp-2 text-[13px] font-medium leading-snug">
                   <bdi dir="auto">{d.title}</bdi>
                 </div>

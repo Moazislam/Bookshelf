@@ -247,10 +247,19 @@ pub fn delete_tag(state: State<AppState>, id: String) -> AppResult<()> {
 
 #[tauri::command]
 pub fn set_document_tags(state: State<AppState>, document_id: String, tag_ids: Vec<String>) -> AppResult<()> {
-    let mut conn = state.db.conn();
+    set_document_tags_inner(&mut state.db.conn(), &document_id, &tag_ids)
+}
+
+pub(crate) fn set_document_tags_inner(conn: &mut Connection, document_id: &str, tag_ids: &[String]) -> AppResult<()> {
     let tx = conn.transaction()?;
-    tx.execute("DELETE FROM document_tags WHERE document_id = ?1", [&document_id])?;
-    for t in &tag_ids {
+    let existing: Vec<String> = tx
+        .prepare("SELECT tag_id FROM document_tags WHERE document_id = ?1")?
+        .query_map([document_id], |r| r.get(0))?
+        .collect::<Result<_, _>>()?;
+    for t in existing.iter().filter(|t| !tag_ids.contains(t)) {
+        tx.execute("DELETE FROM document_tags WHERE document_id = ?1 AND tag_id = ?2", params![document_id, t])?;
+    }
+    for t in tag_ids.iter().filter(|t| !existing.contains(t)) {
         tx.execute("INSERT OR IGNORE INTO document_tags (document_id, tag_id) VALUES (?1, ?2)", params![document_id, t])?;
     }
     tx.commit()?;
@@ -270,10 +279,17 @@ pub fn add_tag_to_documents(state: State<AppState>, document_ids: Vec<String>, t
 
 #[tauri::command]
 pub fn set_note_tags(state: State<AppState>, note_id: String, tag_ids: Vec<String>) -> AppResult<()> {
-    let mut conn = state.db.conn();
+    set_note_tags_inner(&mut state.db.conn(), &note_id, &tag_ids)
+}
+
+pub(crate) fn set_note_tags_inner(conn: &mut Connection, note_id: &str, tag_ids: &[String]) -> AppResult<()> {
     let tx = conn.transaction()?;
-    tx.execute("DELETE FROM note_tags WHERE note_id = ?1", [&note_id])?;
-    for t in &tag_ids {
+    let existing: Vec<String> =
+        tx.prepare("SELECT tag_id FROM note_tags WHERE note_id = ?1")?.query_map([note_id], |r| r.get(0))?.collect::<Result<_, _>>()?;
+    for t in existing.iter().filter(|t| !tag_ids.contains(t)) {
+        tx.execute("DELETE FROM note_tags WHERE note_id = ?1 AND tag_id = ?2", params![note_id, t])?;
+    }
+    for t in tag_ids.iter().filter(|t| !existing.contains(t)) {
         tx.execute("INSERT OR IGNORE INTO note_tags (note_id, tag_id) VALUES (?1, ?2)", params![note_id, t])?;
     }
     tx.commit()?;

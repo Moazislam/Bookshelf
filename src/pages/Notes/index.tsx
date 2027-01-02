@@ -22,6 +22,7 @@ import { toast } from "sonner";
 import { api, errorMessage } from "@/services/api";
 import { useBreadcrumbs, useAsync } from "@/hooks";
 import { useLibrary } from "@/stores/library";
+import { useSync } from "@/stores/sync";
 import { Button, EmptyState, Input, ResponsivePopover, Skeleton, Tooltip } from "@/components/ui";
 import { NoteEditor } from "@/components/notes/NoteEditor";
 import { TagPicker } from "@/components/library/TagPicker";
@@ -48,11 +49,12 @@ function useAnnotationList<T extends { id: string }>(
   name: "Note" | "Highlight",
   refresh: () => Promise<void>,
 ) {
+  const syncRevision = useSync((s) => s.revision);
   const { data, loading, setData } = useAsync(async () => {
     // A workspace can reopen while a removal from its previous visit is still writing.
     await waitForUndoRemovals();
     return list();
-  }, []);
+  }, [syncRevision]);
   const [hidden, setHidden] = useState<Set<string>>(() => new Set());
   const visible = useMemo(() => data?.filter((item) => !hidden.has(item.id)) ?? null, [data, hidden]);
   const removeItem = (id: string) => {

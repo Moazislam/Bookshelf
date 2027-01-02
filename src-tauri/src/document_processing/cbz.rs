@@ -43,9 +43,9 @@ pub fn extract(path: &Path) -> AppResult<Extracted> {
     }
     let mut ex = Extracted { page_count: Some(names.len() as i64), ..Default::default() };
 
-    if let Ok(mut info) = zip.by_name("ComicInfo.xml") {
+    if let Ok(info) = zip.by_name("ComicInfo.xml") {
         let mut s = String::new();
-        if info.read_to_string(&mut s).is_ok() {
+        if info.take(1024 * 1024 + 1).read_to_string(&mut s).is_ok() && s.len() <= 1024 * 1024 {
             let series = tag(&s, "Series");
             let number = tag(&s, "Number");
             ex.title = tag(&s, "Title").or_else(|| {
@@ -62,9 +62,12 @@ pub fn extract(path: &Path) -> AppResult<Extracted> {
         }
     }
 
-    let mut first = zip.by_name(&names[0])?;
+    let first = zip.by_name(names.first().ok_or_else(|| AppError::Invalid("Missing comic page".into()))?)?;
     let mut buf = Vec::new();
-    first.read_to_end(&mut buf)?;
+    first.take(128 * 1024 * 1024 + 1).read_to_end(&mut buf)?;
+    if buf.len() > 128 * 1024 * 1024 {
+        return Err(AppError::Invalid("Comic page is too large".into()));
+    }
     ex.cover = Some(buf);
     Ok(ex)
 }

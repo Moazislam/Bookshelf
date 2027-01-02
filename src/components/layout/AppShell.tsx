@@ -8,6 +8,7 @@ import { overlayClass } from "@/components/ui/overlay";
 import { Sidebar } from "./Sidebar";
 import { TopBar } from "./TopBar";
 import { FloatingAddBooks, showFloatingAdd } from "./FloatingAddBooks";
+import { DownloadQueueBar } from "@/features/sync/DownloadQueueBar";
 import { useLibrary } from "@/stores/library";
 import { BottomNav } from "./BottomNav";
 import { usePhoneLayout } from "@/components/ui/Sheet";
@@ -158,6 +159,7 @@ export function AppShell() {
           <Outlet />
         </main>
         {showAdd && <FloatingAddBooks key={location.pathname} />}
+        <DownloadQueueBar />
         <BottomNav />
       </div>
       <SearchPalette />

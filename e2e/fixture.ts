@@ -36,6 +36,8 @@ const books = titles.map((title, i) => ({
   openedAt: i < 3 ? now - i * 7200000 : null,
   textIndexed: true,
   metadataReady: true,
+  missing: false,
+  remoteOnly: false,
   collectionIds: [],
   tagIds: [],
   highlightCount: i === 0 ? 1 : 0,
@@ -86,6 +88,164 @@ const page =
 const long = location.search.includes("long");
 const text = long ? Array(12).fill(page).join("\n\n") : page;
 const settings = { "app.tourState": "skipped", "app.lastSeenVersion": version, "appearance.theme": "light", "app.checkUpdates": false };
+const syncMode = new URLSearchParams(location.search).get("sync");
+const isMobileUA = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+if (syncMode === "remote" || syncMode === "remote-offline") {
+  Object.assign(books[3], { missing: true, remoteOnly: true, hasCover: false });
+  Object.assign(books[4], { missing: true, remoteOnly: true, hasCover: false });
+}
+const syncState: {
+  enabled: boolean;
+  supportsListening: boolean;
+  deviceName: string;
+  port: number | null;
+  addresses: string[];
+  pairingOpen: boolean;
+  restorePending: boolean;
+  peers: Array<{
+    deviceId: string;
+    name: string;
+    platform: string;
+    lastSyncAt: number | null;
+    state: "idle" | "syncing" | "offline" | "firstMerge" | "removals" | "unpaired" | "error";
+    message: string | null;
+    removals: number;
+    pendingChanges?: number;
+    manualSync?: boolean;
+    syncStartedAt?: number | null;
+    awaitingRemoteCombine?: boolean;
+    pendingSends?: number;
+  }>;
+  mergeBackups: Array<{
+    id: string;
+    peerDeviceId: string;
+    peerName: string;
+    createdAt: number;
+    booksAdded: number;
+    booksMatched: number;
+    booksRemoved: number;
+  }>;
+  recentActivity: Array<{
+    id: string;
+    timestamp: number;
+    peerDeviceId: string;
+    peerName: string;
+    direction: string;
+    summary: string;
+  }>;
+} = {
+  enabled: Boolean(syncMode) && syncMode !== "start",
+  supportsListening: !isMobileUA,
+  deviceName: isMobileUA ? "My Phone" : "Desk PC",
+  port: isMobileUA ? null : 51234,
+  addresses: isMobileUA ? [] : ["192.168.1.12"],
+  pairingOpen: false,
+  restorePending: false,
+  mergeBackups:
+    syncMode === "status"
+      ? [
+          {
+            id: "backup-1",
+            peerDeviceId: "phone-1",
+            peerName: "Pixel 9",
+            createdAt: now - 3600_000,
+            booksAdded: 3,
+            booksMatched: 8,
+            booksRemoved: 0,
+          },
+        ]
+      : [],
+  recentActivity:
+    syncMode === "status"
+      ? [
+          {
+            id: "act-1",
+            timestamp: now - 7200_000,
+            peerDeviceId: "phone-1",
+            peerName: "Pixel 9",
+            direction: "received",
+            summary: "2 books added, reading progress updated",
+          },
+        ]
+      : [],
+  peers:
+    syncMode === "first"
+      ? [{ deviceId: "phone-1", name: "My Phone", platform: "android", lastSyncAt: null, state: "firstMerge", message: null, removals: 0 }]
+      : syncMode === "removals"
+        ? [
+            {
+              deviceId: "phone-1",
+              name: "My Phone",
+              platform: "android",
+              lastSyncAt: now - 600000,
+              state: "removals",
+              message: null,
+              removals: 14,
+            },
+          ]
+        : syncMode === "remote"
+          ? [
+              {
+                deviceId: "desk-1",
+                name: "Desk PC",
+                platform: "windows",
+                lastSyncAt: now - 300000,
+                state: "idle",
+                message: null,
+                removals: 0,
+              },
+            ]
+          : syncMode === "remote-offline"
+            ? [
+                {
+                  deviceId: "desk-1",
+                  name: "Desk PC",
+                  platform: "windows",
+                  lastSyncAt: now - 7200_000,
+                  state: "offline",
+                  message: null,
+                  removals: 0,
+                },
+              ]
+            : syncMode === "status"
+              ? [
+                  {
+                    deviceId: "phone-1",
+                    name: "Pixel 9",
+                    platform: "android",
+                    lastSyncAt: now - 7200_000,
+                    state: "offline",
+                    message: null,
+                    removals: 0,
+                    pendingChanges: 3,
+                  },
+                ]
+              : [],
+};
+let pendingPairResolve: ((peer: (typeof syncState.peers)[number]) => void) | null = null;
+let pendingPairReject: ((err: Error) => void) | null = null;
+let firewallBlocked = new URLSearchParams(location.search).has("blocked");
+const qrPath =
+  "M0 0h7v1h-7zM14 0h7v1h-7zM0 1h1v5h-1zM6 1h1v5h-1zM14 1h1v5h-1zM20 1h1v5h-1zM2 2h3v3h-3zM16 2h3v3h-3zM0 6h7v1h-7zM14 6h7v1h-7z";
+let pairingPromptTimer: ReturnType<typeof setTimeout> | undefined;
+const canceledDownloads = new Set<string>();
+const cloneSyncStatus = () => ({
+  ...syncState,
+  addresses: [...syncState.addresses],
+  peers: syncState.peers.map((p) => ({ ...p })),
+  mergeBackups: syncState.mergeBackups.map((b) => ({ ...b })),
+  recentActivity: syncState.recentActivity.map((a) => ({ ...a })),
+});
+// As in the app: the pairing event comes first, and the first sync is ready a moment later.
+const addPeer = (peer: (typeof syncState.peers)[number]) => {
+  syncState.peers = [...syncState.peers.filter((p) => p.deviceId !== peer.deviceId), peer];
+  void emit("sync-pairing-ended", { paired: true, deviceId: peer.deviceId, message: null });
+  void emit("sync-status", cloneSyncStatus());
+  setTimeout(() => {
+    syncState.peers = syncState.peers.map((p) => (p.deviceId === peer.deviceId ? { ...p, state: "firstMerge" as const } : p));
+    void emit("sync-status", cloneSyncStatus());
+  }, 500);
+};
 mockIPC(
   async (command, args: any) => {
     switch (command) {
@@ -123,9 +283,9 @@ mockIPC(
         if (location.search.includes("stall"))
           await new Promise<void>((resolve) => window.addEventListener("resume-library", () => resolve(), { once: true }));
         if (location.search.includes("fail-load")) throw new Error("Fixture library unavailable");
-        return { documents: fresh && !sessionStorage.getItem("sample") ? [] : books, tags: [], collections };
+        return { documents: fresh && !sessionStorage.getItem("sample") ? [] : structuredClone(books), tags: [], collections };
       case "list_documents":
-        return books;
+        return structuredClone(books);
       case "list_tags":
         return [];
       case "list_collections":
@@ -164,7 +324,7 @@ mockIPC(
       case "get_resume_details":
         return long ? { section: null, activeSeconds: 12240, pagesRead: 180 } : null;
       case "get_document":
-        return books[Number(args.id)];
+        return structuredClone(books[Number(args.id)]);
       case "create_highlight": {
         const saved = JSON.parse(sessionStorage.getItem("highlights") ?? "[]");
         const highlight = { ...args.input, id: String(saved.length), createdAt: Date.now() };
@@ -286,6 +446,225 @@ mockIPC(
           addedPerMonth: [],
           streakDays: 7,
         };
+      case "sync_status":
+        return cloneSyncStatus();
+      case "sync_set_enabled":
+        syncState.enabled = Boolean(args.on);
+        void emit("sync-status", cloneSyncStatus());
+        return cloneSyncStatus();
+      case "sync_set_device_name":
+        syncState.deviceName = String(args.name ?? syncState.deviceName);
+        void emit("sync-status", cloneSyncStatus());
+        return cloneSyncStatus();
+      case "sync_set_active":
+        return;
+      case "sync_request_permission":
+        return "granted";
+      case "sync_position_device":
+        return null;
+      case "sync_position_info":
+        return {
+          device: null,
+          previousLocator: null,
+          previousProgress: null,
+          syncedLocator: null,
+          syncedProgress: null,
+          updatedAt: null,
+        };
+      case "sync_clear_position_undo":
+        return;
+      case "sync_undo_merge": {
+        const backup = syncState.mergeBackups.find((b) => b.id === args.backupId);
+        syncState.mergeBackups = syncState.mergeBackups.filter((b) => b.id !== args.backupId);
+        if (backup) {
+          syncState.peers = syncState.peers.filter((p) => p.deviceId !== backup.peerDeviceId);
+          syncState.recentActivity.unshift({
+            id: "act-undo",
+            timestamp: Date.now(),
+            peerDeviceId: backup.peerDeviceId,
+            peerName: backup.peerName,
+            direction: "undone",
+            summary: `Undid combining libraries with ${backup.peerName}`,
+          });
+        }
+        void emit("sync-applied", { documents: [] });
+        void emit("sync-status", cloneSyncStatus());
+        return cloneSyncStatus();
+      }
+      case "sync_send_book": {
+        const peer = syncState.peers.find((p) => p.deviceId === args.deviceId);
+        if (peer) peer.pendingSends = (peer.pendingSends ?? 0) + 1;
+        void emit("sync-status", cloneSyncStatus());
+        return cloneSyncStatus();
+      }
+      case "sync_open_pairing":
+        syncState.pairingOpen = true;
+        clearTimeout(pairingPromptTimer);
+        if (syncMode === "pair") {
+          pairingPromptTimer = setTimeout(() => {
+            if (syncState.pairingOpen) {
+              void emit("sync-pairing", { code: "482917", deviceName: "My Phone", platform: "android" });
+            }
+          }, 60);
+        }
+        void emit("sync-status", cloneSyncStatus());
+        return { qr: { size: 21, path: qrPath }, expiresInMs: 180_000 };
+      case "sync_firewall_blocked":
+        return firewallBlocked;
+      case "sync_allow_firewall":
+        firewallBlocked = false;
+        return;
+      case "sync_pair_with_code": {
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        if (String(args.code).includes("expired")) return { peer: null, problem: "expired", computer: "Desk PC" };
+        const peer = {
+          deviceId: "desk-1",
+          name: "Desk PC",
+          platform: "windows",
+          lastSyncAt: null,
+          state: "idle" as const,
+          message: null,
+          removals: 0,
+        };
+        addPeer(peer);
+        return { peer, problem: null, computer: "Desk PC" };
+      }
+      case "sync_cancel_pairing":
+        syncState.pairingOpen = false;
+        clearTimeout(pairingPromptTimer);
+        if (pendingPairReject) {
+          const reject = pendingPairReject;
+          pendingPairResolve = null;
+          pendingPairReject = null;
+          void emit("sync-pairing-ended", { paired: false, message: "Pairing was cancelled." });
+          reject(new Error("Pairing was cancelled."));
+        }
+        return;
+      case "sync_find_devices":
+        return syncMode === "pair" ? [{ name: "Desk PC", address: "192.168.1.12:51234" }] : [];
+      case "sync_pair_with":
+        return new Promise((resolve, reject) => {
+          pendingPairResolve = resolve;
+          pendingPairReject = reject;
+          setTimeout(() => {
+            void emit("sync-pairing", { code: "482917", deviceName: "Desk PC", platform: "windows" });
+          }, 40);
+        });
+      case "sync_answer_pairing": {
+        syncState.pairingOpen = false;
+        const accepted = Boolean(args.accept);
+        if (accepted) {
+          const peer = {
+            deviceId: pendingPairResolve ? "desk-1" : "phone-1",
+            name: pendingPairResolve ? "Desk PC" : "My Phone",
+            platform: pendingPairResolve ? "windows" : "android",
+            lastSyncAt: null,
+            state: "idle" as const,
+            message: null,
+            removals: 0,
+          };
+          const resolve = pendingPairResolve;
+          pendingPairResolve = null;
+          pendingPairReject = null;
+          addPeer(peer);
+          resolve?.(peer);
+        } else {
+          const reject = pendingPairReject;
+          pendingPairResolve = null;
+          pendingPairReject = null;
+          void emit("sync-pairing-ended", { paired: false, message: "The code did not match." });
+          reject?.(new Error("The code did not match."));
+        }
+        return;
+      }
+      case "sync_preview": {
+        const peer = syncState.peers.find((p) => p.deviceId === args.deviceId);
+        if (peer?.state === "removals") {
+          return {
+            booksAdded: [],
+            addedCount: 0,
+            booksMatched: 0,
+            booksRemoved: ["Old Atlas", "River Notes", "Winter Letters", "Harbour Guide", "Paper Boats"],
+            removedCount: 14,
+            tagsMerged: [],
+            tagsMergedCount: 0,
+          };
+        }
+        if (peer?.state !== "firstMerge") throw new Error("Sync first to preview these changes.");
+        return {
+          booksAdded: ["Cedar Atlas", "Harbour Tales", "Morning Pages", "Old Maps", "City Sketches", "Starlight"],
+          addedCount: 17,
+          booksMatched: 3,
+          booksRemoved: [],
+          removedCount: 0,
+          tagsMerged: ["History"],
+          tagsMergedCount: 1,
+          peerPreview: isMobileUA ? { added: 4, matched: 3, removed: 0, tagsMerged: 1 } : null,
+        };
+      }
+      case "sync_approve": {
+        const peer = syncState.peers.find((p) => p.deviceId === args.deviceId);
+        syncState.peers = syncState.peers.map((p) =>
+          p.deviceId === args.deviceId ? { ...p, state: "idle", lastSyncAt: Date.now(), removals: 0, pendingChanges: 0 } : p,
+        );
+        if (peer) {
+          syncState.mergeBackups.unshift({
+            id: "backup-new",
+            peerDeviceId: peer.deviceId,
+            peerName: peer.name,
+            createdAt: Date.now(),
+            booksAdded: 17,
+            booksMatched: 3,
+            booksRemoved: 0,
+          });
+          syncState.recentActivity.unshift({
+            id: "act-combine",
+            timestamp: Date.now(),
+            peerDeviceId: peer.deviceId,
+            peerName: peer.name,
+            direction: "combined",
+            summary: "Combined libraries: 17 books added, 3 books on both",
+          });
+        }
+        void emit("sync-status", cloneSyncStatus());
+        void emit("sync-applied", { documents: [] });
+        return cloneSyncStatus();
+      }
+      case "sync_keep_books":
+        syncState.peers = syncState.peers.map((p) => (p.deviceId === args.deviceId ? { ...p, state: "idle", removals: 0 } : p));
+        void emit("sync-status", cloneSyncStatus());
+        return cloneSyncStatus();
+      case "sync_now":
+        syncState.peers = syncState.peers.map((p) =>
+          !args.deviceId || p.deviceId === args.deviceId ? { ...p, state: "idle", lastSyncAt: Date.now() } : p,
+        );
+        void emit("sync-status", cloneSyncStatus());
+        return cloneSyncStatus();
+      case "sync_unpair":
+        syncState.peers = syncState.peers.filter((p) => p.deviceId !== args.deviceId);
+        void emit("sync-status", cloneSyncStatus());
+        return cloneSyncStatus();
+      case "sync_resolve_restore":
+        syncState.restorePending = false;
+        void emit("sync-status", cloneSyncStatus());
+        return cloneSyncStatus();
+      case "sync_download_book": {
+        const docId = String(args.documentId);
+        canceledDownloads.delete(docId);
+        await emit("sync-download", { documentId: docId, state: "downloading", received: 50, total: 100, message: null });
+        await new Promise((resolve) => setTimeout(resolve, 60));
+        if (canceledDownloads.has(docId)) {
+          await emit("sync-download", { documentId: docId, state: "canceled", received: 50, total: 100, message: null });
+          throw new Error("Download cancelled");
+        }
+        const target = books.find((b) => b.id === docId);
+        if (target) Object.assign(target, { remoteOnly: false, missing: false });
+        await emit("sync-download", { documentId: docId, state: "done", received: 100, total: 100, message: null });
+        return;
+      }
+      case "sync_cancel_download":
+        canceledDownloads.add(String(args.documentId));
+        return;
       default:
         return null;
     }

@@ -96,6 +96,8 @@ export interface Settings {
   /** The version whose What's new window was last handled; "" before the first one. */
   lastBackupAt: number;
   "app.lastSeenVersion": string;
+  /** The phone's Sync with computer card on Home was dismissed. */
+  "sync.cardHidden": boolean;
 }
 
 export const DEFAULT_SHORTCUTS: Record<string, string> = {
@@ -171,6 +173,7 @@ export const DEFAULT_SETTINGS: Settings = {
   "app.tourState": "new",
   "app.readerTourSeen": false,
   lastBackupAt: 0,
+  "sync.cardHidden": false,
   "app.lastSeenVersion": "",
 };
 
@@ -179,6 +182,7 @@ interface SettingsState {
   direction: LayoutDirection;
   loaded: boolean;
   load: () => Promise<void>;
+  reloadQueue: () => Promise<void>;
   set: <K extends keyof Settings>(key: K, value: Settings[K]) => void;
   refreshDirection: () => void;
 }
@@ -231,6 +235,16 @@ export const useSettings = create<SettingsState>((set, get) => ({
       set({ values, direction: applyAppearance(values), loaded: true });
     } catch {
       set({ direction: applyAppearance(get().values), loaded: true });
+    }
+  },
+  reloadQueue: async () => {
+    try {
+      const stored = await api.getSettings();
+      const raw = stored["library.queue"];
+      const queue = Array.isArray(raw) ? [...new Set(raw.filter((id): id is string => typeof id === "string"))] : [];
+      set((state) => ({ values: { ...state.values, "library.queue": queue } }));
+    } catch {
+      /* ignore */
     }
   },
   set: (key, value) => {
