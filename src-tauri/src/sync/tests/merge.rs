@@ -271,7 +271,8 @@ fn preview_confirmation_and_kept_files_survive_the_orphan_sweep() {
         assert!(before == dump(&c));
         assert_eq!(apply(&mut c, &delta, &library, Options::default()).unwrap(), Outcome::NeedsConfirmation(3));
         assert!(before == dump(&c));
-        assert_eq!(apply(&mut c, &delta, &library, Options { confirm_removals: true }).unwrap(), Outcome::Applied(proposed));
+        let outcome = apply(&mut c, &delta, &library, Options { confirm_removals: true }).unwrap();
+        assert_eq!(outcome, Outcome::Applied(Box::new(proposed)));
         assert_eq!(number(&c, "SELECT count(*) FROM sync_kept_files"), 3);
         check(&c);
     }
@@ -770,7 +771,7 @@ fn full(c: &Connection) -> Delta {
 fn receive(c: &mut Connection, d: &Delta) -> Summary {
     let outcome = apply(c, d, Path::new("library"), Options { confirm_removals: true }).unwrap();
     let Outcome::Applied(summary) = outcome else { panic!("Unexpected removal prompt") };
-    summary
+    *summary
 }
 
 fn send(a: &Connection, b: &mut Connection) -> bool {

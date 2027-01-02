@@ -82,7 +82,7 @@ fn format_activity_summary(summary: &merge::Summary, first_merge: bool) -> Optio
     }
     let joined = parts.join(", ");
     let mut chars = joined.chars();
-    let Some(first) = chars.next() else { return None };
+    let first = chars.next()?;
     Some(format!("{}{}", first.to_uppercase(), chars.as_str()))
 }
 
@@ -217,10 +217,10 @@ impl SyncEngine for Adapter {
                 });
             }
         });
-        if sent_approval {
-            if let Some(p) = lock(&owner.inner).progress.get_mut(peer_device_id) {
-                p.awaiting_remote_combine = false;
-            }
+        if sent_approval
+            && let Some(p) = lock(&owner.inner).progress.get_mut(peer_device_id)
+        {
+            p.awaiting_remote_combine = false;
         }
     }
 

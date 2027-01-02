@@ -93,7 +93,7 @@ pub(crate) struct Summary {
 
 #[derive(Debug, PartialEq)]
 pub(crate) enum Outcome {
-    Applied(Summary),
+    Applied(Box<Summary>),
     NeedsConfirmation(usize),
 }
 
@@ -164,7 +164,7 @@ thread_local! {
 
 pub(crate) fn preview(conn: &mut Connection, delta: &Delta, library_dir: &Path) -> AppResult<Summary> {
     match run(conn.transaction()?, delta, library_dir, Action::Preview)? {
-        Outcome::Applied(summary) => Ok(summary),
+        Outcome::Applied(summary) => Ok(*summary),
         Outcome::NeedsConfirmation(_) => Err(AppError::Invalid("Could not preview the changes.".into())),
     }
 }
@@ -271,7 +271,7 @@ fn run(tx: rusqlite::Transaction<'_>, delta: &Delta, library_dir: &Path, action:
         Some((before, files, after, resend))
     };
     if action == Action::Preview {
-        return Ok(Outcome::Applied(summary));
+        return Ok(Outcome::Applied(Box::new(summary)));
     }
     let edits = plan.as_ref().and_then(|(before, _, after, resend)| storage::edits(before, after, resend));
     if let (Some((_, files, _, _)), Some(edits)) = (&plan, &edits) {
@@ -315,7 +315,7 @@ fn run(tx: rusqlite::Transaction<'_>, delta: &Delta, library_dir: &Path, action:
     #[cfg(test)]
     WRITE_TIME.set(started.elapsed());
     summary.changed = next != seq;
-    Ok(Outcome::Applied(summary))
+    Ok(Outcome::Applied(Box::new(summary)))
 }
 
 fn parse_position_array(val: &Value) -> Option<(String, f64)> {
